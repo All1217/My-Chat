@@ -30,6 +30,12 @@ public class FileActionHandler implements AgentActionHandler {
                 "text", AgentAction.SideEffectLevel.REVERSIBLE_WRITE);
     }
 
+    /** 动作挂载的工具组。 */
+    @Override
+    public Set<String> toolGroups() {
+        return Set.of("file");
+    }
+
     /** 在显式工作目录执行文件任务。 */
     @Override
     public AgentStepResult handle(AgentRunRequest request, AgentDecision decision, int stepIndex) {

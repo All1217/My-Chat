@@ -4,9 +4,13 @@ import com.mychat.agent.api.AgentScenarioProfile;
 import com.mychat.config.ChatClientRegistry;
 import com.mychat.mcp.McpToolBridge;
 import org.springframework.ai.chat.client.ChatClient;
+import org.springframework.ai.support.ToolCallbacks;
+import org.springframework.ai.tool.ToolCallback;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Component;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Set;
 
 /** 从无工具工作流 Client 构建仅暴露 Profile 白名单的 ChatClient。 */
@@ -15,13 +19,16 @@ public class ChatClientProfileFactory {
 
     private final ChatClientRegistry registry;
     private final ToolPolicy toolPolicy;
+    private final ToolExecutionGuard toolExecutionGuard;
     private final ObjectProvider<McpToolBridge> mcpBridge;
 
-    /** 注入模型注册表、工具策略和可选 MCP 桥。 */
+    /** 注入模型注册表、工具策略、执行守卫和可选 MCP 桥。 */
     public ChatClientProfileFactory(ChatClientRegistry registry, ToolPolicy toolPolicy,
+                                    ToolExecutionGuard toolExecutionGuard,
                                     ObjectProvider<McpToolBridge> mcpBridge) {
         this.registry = registry;
         this.toolPolicy = toolPolicy;
+        this.toolExecutionGuard = toolExecutionGuard;
         this.mcpBridge = mcpBridge;
     }
 
@@ -48,9 +55,20 @@ public class ChatClientProfileFactory {
                             "mcp-crawler-server", "mcp-server-crawler", "crawler"));
                 }
             } else if (descriptor.toolObject() != null) {
-                builder.defaultTools(descriptor.toolObject());
+                builder.defaultToolCallbacks(wrap(profile, descriptor));
             }
         }
         return builder.build();
+    }
+
+    /** 把工具对象包装成带守门的 ToolCallback；MCP 分支不在此列。 */
+    private ToolCallback[] wrap(AgentScenarioProfile profile, ToolDescriptor descriptor) {
+        ToolCallback[] callbacks = ToolCallbacks.from(descriptor.toolObject());
+        List<ToolCallback> guarded = new ArrayList<>(callbacks.length);
+        for (ToolCallback callback : callbacks) {
+            guarded.add(new GuardedToolCallback(callback, descriptor.id(), profile,
+                    toolPolicy, toolExecutionGuard));
+        }
+        return guarded.toArray(ToolCallback[]::new);
     }
 }

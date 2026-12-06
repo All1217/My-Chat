@@ -5,6 +5,7 @@ import com.mychat.agent.api.AgentRunRequest;
 import com.mychat.agent.api.AgentRunResult;
 import com.mychat.agent.api.AgentScenarioProfile;
 import com.mychat.agent.api.AgentStepResult;
+import com.mychat.config.AgentApprovalProperties;
 import org.springframework.stereotype.Component;
 
 import java.util.ArrayList;
@@ -22,17 +23,20 @@ public class AgentLoop {
     private final List<AgentRunListener> listeners;
     private final ActionExecutionJournal executionJournal;
     private final AgentRunControl runControl;
+    private final AgentApprovalProperties approvalProperties;
 
     /** 注入运行期扩展点。 */
     public AgentLoop(ActionRegistry actions, AnswerPolicyRegistry answerPolicies,
                      LoopGuard loopGuard, List<AgentRunListener> listeners,
-                     ActionExecutionJournal executionJournal, AgentRunControl runControl) {
+                     ActionExecutionJournal executionJournal, AgentRunControl runControl,
+                     AgentApprovalProperties approvalProperties) {
         this.actions = actions;
         this.answerPolicies = answerPolicies;
         this.loopGuard = loopGuard;
         this.listeners = List.copyOf(listeners);
         this.executionJournal = executionJournal;
         this.runControl = runControl;
+        this.approvalProperties = approvalProperties;
     }
 
     /** 在 Profile 预算和白名单内执行循环。 */
@@ -49,7 +53,13 @@ public class AgentLoop {
                 completedSteps == null ? List.of() : completedSteps);
         List<AgentDecision> decisions = new ArrayList<>();
         UsageTotals totals = new UsageTotals();
-        totals.addSteps(steps);
+        if (hasResumeBaseline(request)) {
+            totals.add(number(request.parameters().get("resumePromptTokens")),
+                    number(request.parameters().get("resumeCompletionTokens")),
+                    text(request.parameters().get("resumeModelName")));
+        } else {
+            totals.addSteps(steps);
+        }
         int toolCalls = steps.stream().mapToInt(step -> number(step.metadata().get("toolCalls"))).sum();
         notifyRunStarted(request, profile);
 
@@ -124,7 +134,7 @@ public class AgentLoop {
                 return complete(request, result(AgentRunResult.Status.PAUSED, "", steps,
                         preparation.blockedReason(), startedAt, toolCalls, totals, "PREPARE_BLOCKED"));
             }
-            if (requiresApproval(handler.action(), request, decision, stepIndex)) {
+            if (requiresApproval(handler, request, decision, stepIndex)) {
                 totals.add(plannerUsage[0], plannerUsage[1], plannerModel[0]);
                 executionJournal.requestApproval(request, decision, handler.action(),
                         stepIndex, preparation.idempotencyKey());
@@ -141,7 +151,8 @@ public class AgentLoop {
             notifyStepCompleted(request, step);
             toolCalls += number(step.metadata().get("toolCalls"));
             totals.addStep(step);
-            if (toolCalls > profile.maxToolCalls()) {
+            // 预算仍按「动作步数」计数，避免真实工具次数改变五条 paper 链路的默认预算语义。
+            if (steps.size() > profile.maxToolCalls()) {
                 return complete(request, result(AgentRunResult.Status.BUDGET_EXHAUSTED, "", steps,
                         "超过最大工具调用预算", startedAt, toolCalls, totals, "TOOL_BUDGET"));
             }
@@ -158,10 +169,16 @@ public class AgentLoop {
         return actions.require(actionId);
     }
 
-    /** 判断写动作是否获得显式批准。 */
-    private boolean requiresApproval(AgentAction action, AgentRunRequest request,
+    /** 判断动作是否必须人工批准：动作级高危，或动作声明的工具组命中 ask-tools。 */
+    private boolean requiresApproval(AgentActionHandler handler, AgentRunRequest request,
                                      AgentDecision decision, int stepIndex) {
-        return action.sideEffectLevel() == AgentAction.SideEffectLevel.HIGH_RISK_WRITE
+        AgentAction action = handler.action();
+        boolean highRiskWrite = action.sideEffectLevel() == AgentAction.SideEffectLevel.HIGH_RISK_WRITE;
+        List<String> askTools = approvalProperties == null || approvalProperties.getAskTools() == null
+                ? List.of() : approvalProperties.getAskTools();
+        boolean asksTool = !askTools.isEmpty() && handler.toolGroups().stream()
+                .anyMatch(askTools::contains);
+        return (highRiskWrite || asksTool)
                 && !executionJournal.isApproved(request, stepIndex, decision.actionId());
     }
 
@@ -202,6 +219,12 @@ public class AgentLoop {
                 step.observation(), step.errorMessage(), metadata);
     }
 
+    /** 恢复请求是否携带 Run 级 token 基线。 */
+    private boolean hasResumeBaseline(AgentRunRequest request) {
+        return request.parameters().containsKey("resumePromptTokens")
+                || request.parameters().containsKey("resumeCompletionTokens");
+    }
+
     /** 检查取消、暂停、耗时和 token 预算。 */
     private AgentRunResult checkInterruption(AgentRunRequest request, List<AgentStepResult> steps,
                                              long startedAt, int toolCalls, UsageTotals totals) {
@@ -239,6 +262,7 @@ public class AgentLoop {
         metrics.put("promptTokens", totals.promptTokens());
         metrics.put("completionTokens", totals.completionTokens());
         metrics.put("modelName", totals.modelName());
+        metrics.put("actionCount", steps.size());
         metrics.put("terminationReason", terminationReason);
         return new AgentRunResult(status, output, steps, error, metrics);
     }

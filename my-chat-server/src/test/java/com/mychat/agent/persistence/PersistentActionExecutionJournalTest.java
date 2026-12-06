@@ -6,9 +6,11 @@ import com.mychat.agent.api.AgentRunRequest;
 import com.mychat.agent.api.AgentScenarioId;
 import com.mychat.agent.runtime.ActionExecutionJournal;
 import com.mychat.agent.runtime.AgentDecision;
+import com.mychat.entity.po.AgentApproval;
 import com.mychat.entity.po.AgentRunStep;
 import org.junit.jupiter.api.Test;
 
+import java.time.LocalDateTime;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -57,6 +59,34 @@ class PersistentActionExecutionJournalTest {
         assertThat(preparation.replayResult()).isNotNull();
         assertThat(preparation.replayResult().observation()).isEqualTo("saved");
         assertThat(preparation.replayResult().metadata()).containsEntry("replayed", true);
+    }
+
+    /** 已批准但审批已过期时不得再放行。 */
+    @Test
+    void shouldTreatExpiredApprovedAsUnapproved() {
+        AgentRunRepository repository = mock(AgentRunRepository.class);
+        AgentApproval approval = new AgentApproval();
+        approval.setStatus("APPROVED");
+        approval.setExpiresAt(LocalDateTime.now().minusMinutes(1));
+        when(repository.findApproval("run-1", 1)).thenReturn(approval);
+        PersistentActionExecutionJournal journal = new PersistentActionExecutionJournal(repository);
+
+        assertThat(journal.isApproved(request(), 1, "write")).isFalse();
+    }
+
+    /** 同一 step 的审批不能复用到另一个动作。 */
+    @Test
+    void shouldNotReuseApprovalForDifferentAction() {
+        AgentRunRepository repository = mock(AgentRunRepository.class);
+        AgentApproval approval = new AgentApproval();
+        approval.setStatus("APPROVED");
+        approval.setActionId("write");
+        approval.setExpiresAt(LocalDateTime.now().plusHours(1));
+        when(repository.findApproval("run-1", 1)).thenReturn(approval);
+        PersistentActionExecutionJournal journal = new PersistentActionExecutionJournal(repository);
+
+        assertThat(journal.isApproved(request(), 1, "other")).isFalse();
+        assertThat(journal.isApproved(request(), 1, "write")).isTrue();
     }
 
     /** 创建测试 Step。 */

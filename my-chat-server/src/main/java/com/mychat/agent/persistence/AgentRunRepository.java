@@ -8,6 +8,7 @@ import com.mychat.agent.api.AgentScenarioId;
 import com.mychat.agent.api.AgentScenarioProfile;
 import com.mychat.agent.api.AgentStepResult;
 import com.mychat.agent.trace.AgentTraceEvent;
+import com.mychat.config.AgentApprovalProperties;
 import com.mychat.entity.po.AgentApproval;
 import com.mychat.entity.po.AgentRun;
 import com.mychat.entity.po.AgentRunStep;
@@ -32,13 +33,16 @@ public class AgentRunRepository {
     private final AgentRunMapper runMapper;
     private final AgentRunStepMapper stepMapper;
     private final AgentApprovalMapper approvalMapper;
+    private final AgentApprovalProperties approvalProperties;
 
-    /** 注入三个 Mapper。 */
+    /** 注入三个 Mapper 与审批配置。 */
     public AgentRunRepository(AgentRunMapper runMapper, AgentRunStepMapper stepMapper,
-                              AgentApprovalMapper approvalMapper) {
+                              AgentApprovalMapper approvalMapper,
+                              AgentApprovalProperties approvalProperties) {
         this.runMapper = runMapper;
         this.stepMapper = stepMapper;
         this.approvalMapper = approvalMapper;
+        this.approvalProperties = approvalProperties;
     }
 
     /** 创建 Run；相同 runId 重入时保持原记录。 */
@@ -82,15 +86,23 @@ public class AgentRunRepository {
         runMapper.updateById(update);
     }
 
-    /** 在动作执行前持久化 RUNNING Span。 */
+    /** 在动作执行前持久化 RUNNING Span；恢复改选动作时同步 actionId。 */
     public AgentRunStep startStep(String runId, int index, String actionId,
                                   String instruction, String idempotencyKey) {
         String stepId = stepId(runId, index);
         AgentRunStep existing = stepMapper.selectById(stepId);
+        LocalDateTime now = LocalDateTime.now();
         if (existing != null) {
+            if (actionId != null && !actionId.equals(existing.getActionId())) {
+                existing.setActionId(actionId);
+                existing.setDisplayName(actionId);
+                existing.setIdempotencyKey(idempotencyKey);
+                existing.setStatus(AgentStepResult.Status.RUNNING.name());
+                existing.setUpdatedAt(now);
+                stepMapper.updateById(existing);
+            }
             return existing;
         }
-        LocalDateTime now = LocalDateTime.now();
         AgentRunStep step = new AgentRunStep();
         step.setId(stepId);
         step.setRunId(runId);
@@ -188,32 +200,68 @@ public class AgentRunRepository {
                 .last("LIMIT 1"));
     }
 
-    /** 创建待审批记录；相同步骤只保留一条。 */
+    /** 创建待审批记录；相同步骤只保留一条。READ_ONLY 动作缺失 step 时补建占位行。 */
     public AgentApproval requestApproval(String runId, int stepIndex, String actionId,
                                          String idempotencyKey, String summary, String userId) {
+        String effectiveKey = idempotencyKey == null || idempotencyKey.isBlank()
+                ? approvalKey(runId, stepIndex, actionId) : idempotencyKey;
+        String stepId = stepId(runId, stepIndex);
+        if (stepMapper.selectById(stepId) == null) {
+            startStep(runId, stepIndex, actionId, "await-approval", effectiveKey);
+        }
         AgentApproval existing = approvalMapper.selectOne(new LambdaQueryWrapper<AgentApproval>()
                 .eq(AgentApproval::getRunId, runId)
-                .eq(AgentApproval::getStepId, stepId(runId, stepIndex))
+                .eq(AgentApproval::getStepId, stepId)
                 .last("LIMIT 1"));
+        LocalDateTime now = LocalDateTime.now();
         if (existing != null) {
+            boolean sameAction = actionId != null && actionId.equals(existing.getActionId());
+            if (sameAction && "PENDING".equals(existing.getStatus())) {
+                return existing;
+            }
+            boolean stillApproved = sameAction && "APPROVED".equals(existing.getStatus())
+                    && (existing.getExpiresAt() == null
+                    || existing.getExpiresAt().isAfter(now));
+            if (stillApproved) {
+                return existing;
+            }
+            // 恢复时改选动作或旧审批已过期/被拒绝：重置同一步骤的审批，重新等待人工确认。
+            existing.setActionId(actionId);
+            existing.setIdempotencyKey(effectiveKey);
+            existing.setStatus("PENDING");
+            existing.setRequestSummary(summary(summary));
+            existing.setRequestedBy(userId);
+            existing.setRequestedAt(now);
+            existing.setExpiresAt(now.plusHours(Math.max(1, approvalProperties.getExpiresHours())));
+            existing.setDecidedBy(null);
+            existing.setDecisionNote(null);
+            existing.setDecidedAt(null);
+            existing.setUpdatedAt(now);
+            approvalMapper.updateById(existing);
+            updateStepStatus(runId, stepIndex, "WAITING_APPROVAL");
             return existing;
         }
-        LocalDateTime now = LocalDateTime.now();
         AgentApproval approval = new AgentApproval();
         approval.setId(UUID.randomUUID().toString());
         approval.setRunId(runId);
-        approval.setStepId(stepId(runId, stepIndex));
+        approval.setStepId(stepId);
         approval.setActionId(actionId);
-        approval.setIdempotencyKey(idempotencyKey);
+        approval.setIdempotencyKey(effectiveKey);
         approval.setStatus("PENDING");
         approval.setRequestSummary(summary(summary));
         approval.setRequestedBy(userId);
         approval.setRequestedAt(now);
+        approval.setExpiresAt(now.plusHours(Math.max(1, approvalProperties.getExpiresHours())));
         approval.setCreatedAt(now);
         approval.setUpdatedAt(now);
         approvalMapper.insert(approval);
         updateStepStatus(runId, stepIndex, "WAITING_APPROVAL");
         return approval;
+    }
+
+    /** READ_ONLY 动作没有幂等键时生成确定性审批键。 */
+    private String approvalKey(String runId, int stepIndex, String actionId) {
+        return runId + "|" + stepIndex + "|" + actionId;
     }
 
     /** 查询步骤审批记录。 */
@@ -231,15 +279,44 @@ public class AgentRunRepository {
         if (approval == null) {
             throw new IllegalArgumentException("Agent Approval 不存在: " + approvalId);
         }
+        LocalDateTime now = LocalDateTime.now();
+        boolean expired = approval.getExpiresAt() != null
+                && approval.getExpiresAt().isBefore(now);
+        if (expired && ("PENDING".equals(approval.getStatus())
+                || "APPROVED".equals(approval.getStatus()))) {
+            approval.setStatus("EXPIRED");
+            approval.setDecisionNote(summary("审批已过期"));
+            approval.setDecidedAt(now);
+            approval.setUpdatedAt(now);
+            approvalMapper.updateById(approval);
+            failPendingApproval(approval, "审批已过期");
+            saveTrace(new AgentTraceEvent(
+                    approval.getRunId(),
+                    approval.getStepId() + "-approval",
+                    approval.getStepId(),
+                    AgentTraceEvent.Type.APPROVAL,
+                    AgentStepResult.Status.FAILED,
+                    approval.getActionId(),
+                    "",
+                    "审批已过期",
+                    List.of(),
+                    0,
+                    "审批已过期",
+                    Map.of("actionId", approval.getActionId(), "expired", true)));
+            return approval;
+        }
         if (!"PENDING".equals(approval.getStatus())) {
             return approval;
         }
         approval.setStatus(approved ? "APPROVED" : "REJECTED");
         approval.setDecidedBy(decidedBy);
         approval.setDecisionNote(summary(note));
-        approval.setDecidedAt(LocalDateTime.now());
-        approval.setUpdatedAt(LocalDateTime.now());
+        approval.setDecidedAt(now);
+        approval.setUpdatedAt(now);
         approvalMapper.updateById(approval);
+        if (!approved) {
+            failPendingApproval(approval, "审批被拒绝");
+        }
         saveTrace(new AgentTraceEvent(
                 approval.getRunId(),
                 approval.getStepId() + "-approval",
@@ -256,11 +333,34 @@ public class AgentRunRepository {
         return approval;
     }
 
+    /** 审批过期或拒绝后把 step 与 run 收口为 FAILED，避免永久悬挂。 */
+    private void failPendingApproval(AgentApproval approval, String reason) {
+        LocalDateTime now = LocalDateTime.now();
+        AgentRunStep step = new AgentRunStep();
+        step.setId(approval.getStepId());
+        step.setStatus(AgentStepResult.Status.FAILED.name());
+        step.setErrorMessage(summary(reason));
+        step.setUpdatedAt(now);
+        stepMapper.updateById(step);
+        AgentRun run = new AgentRun();
+        run.setId(approval.getRunId());
+        run.setStatus(AgentRunResult.Status.FAILED.name());
+        run.setErrorMessage(summary(reason));
+        run.setCompletedAt(now);
+        run.setUpdatedAt(now);
+        runMapper.updateById(run);
+    }
+
     /** 查询 Run 的审批列表。 */
     public List<AgentApproval> listApprovals(String runId) {
         return approvalMapper.selectList(new LambdaQueryWrapper<AgentApproval>()
                 .eq(AgentApproval::getRunId, runId)
                 .orderByAsc(AgentApproval::getRequestedAt));
+    }
+
+    /** 按审批 id 查询。 */
+    public AgentApproval findApprovalById(String approvalId) {
+        return approvalMapper.selectById(approvalId);
     }
 
     /** 查询 Run。 */

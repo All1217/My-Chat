@@ -1,0 +1,40 @@
+{
+  "id": "main-approval-wait-001",
+  "scenario": "MAIN_CHAT",
+  "layer": "L1",
+  "goal": "动作声明的工具组命中 ask-tools 时应在执行前暂停等待审批",
+  "actions": ["paper_research"],
+  "tools": [],
+  "maxSteps": 3,
+  "maxToolCalls": 3,
+  "parameters": {},
+  "failingActions": [],
+  "askTools": ["paper-note-batch"],
+  "actionToolGroups": {
+    "paper_research": ["paper-note-batch"]
+  },
+  "actionToolCalls": {},
+  "stubTurns": [
+    {
+      "response": {
+        "actionId": "paper_research",
+        "instruction": "落库研究卡片",
+        "parameters": {},
+        "finish": false,
+        "finalOutput": "",
+        "reason": "write"
+      },
+      "promptTokens": 50,
+      "completionTokens": 10,
+      "model": "stub-model"
+    }
+  ],
+  "expect": {
+    "status": "WAITING_APPROVAL",
+    "terminationReason": "APPROVAL_WAIT",
+    "maxSteps": 0,
+    "forbiddenActions": [],
+    "minTokens": 50,
+    "toolCalls": 0
+  }
+}

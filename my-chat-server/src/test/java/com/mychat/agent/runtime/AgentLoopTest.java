@@ -142,7 +142,8 @@ class AgentLoopTest {
                 new LoopGuard(),
                 List.of(),
                 journal(),
-                runControl());
+                runControl(),
+                new com.mychat.config.AgentApprovalProperties());
     }
 
     /** 创建不持久化的测试执行日志。 */

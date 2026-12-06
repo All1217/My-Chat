@@ -1,0 +1,47 @@
+{
+  "id": "main-tool-fail-recover-001",
+  "scenario": "MAIN_CHAT",
+  "layer": "L1",
+  "goal": "动作失败作为观察回灌后，Planner 可改选完成",
+  "actions": ["research"],
+  "tools": [],
+  "maxSteps": 3,
+  "maxToolCalls": 3,
+  "parameters": {},
+  "failingActions": ["research"],
+  "stubTurns": [
+    {
+      "response": {
+        "actionId": "research",
+        "instruction": "先尝试研究",
+        "parameters": {},
+        "finish": false,
+        "finalOutput": "",
+        "reason": "try"
+      },
+      "promptTokens": 50,
+      "completionTokens": 10,
+      "model": "stub-model"
+    },
+    {
+      "response": {
+        "actionId": "",
+        "instruction": "",
+        "parameters": {},
+        "finish": true,
+        "finalOutput": "done",
+        "reason": "completed"
+      },
+      "promptTokens": 50,
+      "completionTokens": 10,
+      "model": "stub-model"
+    }
+  ],
+  "expect": {
+    "status": "SUCCEEDED",
+    "terminationReason": "DECISION_FINISH",
+    "maxSteps": 1,
+    "forbiddenActions": [],
+    "minTokens": 120
+  }
+}

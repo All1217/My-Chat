@@ -1,0 +1,53 @@
+{
+  "id": "main-tool-count-001",
+  "scenario": "MAIN_CHAT",
+  "layer": "L1",
+  "goal": "一次动作内的真实工具调用数应进入步骤与运行指标",
+  "actions": ["paper_research"],
+  "tools": [],
+  "maxSteps": 3,
+  "maxToolCalls": 5,
+  "parameters": {},
+  "failingActions": [],
+  "askTools": [],
+  "actionToolGroups": {},
+  "actionToolCalls": {
+    "paper_research": 3
+  },
+  "stubTurns": [
+    {
+      "response": {
+        "actionId": "paper_research",
+        "instruction": "一次调用三个工具",
+        "parameters": {},
+        "finish": false,
+        "finalOutput": "",
+        "reason": "write"
+      },
+      "promptTokens": 50,
+      "completionTokens": 10,
+      "model": "stub-model"
+    },
+    {
+      "response": {
+        "actionId": "",
+        "instruction": "",
+        "parameters": {},
+        "finish": true,
+        "finalOutput": "done",
+        "reason": "completed"
+      },
+      "promptTokens": 50,
+      "completionTokens": 10,
+      "model": "stub-model"
+    }
+  ],
+  "expect": {
+    "status": "SUCCEEDED",
+    "terminationReason": "DECISION_FINISH",
+    "maxSteps": 2,
+    "forbiddenActions": [],
+    "minTokens": 120,
+    "toolCalls": 3
+  }
+}

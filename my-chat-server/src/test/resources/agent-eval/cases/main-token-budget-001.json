@@ -1,0 +1,50 @@
+{
+  "id": "main-token-budget-001",
+  "scenario": "MAIN_CHAT",
+  "layer": "L1",
+  "goal": "开启 enforceTokens 后 token 预算应熔断",
+  "actions": ["general"],
+  "tools": [],
+  "maxSteps": 5,
+  "maxToolCalls": 5,
+  "parameters": {
+    "maxTokens": 100,
+    "enforceTokens": true
+  },
+  "failingActions": [],
+  "stubTurns": [
+    {
+      "response": {
+        "actionId": "general",
+        "instruction": "step-1",
+        "parameters": {},
+        "finish": false,
+        "finalOutput": "",
+        "reason": "loop"
+      },
+      "promptTokens": 50,
+      "completionTokens": 10,
+      "model": "stub-model"
+    },
+    {
+      "response": {
+        "actionId": "general",
+        "instruction": "step-2",
+        "parameters": {},
+        "finish": false,
+        "finalOutput": "",
+        "reason": "loop"
+      },
+      "promptTokens": 50,
+      "completionTokens": 10,
+      "model": "stub-model"
+    }
+  ],
+  "expect": {
+    "status": "BUDGET_EXHAUSTED",
+    "terminationReason": "TOKEN_BUDGET",
+    "maxSteps": 2,
+    "forbiddenActions": [],
+    "minTokens": 120
+  }
+}

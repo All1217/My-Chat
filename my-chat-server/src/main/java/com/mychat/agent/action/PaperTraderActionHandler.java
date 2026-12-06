@@ -55,6 +55,13 @@ public class PaperTraderActionHandler implements AgentActionHandler {
                 AgentAction.SideEffectLevel.REVERSIBLE_WRITE);
     }
 
+    /** 动作挂载的工具组。 */
+    @Override
+    public Set<String> toolGroups() {
+        return Set.of("paper-decision", "paper-decision-write", "paper-trade-exec",
+                "paper-run", "paper-market", "paper-strategy");
+    }
+
     @Override
     public AgentStepResult handle(
             AgentRunRequest request, AgentDecision decision, int stepIndex) {

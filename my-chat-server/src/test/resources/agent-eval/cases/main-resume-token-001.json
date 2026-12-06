@@ -1,0 +1,45 @@
+{
+  "id": "main-resume-token-001",
+  "scenario": "MAIN_CHAT",
+  "layer": "L1",
+  "goal": "恢复后已完成步骤的 token 不应被重置",
+  "actions": ["general"],
+  "tools": [],
+  "maxSteps": 3,
+  "maxToolCalls": 3,
+  "parameters": {},
+  "failingActions": [],
+  "askTools": [],
+  "completedSteps": [
+    {
+      "index": 1,
+      "actionId": "general",
+      "status": "SUCCEEDED",
+      "observation": "checkpoint-1",
+      "metadata": {"toolCalls": 0, "promptTokens": 80, "completionTokens": 20, "tokenUsage": 100}
+    }
+  ],
+  "stubTurns": [
+    {
+      "response": {
+        "actionId": "",
+        "instruction": "",
+        "parameters": {},
+        "finish": true,
+        "finalOutput": "resumed",
+        "reason": "completed"
+      },
+      "promptTokens": 10,
+      "completionTokens": 5,
+      "model": "stub-model"
+    }
+  ],
+  "expect": {
+    "status": "SUCCEEDED",
+    "terminationReason": "DECISION_FINISH",
+    "maxSteps": 1,
+    "steps": 1,
+    "forbiddenActions": [],
+    "minTokens": 115
+  }
+}

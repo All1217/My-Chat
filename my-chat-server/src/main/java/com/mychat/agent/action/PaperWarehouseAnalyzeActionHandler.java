@@ -32,6 +32,13 @@ public class PaperWarehouseAnalyzeActionHandler implements AgentActionHandler {
                 AgentAction.SideEffectLevel.REVERSIBLE_WRITE);
     }
 
+    /** 动作挂载的工具组。 */
+    @Override
+    public Set<String> toolGroups() {
+        return Set.of("paper-market", "paper-research-feed", "paper-strategy",
+                "paper-note", "web-search");
+    }
+
     @Override
     public AgentStepResult handle(
             AgentRunRequest request, AgentDecision decision, int stepIndex) {

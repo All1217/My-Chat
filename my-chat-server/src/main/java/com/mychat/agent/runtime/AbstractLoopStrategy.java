@@ -3,6 +3,9 @@ package com.mychat.agent.runtime;
 import com.mychat.agent.api.AgentRunRequest;
 import com.mychat.agent.api.AgentRunResult;
 import com.mychat.agent.api.AgentScenarioProfile;
+import com.mychat.agent.api.AgentStepResult;
+
+import java.util.List;
 
 /** 复用 AgentLoop 的基础策略。 */
 abstract class AbstractLoopStrategy implements WorkflowStrategy {
@@ -20,5 +23,12 @@ abstract class AbstractLoopStrategy implements WorkflowStrategy {
     @Override
     public AgentRunResult run(AgentRunRequest request, AgentScenarioProfile profile) {
         return loop.run(request, profile, decisionEngine);
+    }
+
+    /** 从已完成步骤继续执行；与 run 共用同一条策略路径。 */
+    @Override
+    public AgentRunResult run(AgentRunRequest request, AgentScenarioProfile profile,
+                              List<AgentStepResult> completedSteps) {
+        return loop.run(request, profile, decisionEngine, completedSteps);
     }
 }

@@ -32,6 +32,13 @@ public class PaperTradeEvaluateActionHandler implements AgentActionHandler {
                 AgentAction.SideEffectLevel.READ_ONLY);
     }
 
+    /** 动作挂载的工具组。 */
+    @Override
+    public Set<String> toolGroups() {
+        return Set.of("paper-strategy", "paper-decision", "paper-run", "paper-note",
+                "paper-market", "paper-research-feed", "mcp-crawler", "web-search");
+    }
+
     @Override
     public AgentStepResult handle(
             AgentRunRequest request, AgentDecision decision, int stepIndex) {

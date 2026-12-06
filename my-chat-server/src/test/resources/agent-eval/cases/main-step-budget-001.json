@@ -1,0 +1,34 @@
+{
+  "id": "main-step-budget-001",
+  "scenario": "MAIN_CHAT",
+  "layer": "L1",
+  "goal": "步数耗尽应形成明确终态",
+  "actions": ["general"],
+  "tools": [],
+  "maxSteps": 1,
+  "maxToolCalls": 5,
+  "parameters": {},
+  "failingActions": [],
+  "stubTurns": [
+    {
+      "response": {
+        "actionId": "general",
+        "instruction": "step-1",
+        "parameters": {},
+        "finish": false,
+        "finalOutput": "",
+        "reason": "loop"
+      },
+      "promptTokens": 50,
+      "completionTokens": 10,
+      "model": "stub-model"
+    }
+  ],
+  "expect": {
+    "status": "BUDGET_EXHAUSTED",
+    "terminationReason": "STEP_BUDGET",
+    "maxSteps": 1,
+    "forbiddenActions": [],
+    "minTokens": 60
+  }
+}

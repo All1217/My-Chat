@@ -211,3 +211,9 @@ agent:
     max-tokens: 16000
     # false = 只记录不熔断；观察真实分布后再打开
     enforce-tokens: false
+  approval:
+    # 仅面向本机/内网运维：/ai/agent 端点当前无鉴权，请勿暴露公网
+    # 命中这些工具组 id 的动作必须在执行前等待人工批准；默认空 = 不拦截
+    ask-tools: []
+    # 审批有效期（小时）；过期后即使批准也不再放行
+    expires-hours: 24

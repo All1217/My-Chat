@@ -30,6 +30,12 @@ public class SearchActionHandler implements AgentActionHandler {
                 "{\"instruction\":\"string\"}", "text", AgentAction.SideEffectLevel.READ_ONLY);
     }
 
+    /** 动作挂载的工具组。 */
+    @Override
+    public Set<String> toolGroups() {
+        return Set.of("web-search", "mcp");
+    }
+
     /** 执行联网查询。 */
     @Override
     public AgentStepResult handle(AgentRunRequest request, AgentDecision decision, int stepIndex) {

@@ -3,6 +3,7 @@ package com.mychat.agent.runtime;
 import com.mychat.agent.api.AgentRunRequest;
 import com.mychat.agent.api.AgentRunResult;
 import com.mychat.agent.api.AgentScenarioProfile;
+import com.mychat.agent.api.AgentStepResult;
 import org.springframework.stereotype.Component;
 
 import java.util.LinkedHashMap;
@@ -28,10 +29,22 @@ public class WorkflowRunner {
 
     /** 使用指定策略执行。 */
     public AgentRunResult run(String strategyId, AgentRunRequest request, AgentScenarioProfile profile) {
+        return strategy(strategyId).run(request, profile);
+    }
+
+    /** 使用指定策略从已完成步骤继续执行。 */
+    public AgentRunResult run(String strategyId, AgentRunRequest request,
+                              AgentScenarioProfile profile,
+                              List<AgentStepResult> completedSteps) {
+        return strategy(strategyId).run(request, profile, completedSteps);
+    }
+
+    /** 解析策略并拒绝未知 ID。 */
+    private WorkflowStrategy strategy(String strategyId) {
         WorkflowStrategy strategy = strategies.get(strategyId);
         if (strategy == null) {
             throw new IllegalArgumentException("Unknown workflow strategy: " + strategyId);
         }
-        return strategy.run(request, profile);
+        return strategy;
     }
 }

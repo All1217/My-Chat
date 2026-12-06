@@ -87,12 +87,15 @@ public class PersistentActionExecutionJournal implements ActionExecutionJournal 
                 Map.of("actionId", action.id())));
     }
 
-    /** 支持数据库审批和调用方显式批准列表。 */
+    /** 支持数据库审批和调用方显式批准列表；已过期的批准视为未批准。 */
     @Override
     public boolean isApproved(AgentRunRequest request, int stepIndex, String actionId) {
         AgentApproval approval = repository.findApproval(request.context().runId(), stepIndex);
         if (approval != null) {
-            return "APPROVED".equals(approval.getStatus());
+            return "APPROVED".equals(approval.getStatus())
+                    && actionId.equals(approval.getActionId())
+                    && (approval.getExpiresAt() == null
+                    || approval.getExpiresAt().isAfter(java.time.LocalDateTime.now()));
         }
         Object allowed = request.parameters().get("approvedActions");
         return allowed instanceof Iterable<?> values

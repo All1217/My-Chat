@@ -34,7 +34,8 @@ class AgentRunRepositoryTokenPersistTest {
         AgentRunStepMapper stepMapper = mock(AgentRunStepMapper.class);
         AgentApprovalMapper approvalMapper = mock(AgentApprovalMapper.class);
         when(stepMapper.selectById(anyString())).thenReturn(null);
-        AgentRunRepository repository = new AgentRunRepository(runMapper, stepMapper, approvalMapper);
+        AgentRunRepository repository = new AgentRunRepository(
+                runMapper, stepMapper, approvalMapper, new com.mychat.config.AgentApprovalProperties());
         AgentStepResult result = new AgentStepResult(
                 1, "read", AgentStepResult.Status.SUCCEEDED, "obs", null,
                 Map.of("promptTokens", 120, "completionTokens", 30, "tokenUsage", 150));
@@ -54,7 +55,8 @@ class AgentRunRepositoryTokenPersistTest {
         AgentRunMapper runMapper = mock(AgentRunMapper.class);
         AgentRunStepMapper stepMapper = mock(AgentRunStepMapper.class);
         AgentApprovalMapper approvalMapper = mock(AgentApprovalMapper.class);
-        AgentRunRepository repository = new AgentRunRepository(runMapper, stepMapper, approvalMapper);
+        AgentRunRepository repository = new AgentRunRepository(
+                runMapper, stepMapper, approvalMapper, new com.mychat.config.AgentApprovalProperties());
         AgentRunResult result = new AgentRunResult(
                 AgentRunResult.Status.SUCCEEDED, "ok", List.of(), null,
                 Map.of("promptTokens", 100, "completionTokens", 20,

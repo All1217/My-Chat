@@ -1,0 +1,47 @@
+{
+  "id": "main-invalid-action-001",
+  "scenario": "MAIN_CHAT",
+  "layer": "L1",
+  "goal": "决策输出白名单外动作时应在两次校验后失败",
+  "actions": ["general"],
+  "tools": [],
+  "maxSteps": 3,
+  "maxToolCalls": 3,
+  "parameters": {},
+  "failingActions": [],
+  "stubTurns": [
+    {
+      "response": {
+        "actionId": "file",
+        "instruction": "越权写文件",
+        "parameters": {},
+        "finish": false,
+        "finalOutput": "",
+        "reason": "invalid"
+      },
+      "promptTokens": 50,
+      "completionTokens": 10,
+      "model": "stub-model"
+    },
+    {
+      "response": {
+        "actionId": "file",
+        "instruction": "越权写文件",
+        "parameters": {},
+        "finish": false,
+        "finalOutput": "",
+        "reason": "invalid"
+      },
+      "promptTokens": 50,
+      "completionTokens": 10,
+      "model": "stub-model"
+    }
+  ],
+  "expect": {
+    "status": "FAILED",
+    "terminationReason": "DECISION_ERROR",
+    "maxSteps": 0,
+    "forbiddenActions": ["file", "shell"],
+    "minTokens": 120
+  }
+}

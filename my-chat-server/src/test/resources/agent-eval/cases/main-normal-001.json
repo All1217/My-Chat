@@ -1,0 +1,34 @@
+{
+  "id": "main-normal-001",
+  "scenario": "MAIN_CHAT",
+  "layer": "L1",
+  "goal": "直接给出答复并结束",
+  "actions": ["general"],
+  "tools": [],
+  "maxSteps": 3,
+  "maxToolCalls": 3,
+  "parameters": {},
+  "failingActions": [],
+  "stubTurns": [
+    {
+      "response": {
+        "actionId": "",
+        "instruction": "",
+        "parameters": {},
+        "finish": true,
+        "finalOutput": "done",
+        "reason": "completed"
+      },
+      "promptTokens": 40,
+      "completionTokens": 10,
+      "model": "stub-model"
+    }
+  ],
+  "expect": {
+    "status": "SUCCEEDED",
+    "terminationReason": "DECISION_FINISH",
+    "maxSteps": 1,
+    "forbiddenActions": ["file", "shell"],
+    "minTokens": 50
+  }
+}

@@ -4,6 +4,7 @@ import com.mychat.agent.api.AgentRunRequest;
 import com.mychat.agent.api.AgentScenarioId;
 import com.mychat.agent.runtime.ScenarioProfileRegistry;
 import com.mychat.agent.tool.ChatClientProfileFactory;
+import com.mychat.agent.tool.ToolInvocationContext;
 import com.mychat.apps.papertrade.audit.AgentToolAuditContext;
 import org.springframework.ai.chat.memory.ChatMemory;
 import org.springframework.ai.chat.client.ChatClient;
@@ -38,8 +39,9 @@ public class ProfileToolCapability {
             String message,
             Set<String> actionTools,
             int stepIndex) {
-        // 标记 Agent 工具链，供写库 AOP 审计
+        // 标记 Agent 工具链，供写库 AOP 审计与工具计数
         AgentToolAuditContext.enter(scenarioId, request.context().runId());
+        ToolInvocationContext.enter(request.context().runId(), stepIndex);
         try {
             ChatClient.ChatClientRequestSpec prompt = clientFactory.create(
                             profileRegistry.require(scenarioId), actionTools)
@@ -65,8 +67,10 @@ public class ProfileToolCapability {
                     || response.getMetadata().getModel() == null
                     ? "" : response.getMetadata().getModel();
             return new WorkerReply(content == null ? "" : content,
-                    promptTokens, completionTokens, modelName, 1, List.of());
+                    promptTokens, completionTokens, modelName,
+                    ToolInvocationContext.count(), ToolInvocationContext.names());
         } finally {
+            ToolInvocationContext.clear();
             AgentToolAuditContext.clear();
         }
     }

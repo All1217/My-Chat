@@ -5,12 +5,15 @@ import com.mychat.agent.api.AgentRunRequest;
 import com.mychat.agent.api.AgentScenarioId;
 import com.mychat.agent.api.AgentScenarioProfile;
 import com.mychat.agent.api.AgentStepResult;
+import com.mychat.agent.tool.ToolCatalog;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
 import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 /** 动态注册表配置错误测试。 */
 class AgentRegistryTest {
@@ -35,9 +38,67 @@ class AgentRegistryTest {
         ScenarioProfileRegistry profiles = new ScenarioProfileRegistry(List.of(profile));
 
         assertThatThrownBy(() -> new AgentProfileConsistencyChecker(
-                profiles, new ActionRegistry(List.of())))
+                profiles, new ActionRegistry(List.of()),
+                org.mockito.Mockito.mock(com.mychat.agent.tool.ToolCatalog.class),
+                new com.mychat.config.AgentApprovalProperties()))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("missing");
+    }
+
+    /** 验证动作声明的工具组必须在 ToolCatalog 登记。 */
+    @Test
+    void shouldRejectUnknownToolGroup() {
+        AgentActionHandler handler = new AgentActionHandler() {
+            /** 返回动作描述。 */
+            @Override
+            public AgentAction action() {
+                return new AgentAction("paper_research", "", "{}", "text",
+                        AgentAction.SideEffectLevel.READ_ONLY);
+            }
+
+            /** 声明未登记的工具组。 */
+            @Override
+            public Set<String> toolGroups() {
+                return Set.of("missing-tool");
+            }
+
+            /** 测试不执行该方法。 */
+            @Override
+            public AgentStepResult handle(AgentRunRequest request, AgentDecision decision, int stepIndex) {
+                throw new UnsupportedOperationException();
+            }
+        };
+        AgentScenarioProfile profile = new AgentScenarioProfile(
+                AgentScenarioId.MAIN_CHAT, "test", Set.of("paper_research"),
+                Set.of(), 2, 0, "text", "direct");
+        ScenarioProfileRegistry profiles = new ScenarioProfileRegistry(List.of(profile));
+        ToolCatalog catalog = mock(ToolCatalog.class);
+        when(catalog.ids()).thenReturn(Set.of("paper-note-batch"));
+
+        assertThatThrownBy(() -> new AgentProfileConsistencyChecker(
+                profiles, new ActionRegistry(List.of(handler)), catalog,
+                new com.mychat.config.AgentApprovalProperties()))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("missing-tool");
+    }
+
+    /** 验证 ask-tools 中的工具组必须在 ToolCatalog 登记，避免安全开关静默失效。 */
+    @Test
+    void shouldRejectUnknownAskTool() {
+        AgentScenarioProfile profile = new AgentScenarioProfile(
+                AgentScenarioId.MAIN_CHAT, "test", Set.of(),
+                Set.of(), 2, 0, "text", "direct");
+        ScenarioProfileRegistry profiles = new ScenarioProfileRegistry(List.of(profile));
+        ToolCatalog catalog = mock(ToolCatalog.class);
+        when(catalog.ids()).thenReturn(Set.of("paper-note-batch"));
+        com.mychat.config.AgentApprovalProperties approval =
+                new com.mychat.config.AgentApprovalProperties();
+        approval.setAskTools(List.of("missing-ask"));
+
+        assertThatThrownBy(() -> new AgentProfileConsistencyChecker(
+                profiles, new ActionRegistry(List.of()), catalog, approval))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("missing-ask");
     }
 
     /** 创建无需执行的 Fake Handler。 */

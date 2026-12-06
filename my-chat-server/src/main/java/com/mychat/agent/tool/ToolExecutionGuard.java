@@ -30,10 +30,7 @@ public class ToolExecutionGuard {
     public String execute(AgentScenarioProfile profile, String toolId, Map<String, Object> parameters,
                           boolean approved, Duration timeout, Callable<String> invocation) {
         ToolDescriptor descriptor = policy.requireAllowed(profile, toolId);
-        String serializedParameters = String.valueOf(parameters == null ? Map.of() : parameters);
-        if (serializedParameters.length() > MAX_PARAMETER_CHARS) {
-            throw new IllegalArgumentException("工具参数超过尺寸限制");
-        }
+        checkParameters(String.valueOf(parameters == null ? Map.of() : parameters));
         if (descriptor.sideEffectLevel() != AgentAction.SideEffectLevel.READ_ONLY && !approved) {
             throw new SecurityException("写工具等待批准: " + toolId);
         }
@@ -42,10 +39,7 @@ public class ToolExecutionGuard {
         ExecutorService executor = Executors.newSingleThreadExecutor();
         try {
             String result = executor.submit(invocation).get(effectiveTimeout.toMillis(), TimeUnit.MILLISECONDS);
-            if (result != null && result.length() > MAX_RESULT_CHARS) {
-                return result.substring(0, MAX_RESULT_CHARS) + "\n[结果已截断]";
-            }
-            return result == null ? "" : result;
+            return limitResult(result);
         } catch (TimeoutException exception) {
             throw new IllegalStateException("工具执行超时: " + toolId, exception);
         } catch (InterruptedException exception) {
@@ -56,6 +50,24 @@ public class ToolExecutionGuard {
         } finally {
             executor.shutdownNow();
         }
+    }
+
+    /** 校验序列化后的工具参数尺寸；供工具级守门装饰器复用。 */
+    public void checkParameters(String serializedParameters) {
+        if (serializedParameters != null && serializedParameters.length() > MAX_PARAMETER_CHARS) {
+            throw new IllegalArgumentException("工具参数超过尺寸限制");
+        }
+    }
+
+    /** 限制工具结果尺寸；供工具级守门装饰器复用。 */
+    public String limitResult(String result) {
+        if (result == null) {
+            return "";
+        }
+        if (result.length() > MAX_RESULT_CHARS) {
+            return result.substring(0, MAX_RESULT_CHARS) + "\n[结果已截断]";
+        }
+        return result;
     }
 
     /** 提取最内层错误消息。 */

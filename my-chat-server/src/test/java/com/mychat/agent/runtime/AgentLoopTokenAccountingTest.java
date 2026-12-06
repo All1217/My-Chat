@@ -92,6 +92,30 @@ class AgentLoopTokenAccountingTest {
         assertThat(result.metrics()).containsEntry("terminationReason", "DECISION_FINISH");
     }
 
+    /** 恢复时已有 Run 级 token 基线，不应再把 completedSteps 的 token 重复相加。 */
+    @Test
+    void shouldUseResumeBaselineInsteadOfDoubleCounting() {
+        AgentLoop loop = loop(List.of(handler("read", Map.of("toolCalls", 0))));
+        AgentStepResult completed = new AgentStepResult(
+                1, "read", AgentStepResult.Status.SUCCEEDED, "checkpoint", null,
+                Map.of("promptTokens", 80, "completionTokens", 20, "tokenUsage", 100));
+        DecisionEngine engine = context -> {
+            context.usageSink().record(10, 5, "resume-model");
+            return AgentDecision.finish("resumed");
+        };
+        Map<String, Object> parameters = new LinkedHashMap<>();
+        parameters.put("resumePromptTokens", 100L);
+        parameters.put("resumeCompletionTokens", 50L);
+        parameters.put("resumeModelName", "baseline-model");
+
+        AgentRunResult result = loop.run(
+                request(parameters), profile(Set.of("read"), 3, 3), engine, List.of(completed));
+
+        assertThat(result.status()).isEqualTo(AgentRunResult.Status.SUCCEEDED);
+        assertThat(number(result.metrics().get("tokenUsage"))).isEqualTo(165);
+        assertThat(result.steps()).hasSize(1);
+    }
+
     /** 创建待测循环。 */
     private AgentLoop loop(List<AgentActionHandler> handlers) {
         return new AgentLoop(
@@ -100,7 +124,8 @@ class AgentLoopTokenAccountingTest {
                 new LoopGuard(),
                 List.of(),
                 journal(),
-                runControl());
+                runControl(),
+                new com.mychat.config.AgentApprovalProperties());
     }
 
     /** 创建不持久化的测试执行日志。 */

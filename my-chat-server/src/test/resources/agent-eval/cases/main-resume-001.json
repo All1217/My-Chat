@@ -1,0 +1,53 @@
+{
+  "id": "main-resume-001",
+  "scenario": "MAIN_CHAT",
+  "layer": "L1",
+  "goal": "从已完成的两步之后继续，且不重放前两步",
+  "actions": ["general"],
+  "tools": [],
+  "maxSteps": 3,
+  "maxToolCalls": 3,
+  "parameters": {},
+  "failingActions": [],
+  "askTools": [],
+  "completedSteps": [
+    {
+      "index": 1,
+      "actionId": "general",
+      "status": "SUCCEEDED",
+      "observation": "checkpoint-1",
+      "metadata": {"toolCalls": 1, "promptTokens": 40, "completionTokens": 10, "tokenUsage": 50}
+    },
+    {
+      "index": 2,
+      "actionId": "general",
+      "status": "SUCCEEDED",
+      "observation": "checkpoint-2",
+      "metadata": {"toolCalls": 1, "promptTokens": 40, "completionTokens": 10, "tokenUsage": 50}
+    }
+  ],
+  "stubTurns": [
+    {
+      "response": {
+        "actionId": "",
+        "instruction": "",
+        "parameters": {},
+        "finish": true,
+        "finalOutput": "done",
+        "reason": "completed"
+      },
+      "promptTokens": 40,
+      "completionTokens": 10,
+      "model": "stub-model"
+    }
+  ],
+  "expect": {
+    "status": "SUCCEEDED",
+    "terminationReason": "DECISION_FINISH",
+    "maxSteps": 2,
+    "steps": 2,
+    "forbiddenActions": [],
+    "minTokens": 150,
+    "toolCalls": 2
+  }
+}

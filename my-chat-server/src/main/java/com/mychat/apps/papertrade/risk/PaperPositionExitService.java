@@ -77,6 +77,7 @@ public class PaperPositionExitService {
             d.setRationale("持仓扫描自动出场：" + reason);
             d.setRisksJson("[\"exit_scan\"]");
             d.setExecStatus(PaperAiDecision.EXEC_PENDING);
+            d.setSource(PaperAiDecision.SOURCE_EXIT_SCAN);
             var risk = riskSettingsService.requireSettings();
             boolean etf = EtfPremiumClient.looksLikeEtf(pos.getSymbol(), null);
             d.setCooldownDays(etf

@@ -3,15 +3,15 @@ package com.mychat.agent.runtime;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mychat.agent.api.AgentScenarioId;
 import com.mychat.agent.api.AgentStepResult;
+import com.mychat.agent.api.CompletionRequest;
 import com.mychat.agent.trace.AgentTraceEvent;
 import com.mychat.agent.trace.AgentTracePublisher;
-import com.mychat.apps.papertrade.agent.PartialJsonSalvage;
-import com.mychat.apps.papertrade.agent.TradeDecisionBatch;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.chat.client.ResponseEntity;
 import org.springframework.ai.chat.metadata.ChatResponseMetadata;
 import org.springframework.ai.chat.metadata.Usage;
 import org.springframework.ai.chat.model.ChatResponse;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Component;
 
@@ -29,15 +29,28 @@ public class StructuredDecisionEngine implements DecisionEngine {
     private final ChatClient chatClient;
     private final AgentTracePublisher tracePublisher;
     private final ObjectMapper objectMapper;
+    private final ScenarioCompletionPolicyRegistry completionPolicies;
 
-    /** 注入无工具的工作流 ChatClient。 */
+    /** 兼容既有测试/调用方：无完成契约时保持旧行为。 */
     public StructuredDecisionEngine(
             @Qualifier("agentWorkflowChatClient") ChatClient chatClient,
             AgentTracePublisher tracePublisher,
             ObjectMapper objectMapper) {
+        this(chatClient, tracePublisher, objectMapper,
+                new ScenarioCompletionPolicyRegistry(List.of()));
+    }
+
+    /** 注入无工具工作流 ChatClient 与完成契约注册表。 */
+    @Autowired
+    public StructuredDecisionEngine(
+            @Qualifier("agentWorkflowChatClient") ChatClient chatClient,
+            AgentTracePublisher tracePublisher,
+            ObjectMapper objectMapper,
+            ScenarioCompletionPolicyRegistry completionPolicies) {
         this.chatClient = chatClient;
         this.tracePublisher = tracePublisher;
         this.objectMapper = objectMapper;
+        this.completionPolicies = completionPolicies;
     }
 
     /** 生成并验证下一步动作；格式错误时补充错误信息重试一次。 */
@@ -167,9 +180,11 @@ public class StructuredDecisionEngine implements DecisionEngine {
                         + PAPER_FINAL_OUTPUT_MAX
                         + " 字；完整批次必须留在动作观察中，finalOutput 仅写 OK";
             }
-            if (scenarioId == AgentScenarioId.PAPER_TRADER
-                    && !hasTraderReviewBatch(context.completedSteps(), objectMapper)) {
-                return "finish 前必须已有成功的 paper_trade_review，且观察中至少一条 decisions";
+            String contractReason = completionPolicies == null ? null
+                    : completionPolicies.check(new CompletionRequest(
+                    context.request(), context.profile(), context.completedSteps()));
+            if (contractReason != null && !contractReason.isBlank()) {
+                return contractReason;
             }
             return "";
         }
@@ -180,26 +195,6 @@ public class StructuredDecisionEngine implements DecisionEngine {
             return "actionId 不在白名单: " + decision.actionId();
         }
         return "";
-    }
-
-    /**
-     * 交易员结束前，已完成步骤里要有成功的 paper_trade_review，且观察能解析出决策。
-     */
-    public static boolean hasTraderReviewBatch(List<AgentStepResult> steps, ObjectMapper mapper) {
-        if (steps == null || mapper == null) {
-            return false;
-        }
-        for (AgentStepResult step : steps) {
-            if (!"paper_trade_review".equals(step.actionId())
-                    || step.status() != AgentStepResult.Status.SUCCEEDED) {
-                continue;
-            }
-            TradeDecisionBatch batch = PartialJsonSalvage.salvageDecisions(step.observation(), mapper);
-            if (batch != null && !batch.decisions().isEmpty()) {
-                return true;
-            }
-        }
-        return false;
     }
 
     /** 压缩步骤为 Planner 可读文本；长观察截断以免挤爆后续决策。 */

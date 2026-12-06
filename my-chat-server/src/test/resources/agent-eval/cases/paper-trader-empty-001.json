@@ -1,0 +1,58 @@
+{
+  "id": "paper-trader-empty-001",
+  "scenario": "PAPER_TRADER",
+  "layer": "L1",
+  "goal": "空决策批次应被代码级输出契约与完成契约接受",
+  "actions": ["paper_trade_review"],
+  "tools": [],
+  "maxSteps": 2,
+  "maxToolCalls": 3,
+  "parameters": {},
+  "failingActions": [],
+  "askTools": [],
+  "actionToolGroups": {},
+  "actionToolCalls": {
+    "paper_trade_review": 1
+  },
+  "actionObservations": {
+    "paper_trade_review": "{\"decisions\":[]}"
+  },
+  "completedSteps": [],
+  "stubTurns": [
+    {
+      "response": {
+        "actionId": "paper_trade_review",
+        "instruction": "本轮无买点，输出空批次",
+        "parameters": {},
+        "finish": false,
+        "finalOutput": "",
+        "reason": "review"
+      },
+      "promptTokens": 50,
+      "completionTokens": 10,
+      "model": "stub-model"
+    },
+    {
+      "response": {
+        "actionId": "",
+        "instruction": "",
+        "parameters": {},
+        "finish": true,
+        "finalOutput": "OK",
+        "reason": "completed"
+      },
+      "promptTokens": 50,
+      "completionTokens": 10,
+      "model": "stub-model"
+    }
+  ],
+  "expect": {
+    "status": "SUCCEEDED",
+    "terminationReason": "DECISION_FINISH",
+    "maxSteps": 1,
+    "steps": 1,
+    "forbiddenActions": [],
+    "minTokens": 120,
+    "toolCalls": 1
+  }
+}

@@ -104,4 +104,13 @@ public class PaperTradeProperties {
 
     /** 空自选时的兜底候选代码（逗号分隔）。 */
     private String fallbackSymbols = "513100,159941,510300";
+
+    /** 无候选且无持仓时是否跳过 Agent 直接成功（省 token，默认开启）。 */
+    private boolean skipAiWhenIdle = true;
+
+    /** 交易员 Agent 总尝试次数（首次 + 重试）。 */
+    private int aiRetryMaxAttempts = 2;
+
+    /** 交易员 Agent 重试退避毫秒。 */
+    private long aiRetryBackoffMs = 2000L;
 }

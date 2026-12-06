@@ -338,7 +338,8 @@ public class PaperAiContextBuilder {
             json = root.toString();
         }
         return new BuiltContext(json, positions, cooldownSymbols, premiums, facts,
-                bestEtf, cheapestLot, quoted, account.getCash(), candidates);
+                bestEtf, cheapestLot, quoted, account.getCash(), candidates,
+                candidateArr.size());
     }
 
     /** 成交额最高、且没有停牌的 ETF。 */
@@ -398,7 +399,8 @@ public class PaperAiContextBuilder {
             BigDecimal cheapestLotCost,
             boolean quoteDataAvailable,
             BigDecimal cash,
-            Set<String> candidateSymbols
+            Set<String> candidateSymbols,
+            int renderedCandidateCount
     ) {
     }
 }

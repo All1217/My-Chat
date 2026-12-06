@@ -18,6 +18,7 @@ public record EvalCase(
         List<String> askTools,
         Map<String, List<String>> actionToolGroups,
         Map<String, Integer> actionToolCalls,
+        Map<String, String> actionObservations,
         List<CompletedStep> completedSteps,
         List<StubTurn> stubTurns,
         Expect expect) {
@@ -31,6 +32,7 @@ public record EvalCase(
         askTools = askTools == null ? List.of() : List.copyOf(askTools);
         actionToolGroups = actionToolGroups == null ? Map.of() : Map.copyOf(actionToolGroups);
         actionToolCalls = actionToolCalls == null ? Map.of() : Map.copyOf(actionToolCalls);
+        actionObservations = actionObservations == null ? Map.of() : Map.copyOf(actionObservations);
         completedSteps = completedSteps == null ? List.of() : List.copyOf(completedSteps);
         stubTurns = stubTurns == null ? List.of() : List.copyOf(stubTurns);
     }

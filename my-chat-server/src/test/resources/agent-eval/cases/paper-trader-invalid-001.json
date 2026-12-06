@@ -1,0 +1,70 @@
+{
+  "id": "paper-trader-invalid-001",
+  "scenario": "PAPER_TRADER",
+  "layer": "L1",
+  "goal": "非批次 observation 应被输出契约判 VIOLATED，finish 两次被拒后失败",
+  "actions": ["paper_trade_review"],
+  "tools": [],
+  "maxSteps": 2,
+  "maxToolCalls": 3,
+  "parameters": {},
+  "failingActions": [],
+  "askTools": [],
+  "actionToolGroups": {},
+  "actionToolCalls": {
+    "paper_trade_review": 1
+  },
+  "actionObservations": {
+    "paper_trade_review": "OK"
+  },
+  "completedSteps": [],
+  "stubTurns": [
+    {
+      "response": {
+        "actionId": "paper_trade_review",
+        "instruction": "输出批次",
+        "parameters": {},
+        "finish": false,
+        "finalOutput": "",
+        "reason": "review"
+      },
+      "promptTokens": 50,
+      "completionTokens": 10,
+      "model": "stub-model"
+    },
+    {
+      "response": {
+        "actionId": "",
+        "instruction": "",
+        "parameters": {},
+        "finish": true,
+        "finalOutput": "OK",
+        "reason": "completed"
+      },
+      "promptTokens": 50,
+      "completionTokens": 10,
+      "model": "stub-model"
+    },
+    {
+      "response": {
+        "actionId": "",
+        "instruction": "",
+        "parameters": {},
+        "finish": true,
+        "finalOutput": "OK",
+        "reason": "completed"
+      },
+      "promptTokens": 50,
+      "completionTokens": 10,
+      "model": "stub-model"
+    }
+  ],
+  "expect": {
+    "status": "FAILED",
+    "terminationReason": "DECISION_ERROR",
+    "maxSteps": 1,
+    "steps": 1,
+    "forbiddenActions": [],
+    "minTokens": 150
+  }
+}

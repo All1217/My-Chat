@@ -24,12 +24,25 @@ public class AgentLoop {
     private final ActionExecutionJournal executionJournal;
     private final AgentRunControl runControl;
     private final AgentApprovalProperties approvalProperties;
+    private final ActionOutputContractRegistry outputContracts;
 
-    /** 注入运行期扩展点。 */
+    /** 兼容既有测试/调用方：无输出契约时行为不变。 */
     public AgentLoop(ActionRegistry actions, AnswerPolicyRegistry answerPolicies,
                      LoopGuard loopGuard, List<AgentRunListener> listeners,
                      ActionExecutionJournal executionJournal, AgentRunControl runControl,
                      AgentApprovalProperties approvalProperties) {
+        this(actions, answerPolicies, loopGuard, listeners, executionJournal,
+                runControl, approvalProperties,
+                new ActionOutputContractRegistry(List.of()));
+    }
+
+    /** 注入运行期扩展点与动作输出契约。 */
+    @org.springframework.beans.factory.annotation.Autowired
+    public AgentLoop(ActionRegistry actions, AnswerPolicyRegistry answerPolicies,
+                     LoopGuard loopGuard, List<AgentRunListener> listeners,
+                     ActionExecutionJournal executionJournal, AgentRunControl runControl,
+                     AgentApprovalProperties approvalProperties,
+                     ActionOutputContractRegistry outputContracts) {
         this.actions = actions;
         this.answerPolicies = answerPolicies;
         this.loopGuard = loopGuard;
@@ -37,6 +50,8 @@ public class AgentLoop {
         this.executionJournal = executionJournal;
         this.runControl = runControl;
         this.approvalProperties = approvalProperties;
+        this.outputContracts = outputContracts == null
+                ? new ActionOutputContractRegistry(List.of()) : outputContracts;
     }
 
     /** 在 Profile 预算和白名单内执行循环。 */
@@ -147,6 +162,7 @@ public class AgentLoop {
             notifyStepStarted(request, decision, stepIndex);
             AgentStepResult step = withPlannerUsage(
                     execute(handler, request, decision, stepIndex), plannerUsage, plannerModel[0]);
+            step = outputContracts.apply(step);
             steps.add(step);
             notifyStepCompleted(request, step);
             toolCalls += number(step.metadata().get("toolCalls"));

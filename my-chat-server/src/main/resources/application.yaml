@@ -161,6 +161,11 @@ app:
     max-etf-premium-pct: 2.0
     max-qdii-premium-pct: 1.5
     fallback-symbols: "513100,159941,510300"
+    # 空候选且空持仓时是否跳过 Agent 直接成功（验收要求每轮 agent_run 时置 false）
+    skip-ai-when-idle: true
+    # 交易员 Agent 总尝试次数（首次 + 重试）；只对无副作用失败生效
+    ai-retry-max-attempts: 2
+    ai-retry-backoff-ms: 2000
   workspace:
     root: ./src/main/resources/workspace
   jobs:

@@ -8,6 +8,7 @@ import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mychat.apps.papertrade.PaperTradeProperties;
+import com.mychat.apps.papertrade.agent.PaperAgentRunException;
 import com.mychat.apps.papertrade.agent.PaperAgentRuntimeAdapter;
 import com.mychat.entity.po.AgentRun;
 import com.mychat.agent.persistence.AgentRunRepository;
@@ -85,8 +86,6 @@ public class PaperAiTraderService {
     private final PaperRiskSettingsService riskSettingsService;
     private final ObjectMapper objectMapper = new ObjectMapper()
             .configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false);
-    /** Agent 工具已落库决策的 runId。 */
-    private final ConcurrentHashMap<String, Boolean> toolWroteDecisions = new ConcurrentHashMap<>();
     /** 本轮首次组上下文时的标的 facts，供工具二次 build 行情抖动时复用。 */
     private final ConcurrentHashMap<String, Map<String, PaperSymbolFacts>> runFactsCache =
             new ConcurrentHashMap<>();
@@ -186,6 +185,18 @@ public class PaperAiTraderService {
             run.setContextJson(ctx.contextJson());
             runMapper.updateById(run);
             trace.ok(PaperWorkflowStep.BUILD_CONTEXT, "context ready");
+            // 无候选且无持仓：规则上无操作，直接成功，不调用模型；可配置关闭。
+            if (properties.isSkipAiWhenIdle()
+                    && ctx.renderedCandidateCount() == 0 && ctx.positions().isEmpty()) {
+                run.setRawResponse("{\"decisions\":[],\"noop\":true}");
+                trace.extra("roundOutcome", "NO_CANDIDATE");
+                trace.ok(PaperWorkflowStep.AI_REVIEW_AND_DECIDE, "skip: no candidate");
+                run.setFrameworkTrace(trace.toJson(objectMapper));
+                run.setStatus(PaperAiRun.STATUS_SUCCEEDED);
+                run.setFinishedAt(LocalDateTime.now());
+                runMapper.updateById(run);
+                return;
+            }
             cacheRunFacts(run.getId(), ctx.facts());
             PaperGateContext gate = baseGate();
             gate.setPositions(ctx.positions());
@@ -195,10 +206,11 @@ public class PaperAiTraderService {
             gate.setBestEtfSymbol(ctx.bestEtfSymbol());
             gate.setCash(ctx.cash());
 
-            // 3. 调模型并逐条过闸门
+            // 3. 调模型并逐条过闸门；只对「无任何 AI 写入」的可重试失败做有限重试
             PaperStrategy strategy = strategyService.requireDefault();
-            PaperAgentRuntimeAdapter.Outcome outcome =
-                    callAgent(strategy.getContent(), ctx.contextJson(), run.getId(), run.getJobId());
+            int aiBaseline = countAiDecisions(run.getId());
+            PaperAgentRuntimeAdapter.Outcome outcome = callAgentWithRetry(
+                    trace, strategy.getContent(), ctx.contextJson(), run.getId(), run.getJobId(), aiBaseline);
             String raw = outcome.answer();
             run.setRawResponse(raw);
             trace.bindAgentRun(outcome.agentRunId());
@@ -206,7 +218,10 @@ public class PaperAiTraderService {
 
             List<RawDecision> parsed = parseTypedDecisions(raw);
             trace.ok(PaperWorkflowStep.VALIDATE_DECISIONS, "decisions=" + parsed.size());
-            boolean viaTool = Boolean.TRUE.equals(toolWroteDecisions.remove(run.getId()));
+            if (parsed.isEmpty() && ctx.renderedCandidateCount() > 0) {
+                trace.extra("emptyWithCandidates", true);
+            }
+            boolean viaTool = countAiDecisions(run.getId()) > aiBaseline;
             if (viaTool) {
                 // 工具已落库：补跑仍 PENDING 的（未调 placePaperOrder 时）
                 List<PaperAiDecision> pending = decisionMapper.selectList(
@@ -225,6 +240,7 @@ public class PaperAiTraderService {
                 }
                 for (RawDecision rd : parsed) {
                     PaperAiDecision d = toDecision(run.getId(), rd);
+                    d.setSource(PaperAiDecision.SOURCE_AI);
                     decisionMapper.insert(d);
                     if (outsidePool(d, ctx.candidateSymbols())) {
                         d.setExecStatus(PaperAiDecision.EXEC_SKIPPED);
@@ -247,7 +263,10 @@ public class PaperAiTraderService {
         } catch (Exception e) {
             run.setFrameworkTrace(trace.toJson(objectMapper));
             run.setStatus(PaperAiRun.STATUS_FAILED);
-            run.setErrorMessage(truncate(e.getMessage(), 1000));
+            String message = e instanceof PaperAgentRunException agentFailure
+                    ? agentFailure.failureType() + ": " + e.getMessage()
+                    : e.getMessage();
+            run.setErrorMessage(truncate(message, 1000));
             run.setFinishedAt(LocalDateTime.now());
             runMapper.updateById(run);
             throw e;
@@ -366,6 +385,58 @@ public class PaperAiTraderService {
         }
     }
 
+    /** 调用交易员 Agent；仅对「本轮无 AI 写入」的可重试失败做有限重试。 */
+    PaperAgentRuntimeAdapter.Outcome callAgentWithRetry(
+            PaperWorkflowTrace trace, String strategy, String contextJson,
+            String runId, String jobId, int aiBaseline) throws Exception {
+        int maxAttempts = Math.max(1, properties.getAiRetryMaxAttempts());
+        for (int attempt = 1; attempt <= maxAttempts; attempt++) {
+            try {
+                PaperAgentRuntimeAdapter.Outcome outcome =
+                        callAgent(strategy, contextJson, runId, jobId);
+                trace.extra("aiAttempts", attempt);
+                return outcome;
+            } catch (PaperAgentRunException exception) {
+                trace.extra("failureClass", exception.failureType().name());
+                boolean canRetry = exception.retryable()
+                        && attempt < maxAttempts
+                        && countAiDecisions(runId) == aiBaseline;
+                if (!canRetry) {
+                    trace.extra("aiAttempts", attempt);
+                    throw exception;
+                }
+                log.warn("交易员无副作用失败，第 {} 次重试 runId={} type={}: {}",
+                        attempt, runId, exception.failureType(), exception.getMessage());
+                sleep(properties.getAiRetryBackoffMs());
+            }
+        }
+        throw new IllegalStateException("交易员重试循环异常结束");
+    }
+
+    /** 统计本轮已落库的 AI 决策数（用于副作用探针）。 */
+    private int countAiDecisions(String runId) {
+        if (!StringUtils.hasText(runId)) {
+            return 0;
+        }
+        Long count = decisionMapper.selectCount(new LambdaQueryWrapper<PaperAiDecision>()
+                .eq(PaperAiDecision::getRunId, runId.trim())
+                .eq(PaperAiDecision::getSource, PaperAiDecision.SOURCE_AI));
+        return count == null ? 0 : count.intValue();
+    }
+
+    /** 重试退避；被中断时恢复中断标记。 */
+    private static void sleep(long millis) {
+        if (millis <= 0) {
+            return;
+        }
+        try {
+            Thread.sleep(millis);
+        } catch (InterruptedException exception) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("交易员重试等待被中断", exception);
+        }
+    }
+
     private PaperAgentRuntimeAdapter.Outcome callAgent(
             String strategy, String contextJson, String runId, String asyncJobId) {
         String system = strategy + """
@@ -415,6 +486,7 @@ public class PaperAiTraderService {
         List<String> ids = new ArrayList<>();
         for (RawDecision rd : parsed) {
             PaperAiDecision d = toDecision(runId.trim(), rd);
+            d.setSource(PaperAiDecision.SOURCE_AI);
             decisionMapper.insert(d);
             ids.add(d.getId());
             if (outsidePool(d, ctx.candidateSymbols())) {
@@ -431,7 +503,6 @@ public class PaperAiTraderService {
                 decisionMapper.updateById(d);
             }
         }
-        toolWroteDecisions.put(runId.trim(), true);
         return Map.of("ok", true, "count", ids.size(), "decisionIds", ids);
     }
 
@@ -774,7 +845,6 @@ public class PaperAiTraderService {
         }
         String id = runId.trim();
         runFactsCache.remove(id);
-        toolWroteDecisions.remove(id);
     }
 
     private void refreshGateBook(PaperGateContext gate) {

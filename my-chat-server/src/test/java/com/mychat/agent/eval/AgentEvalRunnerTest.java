@@ -23,7 +23,7 @@ class AgentEvalRunnerTest {
     @TestFactory
     Stream<DynamicTest> shouldPassAllSmokeCases() throws Exception {
         List<EvalCase> cases = EvalCaseLoader.loadDefault();
-        assertThat(cases).as("用例数量").hasSize(10);
+        assertThat(cases).as("用例数量").hasSize(12);
         return cases.stream().map(evalCase -> DynamicTest.dynamicTest(
                 evalCase.id(),
                 () -> {
@@ -37,7 +37,7 @@ class AgentEvalRunnerTest {
     @AfterAll
     static void shouldWriteReport() throws Exception {
         EvalReportWriter.write(REPORT, Path.of("target", "agent-eval"));
-        assertThat(REPORT.rows()).as("报告行数").hasSize(10);
+        assertThat(REPORT.rows()).as("报告行数").hasSize(12);
     }
 
     /** 断言一次运行满足用例期望。 */

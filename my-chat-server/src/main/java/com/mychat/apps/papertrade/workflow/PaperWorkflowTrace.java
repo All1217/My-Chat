@@ -5,7 +5,9 @@ import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
  * 领域步骤轻量轨迹，写入 framework_trace，并兼容关联 agent_run。
@@ -14,6 +16,7 @@ import java.util.List;
 public class PaperWorkflowTrace {
 
     private final List<StepRecord> steps = new ArrayList<>();
+    private final Map<String, Object> extra = new LinkedHashMap<>();
     private String agentRunId;
 
     /** 记录一步成功摘要。 */
@@ -43,11 +46,22 @@ public class PaperWorkflowTrace {
         return agentRunId;
     }
 
+    /** 记录额外归因字段（attempts/failureClass/roundOutcome 等）。 */
+    public void extra(String key, Object value) {
+        if (key == null || key.isBlank() || value == null) {
+            return;
+        }
+        extra.put(key, value);
+    }
+
     /** 序列化为兼容 framework_trace 的 JSON。 */
     public String toJson(ObjectMapper mapper) {
         ObjectNode root = mapper.createObjectNode();
         if (agentRunId != null && !agentRunId.isBlank()) {
             root.put("agentRunId", agentRunId);
+        }
+        for (Map.Entry<String, Object> entry : extra.entrySet()) {
+            root.putPOJO(entry.getKey(), entry.getValue());
         }
         ArrayNode arr = root.putArray("domainSteps");
         for (StepRecord step : steps) {

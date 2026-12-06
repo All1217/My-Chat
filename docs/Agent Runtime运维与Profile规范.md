@@ -51,6 +51,21 @@ file 或通用 MCP。订单执行只允许领域 Workflow 在 Java 风控后调�
 `ToolCatalog` 中登记的风险等级暂未自动触发审批（默认 `ask-tools: []` 不拦截）。文件、Shell、
 下单等动作的副作用等级仍由各自 `AgentAction` 声明，验收时不要误以为 Catalog 等级已自动守门。
 
+## 完成契约与动作输出契约（交易员修复）
+
+- `ScenarioCompletionPolicy`（infra 接口）由业务实现 `PaperTradeCompletionPolicy`：finish 前必须存在成功的 `paper_trade_review`，且该 step 的 `metadata.outputContract=PASSED`。
+- `ActionOutputContract`（infra 接口）由业务实现 `PaperTradeDecisionOutputContract`：`paper_trade_review` 的 observation 必须是可解析的 `TradeDecisionBatch`；**`{"decisions":[]}` 合法**，散文/坏 JSON 记 `outputContract=VIOLATED`。
+- `AgentLoop` 在动作执行后写入 `outputContract / decisionCount / outputContractReason`；`StructuredDecisionEngine` 只询问完成契约，不再硬编码 papertrade 规则。
+- 空候选日/空决策日按成功处理；「有候选但空决策」也不判失败，只在 `paper_ai_run.framework_trace` 中留指标，避免逼模型编造决策。
+- `agent_run_step.metadata` 中若出现 `outputContract=VIOLATED`，表示模型输出未过代码级契约，应结合 `outputContractReason` 排查 Prompt/工具。
+
+## 交易员有界重试与 source 列
+
+- `paper_ai_decision.source`（V15）区分 `AI` / `EXIT_SCAN` / `MANUAL` / `LEGACY`；交易员 `recordAiDecisions` 与 Java 兜底写 `AI`，规则出场写 `EXIT_SCAN`。
+- 每轮 `callAgent` 前记录 `count(source='AI')` 基线；只有「可重试失败 + 本轮 AI 写入数仍等于基线」才允许重试，默认总尝试 2 次、退避 2s；有 AI 决策行或订单后绝不重试。
+- 失败分类写入 `paper_ai_run.error_message` 前缀与 `framework_trace.failureClass`；尝试次数写 `framework_trace.aiAttempts`。
+- `app.paper-trade.skip-ai-when-idle=true`（默认）时，空候选且空持仓不调用模型，直接 `paper_ai_run=SUCCEEDED`、`decisions=0`、`orders=0`，不产生 `agent_run`；若要每轮都有 `agent_run`，置 `false`。
+
 ## Run / Span 排障
 
 1. 以 `agent_run.id` 定位 Run，检查 `scenario`、`status`、`business_ref` 与错误。

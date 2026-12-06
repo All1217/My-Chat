@@ -27,6 +27,11 @@ public class PaperAiDecision {
     public static final String EXEC_REJECTED = "REJECTED";
     public static final String EXEC_DISMISSED = "DISMISSED";
 
+    public static final String SOURCE_AI = "AI";
+    public static final String SOURCE_EXIT_SCAN = "EXIT_SCAN";
+    public static final String SOURCE_MANUAL = "MANUAL";
+    public static final String SOURCE_LEGACY = "LEGACY";
+
     @TableId(type = IdType.INPUT)
     private String id;
 
@@ -74,6 +79,9 @@ public class PaperAiDecision {
 
     @TableField("exec_status")
     private String execStatus;
+
+    @TableField("source")
+    private String source;
 
     @TableField("skip_reason")
     private String skipReason;

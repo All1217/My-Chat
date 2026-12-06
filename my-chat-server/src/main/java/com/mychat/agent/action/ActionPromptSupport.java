@@ -5,13 +5,13 @@ import com.mychat.agent.runtime.AgentDecision;
 import org.springframework.util.StringUtils;
 
 /** Action Worker 的统一 ContextBundle 提示拼装。 */
-final class ActionPromptSupport {
+public final class ActionPromptSupport {
 
     private ActionPromptSupport() {
     }
 
     /** 使用唯一 contextText，并追加当前动作任务。 */
-    static String message(AgentRunRequest request, AgentDecision decision) {
+    public static String message(AgentRunRequest request, AgentDecision decision) {
         Object contextText = request.parameters().get("contextText");
         if (contextText != null && StringUtils.hasText(String.valueOf(contextText))) {
             return """

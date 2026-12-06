@@ -162,6 +162,7 @@ class PaperWarehouseAnalystServiceTest {
                 BigDecimal.ZERO,
                 true,
                 BigDecimal.valueOf(50000),
-                Set.of());
+                Set.of(),
+                0);
     }
 }

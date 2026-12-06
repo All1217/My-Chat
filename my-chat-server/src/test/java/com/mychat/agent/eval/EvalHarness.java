@@ -17,8 +17,13 @@ import com.mychat.agent.runtime.AgentRunControl;
 import com.mychat.agent.runtime.AnswerPolicyRegistry;
 import com.mychat.agent.runtime.DirectAnswerPolicy;
 import com.mychat.agent.runtime.LoopGuard;
+import com.mychat.agent.runtime.ActionOutputContractRegistry;
+import com.mychat.agent.runtime.ScenarioCompletionPolicyRegistry;
 import com.mychat.agent.runtime.StructuredDecisionEngine;
 import com.mychat.agent.trace.AgentTracePublisher;
+import com.mychat.apps.papertrade.agent.PaperTradeCompletionPolicy;
+import com.mychat.apps.papertrade.agent.PaperTradeDecisionCodec;
+import com.mychat.apps.papertrade.agent.PaperTradeDecisionOutputContract;
 import com.mychat.config.AgentApprovalProperties;
 import org.springframework.ai.chat.client.ChatClient;
 
@@ -39,8 +44,13 @@ public final class EvalHarness {
         // 1. 装配桩模型、真实决策器与真实循环。
         StubChatModel model = new StubChatModel(scriptedTurns(evalCase));
         ChatClient chatClient = ChatClient.builder(model).build();
+        PaperTradeDecisionCodec codec = new PaperTradeDecisionCodec(objectMapper);
+        ScenarioCompletionPolicyRegistry completionPolicies =
+                new ScenarioCompletionPolicyRegistry(List.of(new PaperTradeCompletionPolicy()));
+        ActionOutputContractRegistry outputContracts = new ActionOutputContractRegistry(
+                List.of(new PaperTradeDecisionOutputContract(codec)));
         StructuredDecisionEngine decisionEngine = new StructuredDecisionEngine(
-                chatClient, new AgentTracePublisher(List.of()), objectMapper);
+                chatClient, new AgentTracePublisher(List.of()), objectMapper, completionPolicies);
         AgentApprovalProperties approvalProperties = new AgentApprovalProperties();
         approvalProperties.setAskTools(evalCase.askTools());
         AgentLoop loop = new AgentLoop(
@@ -50,7 +60,8 @@ public final class EvalHarness {
                 List.of(),
                 new ProceedJournal(),
                 new NoopRunControl(),
-                approvalProperties);
+                approvalProperties,
+                outputContracts);
         // 2. 按用例构造场景 Profile、上下文与请求。
         AgentScenarioProfile profile = new AgentScenarioProfile(
                 AgentScenarioId.valueOf(evalCase.scenario()),
@@ -112,13 +123,15 @@ public final class EvalHarness {
                     actionId,
                     evalCase.failingActions().contains(actionId),
                     evalCase.actionToolGroups().getOrDefault(actionId, List.of()),
-                    evalCase.actionToolCalls().getOrDefault(actionId, 1)));
+                    evalCase.actionToolCalls().getOrDefault(actionId, 1),
+                    evalCase.actionObservations().get(actionId)));
         }
         return handlers;
     }
 
     /** 按动作 id 返回固定观察或模拟失败。 */
-    private record StubActionHandler(String id, boolean fail, List<String> groups, int toolCalls)
+    private record StubActionHandler(String id, boolean fail, List<String> groups, int toolCalls,
+                                     String configuredObservation)
             implements AgentActionHandler {
 
         /** 只读动作描述。 */
@@ -139,8 +152,10 @@ public final class EvalHarness {
             if (fail) {
                 throw new IllegalStateException("simulated action failure: " + id);
             }
+            String observation = configuredObservation == null
+                    ? "observation-" + stepIndex : configuredObservation;
             return new AgentStepResult(stepIndex, id, AgentStepResult.Status.SUCCEEDED,
-                    "observation-" + stepIndex, null,
+                    observation, null,
                     Map.of("toolCalls", toolCalls, "toolName", id));
         }
     }

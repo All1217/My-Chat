@@ -144,6 +144,15 @@ public class PaperWorkflowViewService {
             if (root.hasNonNull("agentRunId")) {
                 vo.setAgentRunId(root.get("agentRunId").asText());
             }
+            if (root.hasNonNull("roundOutcome")) {
+                vo.setRoundOutcome(root.get("roundOutcome").asText());
+            }
+            if (root.has("aiAttempts") && root.get("aiAttempts").canConvertToInt()) {
+                vo.setAiAttempts(root.get("aiAttempts").asInt());
+            }
+            if (root.hasNonNull("failureClass")) {
+                vo.setFailureClass(root.get("failureClass").asText());
+            }
             List<PaperWorkflowStepStatusVO> steps = new ArrayList<>();
             JsonNode domain = root.path("domainSteps");
             if (domain.isArray()) {

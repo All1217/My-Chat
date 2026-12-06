@@ -19,6 +19,11 @@ export const paperTradeApp: AppManifest = {
       component: () => import('./views/PositionsView.vue'),
     },
     {
+      path: 'monitor',
+      name: 'app-paper-trade-monitor',
+      component: () => import('./views/MonitorView.vue'),
+    },
+    {
       path: 'history',
       name: 'app-paper-trade-history',
       component: () => import('./views/HistoryView.vue'),

@@ -948,6 +948,7 @@ public class PaperAiTraderService {
         vo.setRationale(d.getRationale());
         vo.setNeedsHumanReview(d.getNeedsHumanReview());
         vo.setExecStatus(d.getExecStatus());
+        vo.setSource(d.getSource());
         vo.setSkipReason(d.getSkipReason());
         vo.setOrderId(d.getOrderId());
         if (d.getCreatedAt() != null) {

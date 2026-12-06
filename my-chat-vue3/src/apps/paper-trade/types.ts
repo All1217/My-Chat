@@ -126,6 +126,9 @@ export interface PaperWorkflowLatestRun {
   finishedAt?: string | null
   errorMessage?: string | null
   agentRunId?: string | null
+  roundOutcome?: string | null
+  aiAttempts?: number | null
+  failureClass?: string | null
   domainSteps?: PaperWorkflowStepStatus[] | null
   agentSteps?: PaperWorkflowAgentStep[] | null
 }
@@ -228,6 +231,7 @@ export interface PaperAiDecision {
   risks?: string[] | null
   needsHumanReview?: boolean | null
   execStatus: string
+  source?: string | null
   skipReason?: string | null
   orderId?: string | null
   createdAt?: string | null
@@ -244,6 +248,69 @@ export interface PaperAiRun {
   createdAt?: string | null
   finishedAt?: string | null
   decisions?: PaperAiDecision[] | null
+}
+
+/** 交易轮监测汇总。 */
+export interface PaperMonitorSummary {
+  windowDays: number
+  generatedAt: string
+  totals: {
+    runs: number
+    terminal: number
+    succeeded: number
+    failed: number
+    idle: number
+    retried: number
+    contractPassed: number
+    contractViolated: number
+    contractUnknown: number
+    decisions: number
+    orders: number
+  }
+  rates: {
+    success: number | null
+    idle: number | null
+    retry: number | null
+    contractPass: number | null
+  }
+  trend: Array<{
+    date: string
+    succeeded: number
+    idle: number
+    failed: number
+    retried: number
+  }>
+  failures: Array<{ failureClass: string; count: number; unknown: boolean }>
+  decisionSources: Array<{ source: string; count: number }>
+}
+
+/** 交易轮监测行。 */
+export interface PaperMonitorRun {
+  id: string
+  createdAt?: string | null
+  finishedAt?: string | null
+  status: string
+  roundOutcome?: string | null
+  aiAttempts?: number | null
+  contract?: string | null
+  failureClass?: string | null
+  emptyWithCandidates: boolean
+  decisionCount: number
+  orderCount: number
+  totalTokens?: number | null
+  agentRunId?: string | null
+  durationMs?: number | null
+  errorMessage?: string | null
+}
+
+/** 交易轮监测详情。 */
+export interface PaperMonitorDetail {
+  run: PaperMonitorRun
+  domainSteps: Array<{ step: string; status?: string | null; summary?: string | null; error?: string | null }>
+  decisions: PaperAiDecision[]
+  rawResponse?: string | null
+  contextJson?: string | null
+  errorMessage?: string | null
 }
 
 /** 已留下的研究卡片（持仓页）。 */

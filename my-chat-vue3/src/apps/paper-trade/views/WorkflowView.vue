@@ -23,6 +23,16 @@
         <EnumTag kind="runStatus" :value="current.latest.status" />
         <span class="muted">创建 {{ current.latest.createdAt || '—' }}</span>
         <span class="muted">结束 {{ current.latest.finishedAt || '—' }}</span>
+        <el-tag v-if="current.latest.roundOutcome" size="small" type="info">
+          {{ current.latest.roundOutcome }}
+        </el-tag>
+        <el-tag v-if="current.latest.aiAttempts" size="small" type="warning">
+          尝试 {{ current.latest.aiAttempts }}
+        </el-tag>
+        <el-tag v-if="current.latest.failureClass" size="small" type="danger">
+          {{ current.latest.failureClass }}
+        </el-tag>
+        <el-button link type="primary" size="small" @click="goMonitor">运行监测</el-button>
         <span v-if="current.latest.errorMessage" class="err">{{ current.latest.errorMessage }}</span>
       </template>
       <span v-else class="muted">暂无运行记录，仅展示固定蓝图</span>
@@ -36,6 +46,7 @@
 
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
+import { useRouter } from 'vue-router'
 import { paperTradeApi } from '@/apps/paper-trade/api'
 import type { PaperWorkflowGraph } from '@/apps/paper-trade/types'
 import EnumTag from '@/apps/paper-trade/components/EnumTag.vue'
@@ -44,6 +55,7 @@ import WorkflowCanvas from '@/apps/paper-trade/components/WorkflowCanvas.vue'
 const loading = ref(false)
 const graphs = ref<PaperWorkflowGraph[]>([])
 const activeId = ref('researcher')
+const router = useRouter()
 
 const current = computed(
   () => graphs.value.find((g) => g.id === activeId.value) ?? graphs.value[0] ?? null,
@@ -66,6 +78,11 @@ async function load() {
 
 
 onMounted(load)
+
+/** 打开交易运行监测。 */
+function goMonitor() {
+  router.push({ name: 'app-paper-trade-monitor' })
+}
 </script>
 
 <style scoped lang="less">

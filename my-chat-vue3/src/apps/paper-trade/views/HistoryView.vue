@@ -1,8 +1,11 @@
 <template>
   <div class="hist">
     <div class="hist-head">
-      <h1>历史记录</h1>
-      <p>管理阶段总结、AI 决策、搜集轮次与研究卡片</p>
+      <div>
+        <h1>历史记录</h1>
+        <p>管理阶段总结、AI 决策、搜集轮次与研究卡片</p>
+      </div>
+      <el-button size="small" type="success" plain @click="goMonitor">运行监测</el-button>
     </div>
 
     <div class="hist-body">
@@ -244,6 +247,7 @@
 
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, reactive, ref } from 'vue'
+import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import StockBoardPanel from '@/apps/paper-trade/components/StockBoardPanel.vue'
 import { paperTradeApi } from '@/apps/paper-trade/api'
@@ -264,6 +268,7 @@ import {
 } from '@/apps/paper-trade/utils/valueTier'
 
 const resources = historyResources
+const router = useRouter()
 const activeKey = ref(resources[0]?.key ?? '')
 const rows = ref<Record<string, unknown>[]>([])
 const loading = ref(false)
@@ -382,6 +387,11 @@ function columnFormatter(col: HistoryColumn) {
 function onSelect(key: string) {
   activeKey.value = key
   loadList()
+}
+
+/** 打开交易运行监测。 */
+function goMonitor() {
+  router.push({ name: 'app-paper-trade-monitor' })
 }
 
 function stopRefreshPoll() {
@@ -597,6 +607,10 @@ onUnmounted(() => {
 .hist-head {
   margin-bottom: 10px;
   flex-shrink: 0;
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
 
   h1 {
     margin: 0;

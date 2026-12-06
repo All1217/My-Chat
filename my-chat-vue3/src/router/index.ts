@@ -50,6 +50,11 @@ const routes: RouteRecordRaw[] = [
         name: 'settings-mcp',
         component: () => import('@/views/settings/components/McpToolManagement.vue'),
       },
+      {
+        path: 'agent-monitor',
+        name: 'settings-agent-monitor',
+        component: () => import('@/views/settings/components/AgentMonitorView.vue'),
+      },
     ],
   },
 ]

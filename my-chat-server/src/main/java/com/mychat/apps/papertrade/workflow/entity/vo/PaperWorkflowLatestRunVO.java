@@ -14,6 +14,9 @@ public class PaperWorkflowLatestRunVO {
     private String finishedAt;
     private String errorMessage;
     private String agentRunId;
+    private String roundOutcome;
+    private Integer aiAttempts;
+    private String failureClass;
     private List<PaperWorkflowStepStatusVO> domainSteps = new ArrayList<>();
     private List<PaperWorkflowAgentStepVO> agentSteps = new ArrayList<>();
 }

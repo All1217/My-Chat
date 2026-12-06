@@ -95,6 +95,7 @@ export const historyResources: HistoryResource[] = [
       { prop: 'qty', label: '数量', width: 70 },
       { prop: 'confidence', label: '置信度', width: 80 },
       { prop: 'execStatus', label: '状态', width: 100, format: 'execStatus' },
+      { prop: 'source', label: '来源', width: 90 },
       { prop: 'rationale', label: '理由', minWidth: 160, overflow: true },
     ],
     formFields: [
@@ -105,6 +106,7 @@ export const historyResources: HistoryResource[] = [
       { key: 'refPrice', label: '参考价', type: 'number' },
       { key: 'confidence', label: '置信度', type: 'number' },
       { key: 'execStatus', label: '执行状态', type: 'text' },
+      { key: 'source', label: '来源', type: 'text' },
       { key: 'skipReason', label: '跳过原因', type: 'text' },
       { key: 'needsHumanReview', label: '需人工复核', type: 'switch' },
       { key: 'rationale', label: '理由', type: 'textarea' },

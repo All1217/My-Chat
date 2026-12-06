@@ -24,6 +24,7 @@ public class PaperAiDecisionVO {
     private List<String> risks;
     private Boolean needsHumanReview;
     private String execStatus;
+    private String source;
     private String skipReason;
     private String orderId;
     private String createdAt;

@@ -22,6 +22,9 @@ import type {
   PaperMailTestResult,
   PaperWarehouseRun,
   PaperWorkflowOverview,
+  PaperMonitorSummary,
+  PaperMonitorRun,
+  PaperMonitorDetail,
 } from '@/apps/paper-trade/types'
 
 /** 模拟炒股 API：全部走 /ai/apps/paper-trade。 */
@@ -74,6 +77,22 @@ export const paperTradeApi = {
     ragClient.get<PaperAiRun[]>('/ai/apps/paper-trade/ai/runs', { params: { limit } }),
 
   aiRunDetail: (id: string) => ragClient.get<PaperAiRun>(`/ai/apps/paper-trade/ai/runs/${id}`),
+
+  /** 交易轮监测汇总。 */
+  monitorSummary: (days = 7) =>
+    ragClient.get<PaperMonitorSummary>('/ai/apps/paper-trade/monitor/summary', {
+      params: { days },
+    }),
+
+  /** 交易轮监测明细。 */
+  monitorRuns: (days = 7) =>
+    ragClient.get<PaperMonitorRun[]>('/ai/apps/paper-trade/monitor/runs', {
+      params: { days },
+    }),
+
+  /** 单轮监测详情。 */
+  monitorRunDetail: (id: string) =>
+    ragClient.get<PaperMonitorDetail>(`/ai/apps/paper-trade/monitor/runs/${id}`),
 
   decisions: (limit = 30) =>
     ragClient.get<PaperAiDecision[]>('/ai/apps/paper-trade/ai/decisions', { params: { limit } }),

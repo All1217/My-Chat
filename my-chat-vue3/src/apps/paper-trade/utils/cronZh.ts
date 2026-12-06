@@ -4,13 +4,13 @@
  */
 
 /** 各角色默认 cron（与后端 PaperScheduleService / Properties 一致）。 */
-export const DEFAULT_CRONS = {
+export const DEFAULT_CRONS: Record<string, string> = {
   research: '0 0 9 * * *',
   trader: '0 35 15 * * MON-FRI',
   analyst: '0 0 18 * * *',
   cleanup: '0 0 23 * * *',
   evaluator: '0 0 10 * * SAT',
-} as const
+}
 
 const DOW_NAME: Record<string, string> = {
   SUN: '周日',

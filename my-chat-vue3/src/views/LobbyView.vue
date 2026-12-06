@@ -39,9 +39,13 @@ function handleCardClick(card: AppManifest) {
 
 <style scoped lang="less">
 .lobby {
-    min-height: 100vh;
+    /* App 外壳固定 100vh 且 overflow:hidden，大厅必须自己作为滚动容器 */
+    height: 100vh;
+    overflow-y: auto;
+    overscroll-behavior: contain;
     background: linear-gradient(135deg, #f8f5ff 0%, #f0f5ff 50%, #fff 100%);
     padding: 50px 80px;
+    box-sizing: border-box;
 
     .lobby-header {
         text-align: center;

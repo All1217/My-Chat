@@ -24,7 +24,7 @@ export const agentMonitorApi = {
       },
     }),
 
-  /** 复用通用 Agent Run 详情。 */
+  /** 监测域 Run 详情（Result 包装，避免直接消费裸 AgentRunDetail）。 */
   detail: (runId: string) =>
-    ragClient.get<AgentMonitorRunDetail>(`/ai/agent/runs/${runId}`),
+    ragClient.get<AgentMonitorRunDetail>(`/ai/agent/monitor/runs/${runId}`),
 }

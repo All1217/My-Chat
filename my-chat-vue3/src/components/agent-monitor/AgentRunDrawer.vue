@@ -1,10 +1,12 @@
 <template>
-  <el-drawer
+  <el-dialog
     v-model="visible"
     title="运行详情"
-    size="760px"
-    destroy-on-close
+    width="min(1100px, 92vw)"
+    align-center
     append-to-body
+    destroy-on-close
+    class="agent-run-dialog"
   >
     <div v-loading="loading" class="drawer-body">
       <div v-if="error" class="drawer-error">
@@ -16,7 +18,10 @@
             <span>状态</span>
             <el-tag size="small" :type="statusType(detail.run.status)">{{ detail.run.status }}</el-tag>
           </div>
-          <div class="summary-item"><span>场景</span><b>{{ detail.run.scenario }}</b></div>
+          <div class="summary-item">
+            <span>场景</span>
+            <b>{{ detail.run.scenario }}</b>
+          </div>
           <div class="summary-item"><span>Token</span><b>{{ formatTokens(detail.run.totalTokens) }}</b></div>
           <div class="summary-item"><span>当前步</span><b>{{ detail.run.currentStep ?? '—' }}</b></div>
         </div>
@@ -58,7 +63,7 @@
         <div class="readonly-note">只读：审批通过/拒绝、Run 取消/恢复不在本页操作。</div>
       </template>
     </div>
-  </el-drawer>
+  </el-dialog>
 </template>
 
 <script setup lang="ts">
@@ -100,11 +105,36 @@ watch([visible, () => props.runId], load)
 </script>
 
 <style scoped lang="less">
+.agent-run-dialog :deep(.el-dialog__body) {
+  max-height: 72vh;
+  overflow: auto;
+  padding-top: 8px;
+}
 .drawer-body { min-height: 200px; }
-.summary-row { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin-bottom: 12px; }
-.summary-item { border: 1px solid #e2e8f0; border-radius: 7px; padding: 8px 9px; display: flex; flex-direction: column; gap: 3px; }
+.summary-row {
+  display: grid;
+  grid-template-columns: 0.8fr 1.6fr 0.8fr 0.6fr;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.summary-item {
+  border: 1px solid #e2e8f0;
+  border-radius: 7px;
+  padding: 8px 9px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  overflow: hidden;
+}
 .summary-item span { color: #64748b; font-size: 10px; }
-.summary-item b { font-size: 12px; }
+.summary-item b {
+  font-size: 12px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+.summary-item :deep(.el-tag) { max-width: 100%; width: fit-content; }
 .kv { display: flex; justify-content: space-between; gap: 16px; padding: 6px 0; border-bottom: 1px dashed #eef2f6; font-size: 12px; }
 .kv:last-of-type { border-bottom: 0; }
 .kv span:first-child { color: #64748b; flex: 0 0 88px; }

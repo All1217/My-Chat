@@ -23,12 +23,21 @@ public class ResultSanitizer {
     }
 
     /**
-     * 就地处理行列表，返回统计元数据。
+     * 就地处理行列表（裁剪长度取全局配置），返回统计元数据。
      */
     public Map<String, Object> sanitize(List<Map<String, Object>> rows) {
+        return sanitize(rows, properties.getMaxCellLength());
+    }
+
+    /**
+     * 就地处理行列表，返回统计元数据。
+     *
+     * @param maxCellLength 单单元格最大长度，按数据源覆盖后传入
+     */
+    public Map<String, Object> sanitize(List<Map<String, Object>> rows, int maxCellLength) {
         int truncatedCells = 0;
         int maskedCells = 0;
-        int maxLen = Math.max(1, properties.getMaxCellLength());
+        int maxLen = Math.max(1, maxCellLength);
         List<String> patterns = properties.getSensitiveColumnPatterns();
         if (patterns == null) {
             patterns = List.of();

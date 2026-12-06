@@ -1,12 +1,11 @@
 package com.mcpserver.service;
 
-import com.mcpserver.config.DatabaseMcpProperties;
+import com.mcpserver.config.DataSourceContext;
+import com.mcpserver.config.DataSourceRegistry;
 import com.mcpserver.sql.SqlGuard;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DataSourceUtils;
 import org.springframework.stereotype.Service;
 
-import javax.sql.DataSource;
 import java.sql.Connection;
 import java.sql.ResultSet;
 import java.sql.ResultSetMetaData;
@@ -16,64 +15,111 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-/** 执行受 SqlGuard 约束的 SQL，并限制行数、超时、脱敏与截断。 */
+/** 在指定数据源上执行受 SqlGuard 约束的 SQL，并限制行数、超时、脱敏与截断。 */
 @Service
 public class DatabaseQueryService {
 
-    private final JdbcTemplate jdbcTemplate;
-    private final DataSource dataSource;
-    private final DatabaseMcpProperties properties;
-    private final ConnectionInfoService connectionInfoService;
+    private final DataSourceRegistry registry;
     private final ResultSanitizer resultSanitizer;
 
-    public DatabaseQueryService(JdbcTemplate jdbcTemplate,
-                                DataSource dataSource,
-                                DatabaseMcpProperties properties,
-                                ConnectionInfoService connectionInfoService,
-                                ResultSanitizer resultSanitizer) {
-        this.jdbcTemplate = jdbcTemplate;
-        this.dataSource = dataSource;
-        this.properties = properties;
-        this.connectionInfoService = connectionInfoService;
+    public DatabaseQueryService(DataSourceRegistry registry, ResultSanitizer resultSanitizer) {
+        this.registry = registry;
         this.resultSanitizer = resultSanitizer;
     }
 
-    /** 校验并执行 SQL；maxRowsOverride 为空则用全局上限。 */
-    public Map<String, Object> execute(String sql, Integer maxRowsOverride) {
-        String validated = SqlGuard.validate(sql, properties.isReadOnly());
-        if (SqlGuard.isQuery(validated)) {
-            return executeQuery(validated, resolveMaxRows(maxRowsOverride));
-        }
-        int updated = jdbcTemplate.update(validated);
-        Map<String, Object> out = new LinkedHashMap<>();
-        out.put("kind", "update");
-        out.put("updatedRows", updated);
-        out.put("readOnly", properties.isReadOnly());
-        out.put("connection", connectionInfoService.snapshot());
-        return out;
+    /** 校验并在目标数据源执行 SQL；maxRowsOverride 为空则用该源上限。 */
+    public Map<String, Object> execute(String datasourceId, String sql, Integer maxRowsOverride) {
+        return registry.call(datasourceId, ctx -> executeOn(ctx, sql, maxRowsOverride));
     }
 
-    private int resolveMaxRows(Integer maxRowsOverride) {
-        int global = Math.max(1, properties.getMaxRows());
+    /** 单源执行：按该源只读策略校验，再分派 query / update。 */
+    private Map<String, Object> executeOn(DataSourceContext ctx, String sql, Integer maxRowsOverride) {
+        String validated = SqlGuard.validate(sql, ctx.readOnly());
+        if (SqlGuard.isQuery(validated)) {
+            return executeQuery(ctx, validated, resolveMaxRows(ctx, maxRowsOverride));
+        }
+        return executeUpdate(ctx, validated);
+    }
+
+    /** 本次最大行数：不超过该源上限。 */
+    private int resolveMaxRows(DataSourceContext ctx, Integer maxRowsOverride) {
+        int global = Math.max(1, ctx.maxRows());
         if (maxRowsOverride == null || maxRowsOverride <= 0) {
             return global;
         }
         return Math.min(maxRowsOverride, global);
     }
 
-    /** 查询类执行：手动 Statement 以设置超时与 maxRows，再脱敏截断。 */
-    private Map<String, Object> executeQuery(String sql, int maxRows) {
-        Connection connection = DataSourceUtils.getConnection(dataSource);
-        try (Statement statement = connection.createStatement()) {
-            // MySQL：会话级只读（失败则忽略，仍靠 SqlGuard）
-            if (properties.isReadOnly() && properties.isMysql()) {
+    /** 非查询类执行（仅 readOnly=false 的源可达）。 */
+    private Map<String, Object> executeUpdate(DataSourceContext ctx, String sql) {
+        int updated = ctx.jdbcTemplate().update(sql);
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("kind", "update");
+        out.put("updatedRows", updated);
+        out.put("readOnly", ctx.readOnly());
+        out.put("connection", ConnectionInfoService.snapshot(ctx));
+        return out;
+    }
+
+    /**
+     * 查询类执行：手动 Statement 以设置超时与 maxRows，再脱敏截断。
+     *
+     * <p>只读源在连接层加一道数据库级兜底：PG 用只读事务、MySQL 用会话级只读，
+     * 挡住 SqlGuard 可能漏掉的写法（例如 WITH 体内嵌 DELETE）。
+     */
+    private Map<String, Object> executeQuery(DataSourceContext ctx, String sql, int maxRows) {
+        Connection connection = DataSourceUtils.getConnection(ctx.dataSource());
+        boolean readOnlyTx = false;
+        try {
+            readOnlyTx = beginReadOnlyIfNeeded(ctx, connection);
+            Map<String, Object> out = runQuery(ctx, connection, sql, maxRows);
+            if (readOnlyTx) {
+                connection.rollback();
+            }
+            return out;
+        } catch (Exception e) {
+            throw new IllegalStateException("SQL 执行失败（数据源 " + ctx.id() + "）: " + e.getMessage(), e);
+        } finally {
+            if (readOnlyTx) {
                 try {
-                    statement.execute("SET SESSION TRANSACTION READ ONLY");
+                    connection.rollback();
                 } catch (Exception ignored) {
-                    // 部分账号/版本不支持，继续执行
+                    // 连接已坏时忽略，交给 releaseConnection
                 }
             }
-            statement.setQueryTimeout(Math.max(1, properties.getQueryTimeoutSeconds()));
+            DataSourceUtils.releaseConnection(connection, ctx.dataSource());
+        }
+    }
+
+    /** 只读源进入数据库级只读；返回是否开启了需回滚的只读事务。 */
+    private boolean beginReadOnlyIfNeeded(DataSourceContext ctx, Connection connection) {
+        if (!ctx.readOnly()) {
+            return false;
+        }
+        if (ctx.isMysql()) {
+            // MySQL：会话级只读（失败则忽略，仍靠 SqlGuard）
+            try (Statement session = connection.createStatement()) {
+                session.execute("SET SESSION TRANSACTION READ ONLY");
+            } catch (Exception ignored) {
+                // 部分账号/版本不支持
+            }
+            return false;
+        }
+        // PostgreSQL：关自动提交 + 只读事务，写操作会被数据库直接拒绝
+        try {
+            connection.setAutoCommit(false);
+            connection.setReadOnly(true);
+            return true;
+        } catch (Exception ignored) {
+            return false;
+        }
+    }
+
+    /** 真正执行并组装结果。 */
+    private Map<String, Object> runQuery(DataSourceContext ctx, Connection connection, String sql, int maxRows)
+            throws Exception {
+        try (Statement statement = connection.createStatement()) {
+            statement.setQueryTimeout(Math.max(1, ctx.queryTimeoutSeconds()));
             statement.setMaxRows(maxRows);
             boolean hasResult = statement.execute(sql);
             List<Map<String, Object>> rows = new ArrayList<>();
@@ -90,19 +136,15 @@ public class DatabaseQueryService {
                     }
                 }
             }
-            Map<String, Object> sanitizeMeta = resultSanitizer.sanitize(rows);
+            Map<String, Object> sanitizeMeta = resultSanitizer.sanitize(rows, ctx.maxCellLength());
             Map<String, Object> out = new LinkedHashMap<>();
             out.put("kind", "query");
             out.put("count", rows.size());
             out.put("maxRows", maxRows);
             out.putAll(sanitizeMeta);
             out.put("rows", rows);
-            out.put("connection", connectionInfoService.snapshot());
+            out.put("connection", ConnectionInfoService.snapshot(ctx));
             return out;
-        } catch (Exception e) {
-            throw new IllegalStateException("SQL 执行失败: " + e.getMessage(), e);
-        } finally {
-            DataSourceUtils.releaseConnection(connection, dataSource);
         }
     }
 }

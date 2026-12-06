@@ -1,8 +1,6 @@
 package com.mcpserver.service;
 
-import com.mcpserver.config.DatabaseMcpProperties;
-import org.springframework.beans.factory.annotation.Value;
-import org.springframework.stereotype.Service;
+import com.mcpserver.config.DataSourceContext;
 import org.springframework.util.StringUtils;
 
 import java.net.URI;
@@ -10,51 +8,30 @@ import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.Map;
 
-/** 从 datasource URL 解析连接摘要，供各工具响应附带。 */
-@Service
-public class ConnectionInfoService {
+/** 从 JDBC URL 解析连接摘要，并按数据源上下文产出工具响应里的 connection 块。 */
+public final class ConnectionInfoService {
 
-    private final DatabaseMcpProperties properties;
-    private final String jdbcUrl;
-
-    public ConnectionInfoService(DatabaseMcpProperties properties,
-                                 @Value("${spring.datasource.url}") String jdbcUrl) {
-        this.properties = properties;
-        this.jdbcUrl = jdbcUrl != null ? jdbcUrl : "";
+    private ConnectionInfoService() {
     }
 
-    /** 工具响应里的 connection 块。 */
-    public Map<String, Object> snapshot() {
-        Parsed parsed = parse(jdbcUrl);
+    /** 工具响应里的 connection 块；每个字段都来自指定的数据源上下文。 */
+    public static Map<String, Object> snapshot(DataSourceContext ctx) {
+        Parsed parsed = parse(ctx.def().getJdbcUrl());
         Map<String, Object> out = new LinkedHashMap<>();
-        out.put("label", properties.getConnectionLabel());
-        out.put("dialect", resolveDialect(parsed));
+        // label 保留旧字段名（历史文档按 label 自检），值与 datasourceId 相同
+        out.put("label", ctx.id());
+        out.put("datasourceId", ctx.id());
+        out.put("name", ctx.name());
+        out.put("dialect", ctx.dialect());
         out.put("jdbcHost", parsed.host());
         out.put("jdbcPort", parsed.port());
         out.put("jdbcDatabase", parsed.database());
         out.put("schemaHint", parsed.schemaHint());
-        out.put("readOnly", properties.isReadOnly());
-        out.put("maxRows", properties.getMaxRows());
-        out.put("maxCellLength", properties.getMaxCellLength());
-        out.put("queryTimeoutSeconds", properties.getQueryTimeoutSeconds());
+        out.put("readOnly", ctx.readOnly());
+        out.put("maxRows", ctx.maxRows());
+        out.put("maxCellLength", ctx.maxCellLength());
+        out.put("queryTimeoutSeconds", ctx.queryTimeoutSeconds());
         return out;
-    }
-
-    /** 仅连接与策略，给 connection_info 工具。 */
-    public Map<String, Object> fullInfo() {
-        Map<String, Object> out = new LinkedHashMap<>();
-        out.put("kind", "connection");
-        out.put("connection", snapshot());
-        out.put("note", "本 MCP 连本地/内网开发库（PostgreSQL 或 MySQL）；云生产库请用 Adminer/SSH，勿假设此处是生产数据。"
-                + "切换库类型：停止进程后改用 start-postgres / start-mysql，无需改 yaml。");
-        return out;
-    }
-
-    private String resolveDialect(Parsed parsed) {
-        if (StringUtils.hasText(properties.getDialect())) {
-            return properties.getDialect().toLowerCase(Locale.ROOT);
-        }
-        return parsed.dialect();
     }
 
     /**

@@ -38,5 +38,10 @@ export const paperTradeApp: AppManifest = {
       name: 'app-paper-trade-workflow',
       component: () => import('./views/WorkflowView.vue'),
     },
+    {
+      path: 'data-sources',
+      name: 'app-paper-trade-data-sources',
+      component: () => import('./views/DataSourceView.vue'),
+    },
   ],
 }

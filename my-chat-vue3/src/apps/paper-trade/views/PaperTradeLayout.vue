@@ -42,6 +42,7 @@ const menuItems = [
   { label: '历史记录', route: '/app/paper-trade/history' },
   { label: '可视化工作流', route: '/app/paper-trade/workflow' },
   { label: '账户设置', route: '/app/paper-trade/settings' },
+  { label: '数据源管理', route: '/app/paper-trade/data-sources' },
 ]
 
 function goLobby() {

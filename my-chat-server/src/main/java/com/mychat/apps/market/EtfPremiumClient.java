@@ -2,11 +2,15 @@ package com.mychat.apps.market;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.mychat.apps.market.datasource.MarketDataSourceKeys;
+import com.mychat.apps.market.datasource.MarketDataSourceProbe;
+import com.mychat.apps.market.datasource.MarketDataSourceService;
 import lombok.Data;
 import lombok.extern.slf4j.Slf4j;
 import okhttp3.OkHttpClient;
 import okhttp3.Request;
 import okhttp3.Response;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
 
@@ -40,10 +44,33 @@ public class EtfPremiumClient {
             .readTimeout(25, TimeUnit.SECONDS)
             .build();
     private final ObjectMapper mapper = new ObjectMapper();
+    /** 全平台数据源配置；测试环境不注入时默认启用。 */
+    private MarketDataSourceService dataSourceService;
+
+    /** 可选注入全局配置；停用时溢价查询返回 null。 */
+    @Autowired(required = false)
+    public void setDataSourceService(MarketDataSourceService dataSourceService) {
+        this.dataSourceService = dataSourceService;
+    }
 
     /** 开启一轮查询会话（同一代码不重复请求）。 */
     public Session newSession() {
         return new Session();
+    }
+
+    /** ETF 溢价源连通测试；即使配置停用也直接请求，便于排查。 */
+    public MarketDataSourceProbe probe() {
+        long started = System.nanoTime();
+        try {
+            PremiumQuote quote = newSession().lookup("510300", null, false);
+            long elapsed = Math.max(0, (System.nanoTime() - started) / 1_000_000L);
+            return quote == null
+                    ? MarketDataSourceProbe.fail(elapsed, "东方财富 ETF 溢价不可用")
+                    : MarketDataSourceProbe.ok(elapsed, "东方财富 ETF 溢价可用");
+        } catch (Exception exception) {
+            long elapsed = Math.max(0, (System.nanoTime() - started) / 1_000_000L);
+            return MarketDataSourceProbe.fail(elapsed, exception.getMessage());
+        }
     }
 
     /** 一轮内的溢价查询（每只代码只请求一次）。 */
@@ -60,6 +87,16 @@ public class EtfPremiumClient {
          * 失败返回 null（调用方 fail-closed）。
          */
         public PremiumQuote lookup(String symbol, Double knownPrice) {
+            return lookup(symbol, knownPrice, true);
+        }
+
+        /** honorEnabled=false 供连通测试使用，绕过停用状态。 */
+        private PremiumQuote lookup(String symbol, Double knownPrice, boolean honorEnabled) {
+            if (honorEnabled && dataSourceService != null
+                    && !dataSourceService.isEnabled(MarketDataSourceKeys.ETF_PREMIUM_EASTMONEY)) {
+                log.warn("ETF 溢价源已停用，跳过 {}", symbol);
+                return null;
+            }
             if (!StringUtils.hasText(symbol)) {
                 return null;
             }

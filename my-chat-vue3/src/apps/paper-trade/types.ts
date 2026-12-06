@@ -313,6 +313,33 @@ export interface PaperMonitorDetail {
   errorMessage?: string | null
 }
 
+/** 数据源配置。 */
+export interface PaperDataSourceItem {
+  sourceKey: string
+  label: string
+  kind: 'QUOTE' | 'ETF_PREMIUM' | string
+  description: string
+  enabled: boolean
+  sortOrder: number
+  builtIn: boolean
+}
+
+/** 数据源保存项。 */
+export interface PaperDataSourceUpdate {
+  sourceKey: string
+  enabled: boolean
+  sortOrder: number
+}
+
+/** 数据源测试结果。 */
+export interface PaperDataSourceTestResult {
+  sourceKey: string
+  ok: boolean
+  latencyMs: number
+  message: string
+  testedAt: string
+}
+
 /** 已留下的研究卡片（持仓页）。 */
 export interface PaperResearchNote {
   symbol: string

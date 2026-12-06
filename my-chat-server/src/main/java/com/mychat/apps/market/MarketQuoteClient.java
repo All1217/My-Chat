@@ -2,6 +2,9 @@ package com.mychat.apps.market;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.mychat.apps.market.datasource.MarketDataSourceKeys;
+import com.mychat.apps.market.datasource.MarketDataSourceProbe;
+import com.mychat.apps.market.datasource.MarketDataSourceService;
 import com.mychat.apps.market.entity.vo.KlinePointVO;
 import com.mychat.apps.market.entity.vo.MarketQuoteVO;
 import org.slf4j.Logger;
@@ -53,6 +56,8 @@ public class MarketQuoteClient {
     private final RestClient restClient;
     private final ObjectMapper mapper;
     private final OkHttpClient okHttp;
+    /** 全平台行情源配置；测试构造不注入时使用默认硬编码顺序。 */
+    private MarketDataSourceService dataSourceService;
     /** 串行出站，避免搜集线程同时打东财和兜底源。 */
     private final Object gate = new Object();
     private final Map<String, CachedQuote> cache = new ConcurrentHashMap<>();
@@ -88,6 +93,27 @@ public class MarketQuoteClient {
         this.okHttp = null;
     }
 
+    /** 可选注入全局数据源配置；测试环境不注入时保持默认顺序。 */
+    @Autowired(required = false)
+    public void setDataSourceService(MarketDataSourceService dataSourceService) {
+        this.dataSourceService = dataSourceService;
+    }
+
+    /** 当前启用的行情源顺序；测试环境无配置时使用默认顺序。 */
+    List<String> quoteOrder() {
+        if (dataSourceService == null) {
+            return MarketDataSourceKeys.QUOTE_KEYS;
+        }
+        return dataSourceService.orderedQuoteKeys();
+    }
+
+    /** 保存配置后清空行情缓存与东财冷却，让下一次请求立即使用新顺序。 */
+    public synchronized void invalidateCache() {
+        cache.clear();
+        eastMoneySkipUntil = 0;
+        streamCut = false;
+    }
+
     /** 按代码和时间段取行情；失败抛 IllegalArgumentException。 */
     public MarketQuoteVO fetch(String rawSymbol, String rangeKey) {
         String range = MarketCalendar.requireRange(rangeKey);
@@ -119,42 +145,87 @@ public class MarketQuoteClient {
         return quote;
     }
 
-    /**
-     * 生产路径：A 股在东财冷却期内直接改腾讯；掐流或超时后再改腾讯、新浪。美股不兜底。
-     */
+    /** 生产路径：A 股按启用的数据源顺序依次尝试；美股仍只走东财。 */
     private MarketQuoteVO loadPaced(ResolvedSymbol symbol, String range) {
-        if (symbol.cn() && skipEastMoney(System.currentTimeMillis(), eastMoneySkipUntil)) {
-            log.info("东财冷却中，改拉腾讯 symbol={}", symbol.symbol());
-            return loadCnFallback(symbol, range);
-        }
-        try {
-            MarketQuoteVO quote = symbol.cn() ? fetchCn(symbol, range) : fetchUs(symbol, range);
+        List<String> order = quoteOrder();
+        if (!symbol.cn()) {
+            if (!order.contains(MarketDataSourceKeys.EASTMONEY)) {
+                throw new IllegalArgumentException("美股行情源不可用：东方财富未启用");
+            }
+            MarketQuoteVO quote = fetchUs(symbol, range);
             log.info("行情来源 source=eastmoney symbol={} range={}", symbol.symbol(), range);
             return quote;
-        } catch (IllegalArgumentException ex) {
-            if (!symbol.cn() || !streamCut) {
-                throw ex;
+        }
+        IllegalArgumentException last = null;
+        for (String source : order) {
+            if (MarketDataSourceKeys.EASTMONEY.equals(source)
+                    && skipEastMoney(System.currentTimeMillis(), eastMoneySkipUntil)) {
+                log.info("东财冷却中，改拉下一个源 symbol={}", symbol.symbol());
+                continue;
             }
-            log.warn("东财行情未取到，改拉腾讯 symbol={}", symbol.symbol());
-            return loadCnFallback(symbol, range);
+            try {
+                MarketQuoteVO quote = switch (source) {
+                    case MarketDataSourceKeys.EASTMONEY -> fetchCn(symbol, range);
+                    case MarketDataSourceKeys.TENCENT -> fetchTencent(symbol, range);
+                    case MarketDataSourceKeys.SINA -> fetchSina(symbol, range);
+                    default -> null;
+                };
+                if (quote == null) {
+                    continue;
+                }
+                if (quote.getHistory() == null || quote.getHistory().isEmpty()) {
+                    throw new IllegalArgumentException("该数据源暂无行情");
+                }
+                log.info("行情来源 source={} symbol={} range={}",
+                        source.toLowerCase(), symbol.symbol(), range);
+                return quote;
+            } catch (IllegalArgumentException exception) {
+                last = exception;
+                log.warn("行情源 {} 失败，尝试下一个 symbol={}: {}",
+                        source, symbol.symbol(), exception.getMessage());
+            }
+        }
+        if (last != null) {
+            throw last;
+        }
+        throw new IllegalArgumentException("没有启用的行情源，请到数据源管理开启至少一个");
+    }
+
+    /**
+     * 单源连通测试：固定标的直接请求指定源，不写缓存、不影响正常回退。
+     */
+    public MarketDataSourceProbe probe(String sourceKey) {
+        long started = System.nanoTime();
+        try {
+            ResolvedSymbol symbol = MarketSymbolParser.parse("600519");
+            MarketQuoteVO quote = switch (sourceKey) {
+                case MarketDataSourceKeys.EASTMONEY -> fetchCn(symbol, "3M");
+                case MarketDataSourceKeys.TENCENT -> fetchTencent(symbol, "3M");
+                case MarketDataSourceKeys.SINA -> fetchSina(symbol, "3M");
+                default -> throw new IllegalArgumentException("未知行情数据源: " + sourceKey);
+            };
+            if (quote.getHistory() == null || quote.getHistory().size() < 8) {
+                return MarketDataSourceProbe.fail(elapsedMs(started), "返回行情根数不足");
+            }
+            return MarketDataSourceProbe.ok(elapsedMs(started), sourceLabel(sourceKey) + " 行情可用");
+        } catch (Exception exception) {
+            return MarketDataSourceProbe.fail(elapsedMs(started), exception.getMessage());
         }
     }
 
-    /** A 股兜底：腾讯前复权，失败再用新浪不复权。 */
-    private MarketQuoteVO loadCnFallback(ResolvedSymbol symbol, String range) {
-        try {
-            MarketQuoteVO quote = fetchTencent(symbol, range);
-            if (quote.getHistory() == null || quote.getHistory().size() < 8) {
-                throw new IllegalArgumentException("无法识别或暂无行情");
-            }
-            log.info("行情来源 source=tencent-qfq symbol={} range={}", symbol.symbol(), range);
-            return quote;
-        } catch (IllegalArgumentException tencentEx) {
-            log.warn("腾讯行情失败，改拉新浪 symbol={}: {}", symbol.symbol(), tencentEx.getMessage());
-            MarketQuoteVO quote = fetchSina(symbol, range);
-            log.info("行情来源 source=sina-raw symbol={} range={}", symbol.symbol(), range);
-            return quote;
-        }
+    /** 数据源显示名。 */
+    private static String sourceLabel(String sourceKey) {
+        return switch (sourceKey) {
+            case MarketDataSourceKeys.EASTMONEY -> "东方财富";
+            case MarketDataSourceKeys.TENCENT -> "腾讯";
+            case MarketDataSourceKeys.SINA -> "新浪";
+            default -> sourceKey;
+        };
+    }
+
+    /** 探针耗时。 */
+    private static long elapsedMs(long started) {
+        return Math.max(0, (System.nanoTime() - started) / 1_000_000L);
     }
 
     /** 东方财富日 K 或周 K。 */

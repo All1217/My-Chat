@@ -25,6 +25,9 @@ import type {
   PaperMonitorSummary,
   PaperMonitorRun,
   PaperMonitorDetail,
+  PaperDataSourceItem,
+  PaperDataSourceUpdate,
+  PaperDataSourceTestResult,
 } from '@/apps/paper-trade/types'
 
 /** 模拟炒股 API：全部走 /ai/apps/paper-trade。 */
@@ -93,6 +96,20 @@ export const paperTradeApi = {
   /** 单轮监测详情。 */
   monitorRunDetail: (id: string) =>
     ragClient.get<PaperMonitorDetail>(`/ai/apps/paper-trade/monitor/runs/${id}`),
+
+  /** 数据源配置。 */
+  dataSources: () =>
+    ragClient.get<PaperDataSourceItem[]>('/ai/apps/paper-trade/data-sources'),
+
+  /** 保存数据源配置。 */
+  saveDataSources: (sources: PaperDataSourceUpdate[]) =>
+    ragClient.put<PaperDataSourceItem[]>('/ai/apps/paper-trade/data-sources', { sources }),
+
+  /** 测试单个数据源。 */
+  testDataSource: (sourceKey: string) =>
+    ragClient.post<PaperDataSourceTestResult>(
+      `/ai/apps/paper-trade/data-sources/${sourceKey}/test`,
+    ),
 
   decisions: (limit = 30) =>
     ragClient.get<PaperAiDecision[]>('/ai/apps/paper-trade/ai/decisions', { params: { limit } }),

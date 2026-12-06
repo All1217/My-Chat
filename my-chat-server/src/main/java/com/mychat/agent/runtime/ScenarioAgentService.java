@@ -6,6 +6,7 @@ import com.mychat.agent.api.AgentRunResult;
 import com.mychat.agent.api.AgentScenarioId;
 import com.mychat.agent.api.AgentScenarioProfile;
 import com.mychat.agent.context.ScenarioContextFactory;
+import com.mychat.config.AgentBudgetProperties;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 
@@ -20,15 +21,18 @@ public class ScenarioAgentService {
     private final AgentRuntime runtime;
     private final ScenarioProfileRegistry profiles;
     private final ScenarioContextFactory contextFactory;
+    private final AgentBudgetProperties budget;
 
-    /** 注入通用 Runtime、Profile 注册表和上下文工厂。 */
+    /** 注入通用 Runtime、Profile 注册表、上下文工厂与预算配置。 */
     public ScenarioAgentService(
             AgentRuntime runtime,
             ScenarioProfileRegistry profiles,
-            ScenarioContextFactory contextFactory) {
+            ScenarioContextFactory contextFactory,
+            AgentBudgetProperties budget) {
         this.runtime = runtime;
         this.profiles = profiles;
         this.contextFactory = contextFactory;
+        this.budget = budget;
     }
 
     /** 根据 Profile 构建显式上下文并同步执行。 */
@@ -44,8 +48,9 @@ public class ScenarioAgentService {
         Map<String, Object> parameters = new LinkedHashMap<>();
         parameters.put("contextText", contextFactory.render(
                 profile, command.input(), command.rubric(), command.attributes()));
-        parameters.put("maxDurationMs", 180_000L);
-        parameters.put("maxTokens", 16_000L);
+        parameters.put("maxDurationMs", budget.getMaxDurationMs());
+        parameters.put("maxTokens", budget.getMaxTokens());
+        parameters.put("enforceTokens", budget.isEnforceTokens());
         if (StringUtils.hasText(command.rubric())) {
             parameters.put("rubric", command.rubric().trim());
         }

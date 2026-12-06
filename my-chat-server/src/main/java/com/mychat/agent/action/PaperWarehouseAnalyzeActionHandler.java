@@ -41,15 +41,16 @@ public class PaperWarehouseAnalyzeActionHandler implements AgentActionHandler {
                 深搜后必须调用 updateValueTier；禁止改成 0。
                 工具成功后观察可写短确认；本步结束后应由 Planner finish，勿重复空转深搜。
                 """;
-        String result = capability.execute(
+        ProfileToolCapability.WorkerReply reply = capability.execute(
                 AgentScenarioId.PAPER_WAREHOUSE_ANALYST,
                 request,
                 message,
                 Set.of("paper-market", "paper-research-feed", "paper-strategy",
-                        "paper-note", "web-search"));
+                        "paper-note", "web-search"),
+                stepIndex);
         return new AgentStepResult(
                 stepIndex, action().id(), AgentStepResult.Status.SUCCEEDED,
-                result, null,
-                Map.of("toolCalls", 1, "toolName", "paper-warehouse-analyze"));
+                reply.content(), null,
+                reply.metadata("paper-warehouse-analyze"));
     }
 }

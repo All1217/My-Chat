@@ -13,9 +13,13 @@ import com.mychat.apps.papertrade.agent.TradeDecisionBatch;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.ai.chat.client.ChatClient;
+import org.springframework.ai.chat.client.ResponseEntity;
+import org.springframework.ai.chat.metadata.Usage;
+import org.springframework.ai.chat.model.ChatResponse;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Component;
 
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Set;
 
@@ -62,30 +66,42 @@ public class PaperTraderActionHandler implements AgentActionHandler {
                 reasoning≤80字；evidenceRefs 为短字符串数组（禁止对象）。
                 完整批次只出现在本动作结果/工具中，不要依赖 Planner finalOutput。
                 """;
-        String result = capability.execute(
+        ProfileToolCapability.WorkerReply reply = capability.execute(
                 AgentScenarioId.PAPER_TRADER,
                 request,
                 message,
                 Set.of("paper-decision", "paper-decision-write", "paper-trade-exec",
-                        "paper-run", "paper-market", "paper-strategy"));
-        String observation = coerceBatch(result);
+                        "paper-run", "paper-market", "paper-strategy"),
+                stepIndex);
+        CoerceResult coerced = coerceBatch(reply.content());
+        int promptTokens = reply.promptTokens() + coerced.promptTokens();
+        int completionTokens = reply.completionTokens() + coerced.completionTokens();
+        String modelName = reply.modelName().isBlank()
+                ? coerced.modelName() : reply.modelName();
+        Map<String, Object> metadata = new LinkedHashMap<>();
+        metadata.put("toolCalls", reply.toolCalls());
+        metadata.put("toolName", "paper-trader");
+        metadata.put("toolNames", reply.toolNames());
+        metadata.put("promptTokens", promptTokens);
+        metadata.put("completionTokens", completionTokens);
+        metadata.put("tokenUsage", promptTokens + completionTokens);
+        metadata.put("modelName", modelName);
         return new AgentStepResult(
                 stepIndex, action().id(), AgentStepResult.Status.SUCCEEDED,
-                observation, null,
-                Map.of("toolCalls", 1, "toolName", "paper-trader"));
+                coerced.observation(), null, metadata);
     }
 
     /**
      * 观察已能解析出决策则收成标准 JSON；否则用无工具 entity 收一次。
      * 收不成则保留原文，交给 finish 门槛拒绝结束。
      */
-    private String coerceBatch(String raw) {
+    private CoerceResult coerceBatch(String raw) {
         String canonical = canonicalBatch(raw);
         if (canonical != null) {
-            return canonical;
+            return new CoerceResult(canonical, 0, 0, "");
         }
         try {
-            TradeDecisionBatch batch = workflowChatClient.prompt()
+            ResponseEntity<ChatResponse, TradeDecisionBatch> response = workflowChatClient.prompt()
                     .user(user -> user.text("""
                             把下面的工具对话收成 TradeDecisionBatch。
                             只保留对话里已经出现的决策，不新增标的、价格或数量。
@@ -95,12 +111,23 @@ public class PaperTraderActionHandler implements AgentActionHandler {
                             """)
                             .param("transcript", tail(raw)))
                     .call()
-                    .entity(TradeDecisionBatch.class);
-            String converted = canonicalBatch(batch);
-            return converted != null ? converted : raw;
+                    .responseEntity(TradeDecisionBatch.class);
+            ChatResponse chatResponse = response.getResponse();
+            Usage usage = chatResponse == null || chatResponse.getMetadata() == null
+                    ? null : chatResponse.getMetadata().getUsage();
+            int promptTokens = usage == null || usage.getPromptTokens() == null
+                    ? 0 : usage.getPromptTokens();
+            int completionTokens = usage == null || usage.getCompletionTokens() == null
+                    ? 0 : usage.getCompletionTokens();
+            String modelName = chatResponse == null || chatResponse.getMetadata() == null
+                    || chatResponse.getMetadata().getModel() == null
+                    ? "" : chatResponse.getMetadata().getModel();
+            String converted = canonicalBatch(response.getEntity());
+            return new CoerceResult(converted != null ? converted : raw,
+                    promptTokens, completionTokens, modelName);
         } catch (RuntimeException exception) {
             log.warn("交易观察收成批次失败: {}", exception.getMessage());
-            return raw == null ? "" : raw;
+            return new CoerceResult(raw == null ? "" : raw, 0, 0, "");
         }
     }
 
@@ -130,5 +157,10 @@ public class PaperTraderActionHandler implements AgentActionHandler {
         return text.length() <= TRANSCRIPT_TAIL
                 ? text
                 : text.substring(text.length() - TRANSCRIPT_TAIL);
+    }
+
+    /** 收批结果：观察文本 + 本次收批调用的 usage。 */
+    private record CoerceResult(String observation, int promptTokens,
+                                int completionTokens, String modelName) {
     }
 }

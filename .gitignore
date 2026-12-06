@@ -80,3 +80,6 @@ my-chat-vue3/src/**/*.vue.d.ts
 
 # 部署密钥（仅保留 .env.example）
 deploy/.env
+
+.brainstorm
+temp/**

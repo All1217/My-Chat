@@ -43,15 +43,16 @@ public class PaperTradeEvaluateActionHandler implements AgentActionHandler {
                 strategyAdvice / emailBody 只能针对可编辑风格与偏好，禁止建议改锁定风控、value_tier、整手规则。
                 完整 JSON 只出现在本动作观察中，不要依赖 Planner finalOutput。
                 """;
-        String result = capability.execute(
+        ProfileToolCapability.WorkerReply reply = capability.execute(
                 AgentScenarioId.PAPER_TRADE_EVALUATOR,
                 request,
                 message,
                 Set.of("paper-strategy", "paper-decision", "paper-run", "paper-note",
-                        "paper-market", "paper-research-feed", "mcp-crawler", "web-search"));
+                        "paper-market", "paper-research-feed", "mcp-crawler", "web-search"),
+                stepIndex);
         return new AgentStepResult(
                 stepIndex, action().id(), AgentStepResult.Status.SUCCEEDED,
-                result, null,
-                Map.of("toolCalls", 1, "toolName", "paper-trade-evaluate"));
+                reply.content(), null,
+                reply.metadata("paper-trade-evaluate"));
     }
 }

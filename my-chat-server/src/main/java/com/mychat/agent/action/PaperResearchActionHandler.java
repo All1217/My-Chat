@@ -43,15 +43,16 @@ public class PaperResearchActionHandler implements AgentActionHandler {
                 story≤80字；risks/signalTags/evidenceRefs 均为短字符串数组（evidenceRefs 禁止对象）。
                 完整批次只出现在本动作结果/工具中，不要依赖 Planner finalOutput。
                 """;
-        String result = capability.execute(
+        ProfileToolCapability.WorkerReply reply = capability.execute(
                 AgentScenarioId.PAPER_RESEARCH,
                 request,
                 message,
                 Set.of("paper-market", "paper-research-feed", "paper-strategy",
-                        "paper-note-batch", "web-search", "mcp-crawler"));
+                        "paper-note-batch", "web-search", "mcp-crawler"),
+                stepIndex);
         return new AgentStepResult(
                 stepIndex, action().id(), AgentStepResult.Status.SUCCEEDED,
-                result, null,
-                Map.of("toolCalls", 1, "toolName", "paper-research"));
+                reply.content(), null,
+                reply.metadata("paper-research"));
     }
 }

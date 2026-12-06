@@ -8,6 +8,10 @@ import com.mychat.agent.trace.AgentTracePublisher;
 import com.mychat.apps.papertrade.agent.PartialJsonSalvage;
 import com.mychat.apps.papertrade.agent.TradeDecisionBatch;
 import org.springframework.ai.chat.client.ChatClient;
+import org.springframework.ai.chat.client.ResponseEntity;
+import org.springframework.ai.chat.metadata.ChatResponseMetadata;
+import org.springframework.ai.chat.metadata.Usage;
+import org.springframework.ai.chat.model.ChatResponse;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Component;
 
@@ -83,7 +87,7 @@ public class StructuredDecisionEngine implements DecisionEngine {
                 否则 finish=false，actionId 必须来自可用动作，instruction 要可独立执行。
                 parameters 仅放动作必要参数。
                 """;
-        return chatClient.prompt()
+        ResponseEntity<ChatResponse, DecisionPayload> response = chatClient.prompt()
                 .user(user -> user.text(prompt)
                         .param("actions", context.profile().allowedActions().toString())
                         .param("context", modelContext(context))
@@ -92,7 +96,22 @@ public class StructuredDecisionEngine implements DecisionEngine {
                         .param("validationError", validationError.isBlank() ? "无" : validationError)
                         .param("paperRules", paperRules(context)))
                 .call()
-                .entity(DecisionPayload.class);
+                .responseEntity(DecisionPayload.class);
+        recordUsage(context, response.getResponse());
+        return response.getEntity();
+    }
+
+    /** 把本次模型调用的 usage 与模型名回传给调用方；缺失时按 0 记录。 */
+    private void recordUsage(AgentDecisionContext context, ChatResponse response) {
+        ChatResponseMetadata metadata = response == null ? null : response.getMetadata();
+        Usage usage = metadata == null ? null : metadata.getUsage();
+        int promptTokens = usage == null || usage.getPromptTokens() == null
+                ? 0 : usage.getPromptTokens();
+        int completionTokens = usage == null || usage.getCompletionTokens() == null
+                ? 0 : usage.getCompletionTokens();
+        String modelName = metadata == null || metadata.getModel() == null
+                ? "" : metadata.getModel();
+        context.usageSink().record(promptTokens, completionTokens, modelName);
     }
 
     /** PAPER 场景：禁止把整批 JSON 塞进 finalOutput，避免 LENGTH 截断。 */

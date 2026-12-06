@@ -36,9 +36,9 @@ public class ShellActionHandler implements AgentActionHandler {
     @Override
     public AgentStepResult handle(AgentRunRequest request, AgentDecision decision, int stepIndex) {
         String message = ActionPromptSupport.message(request, decision);
-        String observation = capability.execute(
-                AgentScenarioId.MAIN_CHAT, request, message, Set.of("shell"));
+        ProfileToolCapability.WorkerReply reply = capability.execute(
+                AgentScenarioId.MAIN_CHAT, request, message, Set.of("shell"), stepIndex);
         return new AgentStepResult(stepIndex, action().id(), AgentStepResult.Status.SUCCEEDED,
-                observation, null, Map.of("toolCalls", 1, "toolName", "shell"));
+                reply.content(), null, reply.metadata("shell"));
     }
 }

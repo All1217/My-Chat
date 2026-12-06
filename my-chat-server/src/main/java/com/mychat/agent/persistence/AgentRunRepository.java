@@ -134,6 +134,8 @@ public class AgentRunRepository {
         step.setOutputSummary(summary(result.observation()));
         step.setCitations(asList(result.metadata().get("citations")));
         step.setMetadata(sanitizeMetadata(result.metadata()));
+        step.setInputTokens(longValue(result.metadata().get("promptTokens")));
+        step.setOutputTokens(longValue(result.metadata().get("completionTokens")));
         step.setElapsedMs(Math.max(0, elapsedMs));
         step.setErrorMessage(summary(result.errorMessage()));
         step.setCompletedAt(LocalDateTime.now());
@@ -156,6 +158,9 @@ public class AgentRunRepository {
         run.setOutputSummary(summary(result.output()));
         run.setErrorMessage(summary(result.errorMessage()));
         run.setTotalTokens(longValue(result.metrics().get("tokenUsage")));
+        run.setInputTokens(longValue(result.metrics().get("promptTokens")));
+        run.setOutputTokens(longValue(result.metrics().get("completionTokens")));
+        run.setModelName(text(result.metrics().get("modelName")));
         run.setUpdatedAt(LocalDateTime.now());
         if (isTerminal(result.status())) {
             run.setCompletedAt(LocalDateTime.now());

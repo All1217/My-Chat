@@ -204,3 +204,10 @@ app:
     tavily:
       api-key: ${TAVILY_API_KEY:}
       base-url: https://api.tavily.com
+agent:
+  budget:
+    # Run 级预算；与 llm_model.max_tokens（单次模型输出上限）语义不同
+    max-duration-ms: 180000
+    max-tokens: 16000
+    # false = 只记录不熔断；观察真实分布后再打开
+    enforce-tokens: false

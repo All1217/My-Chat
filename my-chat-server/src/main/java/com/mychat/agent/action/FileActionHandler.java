@@ -34,9 +34,9 @@ public class FileActionHandler implements AgentActionHandler {
     @Override
     public AgentStepResult handle(AgentRunRequest request, AgentDecision decision, int stepIndex) {
         String message = ActionPromptSupport.message(request, decision);
-        String observation = capability.execute(
-                AgentScenarioId.MAIN_CHAT, request, message, Set.of("file"));
+        ProfileToolCapability.WorkerReply reply = capability.execute(
+                AgentScenarioId.MAIN_CHAT, request, message, Set.of("file"), stepIndex);
         return new AgentStepResult(stepIndex, action().id(), AgentStepResult.Status.SUCCEEDED,
-                observation, null, Map.of("toolCalls", 1, "toolName", "file"));
+                reply.content(), null, reply.metadata("file"));
     }
 }

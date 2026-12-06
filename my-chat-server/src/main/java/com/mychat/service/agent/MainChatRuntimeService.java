@@ -5,6 +5,7 @@ import com.mychat.agent.api.AgentRunResult;
 import com.mychat.agent.runtime.AgentRuntime;
 import com.mychat.agent.trace.AgentProgressHub;
 import com.mychat.common.ChatStreamEvent;
+import com.mychat.config.AgentBudgetProperties;
 import com.mychat.service.agent.pipeline.ChatTurnContext;
 import com.mychat.service.agent.pipeline.ChatTurnEmitter;
 import org.springframework.stereotype.Service;
@@ -18,11 +19,14 @@ public class MainChatRuntimeService {
 
     private final AgentRuntime runtime;
     private final AgentProgressHub progressHub;
+    private final AgentBudgetProperties budget;
 
-    /** 注入 Runtime 和实时公开进度桥。 */
-    public MainChatRuntimeService(AgentRuntime runtime, AgentProgressHub progressHub) {
+    /** 注入 Runtime、实时公开进度桥与预算配置。 */
+    public MainChatRuntimeService(AgentRuntime runtime, AgentProgressHub progressHub,
+                                  AgentBudgetProperties budget) {
         this.runtime = runtime;
         this.progressHub = progressHub;
+        this.budget = budget;
     }
 
     /** 运行 MAIN_CHAT，并同步推送公开步骤事件。 */
@@ -33,8 +37,9 @@ public class MainChatRuntimeService {
         Map<String, Object> parameters = new LinkedHashMap<>();
         parameters.put("contextText", ctx.getRenderedContext());
         parameters.put("contextFingerprint", ctx.getContextBundle().fingerprint());
-        parameters.put("maxDurationMs", 180_000L);
-        parameters.put("maxTokens", 16_000L);
+        parameters.put("maxDurationMs", budget.getMaxDurationMs());
+        parameters.put("maxTokens", budget.getMaxTokens());
+        parameters.put("enforceTokens", budget.isEnforceTokens());
         AgentRunRequest request = new AgentRunRequest(
                 ctx.getOriginalPrompt(), ctx.getRunContext(), parameters);
         try (AutoCloseable ignored = progressHub.register(

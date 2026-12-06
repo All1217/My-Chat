@@ -34,12 +34,13 @@ public class SearchActionHandler implements AgentActionHandler {
     @Override
     public AgentStepResult handle(AgentRunRequest request, AgentDecision decision, int stepIndex) {
         String message = ActionPromptSupport.message(request, decision);
-        String observation = capability.execute(
+        ProfileToolCapability.WorkerReply reply = capability.execute(
                 AgentScenarioId.MAIN_CHAT,
                 request,
                 message,
-                Set.of("web-search", "mcp"));
+                Set.of("web-search", "mcp"),
+                stepIndex);
         return new AgentStepResult(stepIndex, action().id(), AgentStepResult.Status.SUCCEEDED,
-                observation, null, Map.of("toolCalls", 1, "toolName", "web-search"));
+                reply.content(), null, reply.metadata("web-search"));
     }
 }

@@ -43,7 +43,8 @@ class ScenarioAgentServiceTest {
                 new AgentRunResult(
                         AgentRunResult.Status.SUCCEEDED, "ok", List.of(), null, Map.of()));
         ScenarioAgentService service = new ScenarioAgentService(
-                runtime, profiles, new ScenarioContextFactory());
+                runtime, profiles, new ScenarioContextFactory(),
+                new com.mychat.config.AgentBudgetProperties());
 
         service.run(new ScenarioAgentService.ScenarioRunCommand(
                 AgentScenarioId.MARKET_ANALYSIS,

@@ -1,0 +1,37 @@
+# 多数据源清单（本文件可提交仓库）。密码一律走 .env：scripts/_run.ps1 会把 .env 载入进程环境变量，
+# 这里的 ${ENV_NAME:默认值} 由 Spring 占位符解析。切勿把明文密码写进本文件。
+#
+# 字段说明：
+#   id                      工具 datasource 参数取值，大小写不敏感且唯一
+#   name                    展示名（list_datasources / 响应 connection.name）
+#   dialect                 postgresql | mysql，留空则按 jdbc-url 前缀推断
+#   jdbc-url / username / password
+#   read-only / max-rows / max-cell-length / query-timeout-seconds
+#                           可选，按源覆盖全局；不写就继承 application.yaml 里的全局值
+#   enabled                 可选，false 时不注册该源
+app:
+  database:
+    # 工具不传 datasource 时使用哪个源；支持大小写/唯一前缀/方言名（如 pg 也能命中 pg_local_1），
+    # 实在解析不出时告警并回退第一个源，不会让服务起不来
+    default-id: pg_local_1
+    datasources:
+      - id: pg_local_1
+        name: 本机 PostgreSQL 开发库
+        dialect: postgresql
+        jdbc-url: ${PGSQL_JDBC_URL:jdbc:postgresql://localhost:5432/postgres?currentSchema=public}
+        username: ${PGSQL_USER:postgres}
+        password: ${PGSQL_PASS:}
+
+      - id: mysql_local_1
+        name: 本机 MySQL 开发库（VM Docker）
+        dialect: mysql
+        jdbc-url: ${MYSQL_JDBC_URL_2:jdbc:mysql://localhost:3306/?useSSL=true&sslMode=PREFERRED&allowPublicKeyRetrieval=true&characterEncoding=utf8}
+        username: ${MYSQL_USER_2:root}
+        password: ${MYSQL_PASS_2:}
+        
+      - id: mysql_origin_1
+        name: 远程 MySQL 开发库（VM Docker）
+        dialect: mysql
+        jdbc-url: ${MYSQL_JDBC_URL:jdbc:mysql://192.168.150.102:3306/?useSSL=true&sslMode=PREFERRED&allowPublicKeyRetrieval=true&characterEncoding=utf8}
+        username: ${MYSQL_USER:root}
+        password: ${MYSQL_PASS:}

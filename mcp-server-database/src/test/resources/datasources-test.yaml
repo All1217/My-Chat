@@ -1,0 +1,19 @@
+# 测试专用数据源清单：与工作区的 datasources.yaml 解耦，
+# 避免用户改自己的运行配置（增删源、改 id）把装配测试搞红。
+app:
+  database:
+    default-id: pg_local
+    datasources:
+      - id: pg_local
+        name: 测试用 PG
+        dialect: postgresql
+        jdbc-url: jdbc:postgresql://localhost:5432/postgres
+        username: postgres
+        password: ""
+
+      - id: mysql_local
+        name: 测试用 MySQL
+        dialect: mysql
+        jdbc-url: jdbc:mysql://localhost:3306/app
+        username: root
+        password: ""

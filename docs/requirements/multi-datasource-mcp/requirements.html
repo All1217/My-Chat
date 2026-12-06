@@ -1,0 +1,336 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>需求文档 · mcp-server-database 多数据源</title>
+<style>
+  :root {
+    --fg: #1f2328; --muted: #59636e; --line: #d1d9e0; --bg: #ffffff;
+    --bg-soft: #f6f8fa; --accent: #0969da; --warn: #9a6700; --warn-bg: #fff8c5;
+    --ok: #1a7f37; --ok-bg: #dafbe1; --bad: #cf222e; --bad-bg: #ffebe9;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 40px 24px 80px; background: var(--bg); color: var(--fg);
+    font: 15px/1.7 -apple-system, "Segoe UI", "Microsoft YaHei", "PingFang SC", sans-serif;
+  }
+  main { max-width: 920px; margin: 0 auto; }
+  header { border-bottom: 2px solid var(--line); padding-bottom: 20px; margin-bottom: 32px; }
+  h1 { font-size: 28px; margin: 0 0 12px; line-height: 1.3; }
+  h2 { font-size: 20px; margin: 40px 0 12px; padding-bottom: 6px; border-bottom: 1px solid var(--line); }
+  h3 { font-size: 16px; margin: 24px 0 8px; }
+  p { margin: 8px 0; }
+  .meta { display: flex; flex-wrap: wrap; gap: 8px 20px; color: var(--muted); font-size: 13px; }
+  .badge { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 12px; font-weight: 600; }
+  .badge.bug { color: var(--bad); background: var(--bad-bg); }
+  .badge.change { color: var(--warn); background: var(--warn-bg); }
+  .badge.feature { color: var(--ok); background: var(--ok-bg); }
+  .badge.research { color: var(--accent); background: #ddf4ff; }
+  .badge.draft { color: var(--warn); background: var(--warn-bg); }
+  .badge.done { color: var(--ok); background: var(--ok-bg); }
+  table { width: 100%; border-collapse: collapse; margin: 12px 0; font-size: 14px; }
+  th, td { border: 1px solid var(--line); padding: 8px 10px; text-align: left; vertical-align: top; }
+  th { background: var(--bg-soft); font-weight: 600; }
+  ul, ol { margin: 8px 0; padding-left: 24px; }
+  li { margin: 4px 0; }
+  code { background: var(--bg-soft); padding: 1px 5px; border-radius: 4px; font-size: 13px; }
+  pre { background: var(--bg-soft); border: 1px solid var(--line); border-radius: 6px; padding: 12px 14px; overflow-x: auto; font-size: 13px; line-height: 1.5; }
+  pre code { background: none; padding: 0; }
+  .callout { border-left: 4px solid var(--accent); background: #ddf4ff; padding: 10px 14px; margin: 16px 0; border-radius: 0 6px 6px 0; }
+  .callout.warn { border-color: var(--warn); background: var(--warn-bg); }
+  .story { border: 1px solid var(--line); border-radius: 8px; padding: 14px 16px; margin: 12px 0; }
+  .story h3 { margin-top: 0; }
+  footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line); color: var(--muted); font-size: 12px; }
+  @media print {
+    body { padding: 0; font-size: 12px; }
+    h2 { page-break-after: avoid; }
+    table, .story { page-break-inside: avoid; }
+    .callout { break-inside: avoid; }
+  }
+</style>
+</head>
+<body>
+<main>
+
+<header>
+  <h1>mcp-server-database：从「一次一库」升级为可配置多数据源</h1>
+  <div class="meta">
+    <span>分类：<span class="badge feature">新增功能</span></span>
+    <span>状态：<span class="badge done">已确认</span></span>
+    <span>版本：v1.0</span>
+    <span>日期：2026-12-06</span>
+    <span>作者：AI 代理 + 用户确认</span>
+  </div>
+</header>
+
+<section>
+  <h2>一、背景与目标</h2>
+
+  <h3>问题陈述</h3>
+  <p>本地数据库 MCP（<code>mcp-server-database</code>，端口 8102）当前一个进程只连一个库：由 <code>DB_TYPE</code> 决定加载 PG 还是 MySQL 的 profile。要从 PostgreSQL 换到 MySQL，必须先 <code>stop.bat</code> 再双击另一个 <code>start-*.bat</code>。切换期间 AI 侧所有数据库工具调用失败，且每次只为了换一个源就要重启整个服务（含 Maven 编译启动）。</p>
+  <p>同时，工具描述偏简短（例如「执行 SQL。默认只读…」），没有告诉 AI 参数该长什么样、失败该找谁，导致 AI 反复调整请求格式重试。</p>
+
+  <h3>目标与成功判据</h3>
+  <table>
+    <thead><tr><th style="width:34%">目标</th><th>成功判据（可观察）</th></tr></thead>
+    <tbody>
+      <tr>
+        <td>一次启动，多源共存</td>
+        <td>服务只起一次，<code>list_datasources</code> 同时返回 <code>pg_local</code> 与 <code>mysql_local</code> 两条记录</td>
+      </tr>
+      <tr>
+        <td>AI 在调用时选源</td>
+        <td>同一次会话内，对 PG 与 MySQL 各执行一条 SQL，两次响应里的 <code>connection.datasourceId</code> 分别正确，全程不重启进程</td>
+      </tr>
+      <tr>
+        <td>降低 AI 试错成本</td>
+        <td>传入不存在的数据源 id 时，错误文本直接列出全部可用 id 与默认 id；传入 <code>pg</code> / 大写 / 前后空格等变体仍能命中</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <div class="callout">
+    <strong>分类依据：</strong>Gate 1 无「已商定的预期行为」被违背（单数据源是当前设计，不是 bug）；Gate 2 要的是系统行为变更而非结论；Gate 3 命中「从未提供过的能力」——现有实现关掉也做不到同时查多源，故为<strong>新增功能</strong>。
+  </div>
+</section>
+
+<section>
+  <h2>二、现状与变更</h2>
+
+  <h3>变更前 / 变更后</h3>
+  <table>
+    <thead><tr><th style="width:50%">变更前（现状）</th><th style="width:50%">变更后（目标）</th></tr></thead>
+    <tbody>
+      <tr>
+        <td>配置散在两个 profile：<code>application-postgres.yaml</code> / <code>application-mysql.yaml</code>，<code>DB_TYPE</code> 决定激活哪个</td>
+        <td>单一 <code>datasources.yaml</code>，列表形式登记任意多个源；profile 文件删除，<code>DB_TYPE</code> 概念作废</td>
+      </tr>
+      <tr>
+        <td>切换库：<code>stop.bat</code> → 双击 <code>start-postgres.bat</code> / <code>start-mysql.bat</code></td>
+        <td>切换库：什么都不用做，改传 <code>datasource</code> 参数；只有新增/删除源才需重启</td>
+      </tr>
+      <tr>
+        <td>启动脚本 2 个，各自把 <code>SPRING_PROFILES_ACTIVE</code> 设为对应方言</td>
+        <td>启动脚本 1 个：<code>scripts/start.bat</code></td>
+      </tr>
+      <tr>
+        <td>7 个工具，全部无「选哪个库」的参数，响应里 <code>connection</code> 固定为当前唯一连接</td>
+        <td>8 个工具：7 个工具加可选 <code>datasource</code> 参数，新增 <code>list_datasources</code>；<code>connection</code> 块按源回显</td>
+      </tr>
+      <tr>
+        <td>工具描述一两句话，参数说明缺示例</td>
+        <td>描述按「做什么 / 前置依赖 / 参数格式 / 失败怎么办」四段写；补 <code>title</code> 与 <code>readOnlyHint</code> 等 annotations</td>
+      </tr>
+      <tr>
+        <td>只读、行数上限、截断长度是全局配置</td>
+        <td>三者仍可全局配置，同时允许按源覆盖（不写则继承全局）</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <h3>触发条件与兼容</h3>
+  <ul>
+    <li>新逻辑生效条件：全部生效，无开关、无灰度（个人开发工具）。</li>
+    <li>旧行为保留：<code>datasource</code> 参数可选，省略即走 <code>default-id</code>，因此 <code>my-chat-server</code>、Cursor、历史提示词里的无参调用行为不变。</li>
+    <li>回滚方式：本次不涉及数据库结构变更，回滚即 <code>git revert</code> 该次提交并恢复两个 profile 文件与两个启动脚本。</li>
+    <li>数据影响：无。不改任何表结构、不触碰业务库，仅改 MCP 服务的配置与调用契约。</li>
+  </ul>
+</section>
+
+<section>
+  <h2>三、范围</h2>
+
+  <h3>包含</h3>
+  <ul>
+    <li><code>mcp-server-database/datasources.yaml</code>：数据源清单（id / 名称 / 方言 / JDBC URL / 账号 / 密码引用 / 按源策略覆盖）。</li>
+    <li>数据源注册表：每源独立连接池与 <code>JdbcTemplate</code>、按源创建方言、启动并行探活、优雅关闭。</li>
+    <li>服务层三件（连接信息 / 元数据查询 / SQL 执行）改为按 <code>datasourceId</code> 路由。</li>
+    <li>工具层：<code>datasource</code> 参数、<code>list_datasources</code> 工具、描述与 annotations 重写、错误自解释。</li>
+    <li>启动脚本合并为 <code>start.bat</code>；<code>.env.example</code> 说明密码变量引用关系。</li>
+    <li>文档同步：<code>mcp-server-database/README.md</code>、<code>AGENTS.md</code>、<code>docs/Cursor本地MCP接入提醒.md</code>。</li>
+  </ul>
+
+  <h3>明确不包含</h3>
+  <ul>
+    <li>不修改 <code>my-chat-server</code> 的代码或配置（工具名不变、参数可选，调用侧零改动）。</li>
+    <li>不做跨库联查（一条 SQL 同时打两个源）、不做动态增删源、不做连接池热更新。</li>
+    <li>不涉及云库排障（Adminer + SSH 隧道）流程。</li>
+    <li>不新增任何 Maven 依赖；不改端口 8102；不改 <code>.cursor/mcp.json</code>。</li>
+    <li>不新增自动化真实连库测试（验收走手工冒烟清单）。</li>
+  </ul>
+
+  <h3>涉及模块</h3>
+  <table>
+    <thead><tr><th style="width:46%">模块 / 文件</th><th>改动性质</th></tr></thead>
+    <tbody>
+      <tr><td><code>mcp-server-database/datasources.yaml</code></td><td>新增</td></tr>
+      <tr><td><code>config/DataSourceDef.java</code>、<code>DataSourceContext.java</code>、<code>DataSourceRegistry.java</code>、<code>DataSourceIdResolver.java</code></td><td>新增</td></tr>
+      <tr><td><code>config/DatabaseMcpProperties.java</code></td><td>修改</td></tr>
+      <tr><td><code>config/CatalogDialectConfiguration.java</code></td><td>删除（方言改为按源创建）</td></tr>
+      <tr><td><code>service/ConnectionInfoService.java</code>、<code>DatabaseCatalogService.java</code>、<code>DatabaseQueryService.java</code>、<code>ResultSanitizer.java</code>、<code>DatabaseTools.java</code></td><td>修改</td></tr>
+      <tr><td><code>src/main/resources/application.yaml</code>、<code>application-postgres.yaml</code>、<code>application-mysql.yaml</code></td><td>修改 + 删除</td></tr>
+      <tr><td><code>scripts/start.bat</code></td><td>新增</td></tr>
+      <tr><td><code>scripts/_run.ps1</code>、<code>.env.example</code></td><td>修改</td></tr>
+      <tr><td><code>scripts/start-postgres.bat</code>、<code>start-mysql.bat</code></td><td>删除</td></tr>
+      <tr><td><code>src/test/java/com/mcpserver/**</code></td><td>修改 + 新增 2 个测试</td></tr>
+      <tr><td><code>README.md</code>、<code>AGENTS.md</code>、<code>docs/Cursor本地MCP接入提醒.md</code></td><td>修改</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section>
+  <h2>四、用户故事与验收标准</h2>
+
+  <div class="story">
+    <h3>故事 1：起一次，两个库都在</h3>
+    <p><strong>作为</strong>本机开发者，<strong>我想要</strong>双击一个脚本就把 PG 与 MySQL 都挂上，<strong>以便</strong>在同一个会话里对比两边数据，不必来回 stop / start。</p>
+    <p><strong>核心场景：</strong>双击 <code>scripts/start.bat</code> → 服务在 8102 起来 → 调 <code>list_datasources</code> → 看到两个源、<code>defaultDatasource=pg_local</code>。</p>
+    <p><strong>异常场景：</strong>MySQL 那台 VM 没开 → 服务仍然启动成功，MySQL 源 <code>state=down</code> 且带 <code>lastError</code>；PG 源照常可用。</p>
+    <table>
+      <thead><tr><th style="width:62%">验收标准（给定…当…则…）</th><th>判定方式</th></tr></thead>
+      <tbody>
+        <tr>
+          <td>给定 <code>datasources.yaml</code> 中配置了两个源，当调用 <code>list_datasources</code>，则一次返回 2 条记录，含 <code>defaultDatasource</code> 且每条含 <code>state</code></td>
+          <td>手工调用工具；<code>DataSourceWiringTest</code> 断言 count=2</td>
+        </tr>
+        <tr>
+          <td>给定 MySQL 不可达，当服务启动，则进程不退出，日志出现该源探活失败告警，其他源仍可查询</td>
+          <td>断开 MySQL 后启动，调用 PG 源 <code>execute_sql</code> 成功</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="story">
+    <h3>故事 2：AI 用参数选库</h3>
+    <p><strong>作为</strong>接入本 MCP 的 AI 客户端（Cursor / DeepSeek Harness / 主聊天），<strong>我想要</strong>在每个工具上用一个明确参数指定数据源，<strong>以便</strong>一次调用就打到正确的库，不必靠重启服务来切换。</p>
+    <p><strong>核心场景：</strong><code>execute_sql(datasource="mysql_local", sql="SELECT 1")</code> → 响应 <code>connection.datasourceId=mysql_local</code>；改传 <code>pg_local</code> → 回显随之改变。</p>
+    <p><strong>异常场景：</strong>省略 <code>datasource</code>（走默认源）；传大小写不同的 id；传 <code>pg</code> 这样的唯一前缀。</p>
+    <table>
+      <thead><tr><th style="width:62%">验收标准</th><th>判定方式</th></tr></thead>
+      <tbody>
+        <tr>
+          <td>给定服务只启动一次，当分别对两源执行 <code>execute_sql</code>，则两次 <code>connection.datasourceId</code> 各自正确且无需重启</td>
+          <td>手工冒烟第 2、3 步</td>
+        </tr>
+        <tr>
+          <td>给定调用未传 <code>datasource</code>，当工具执行，则行为与改造前一致（走 <code>default-id</code>）</td>
+          <td>手工冒烟第 4 步</td>
+        </tr>
+        <tr>
+          <td>给定传 <code>pg</code> / <code>PG_LOCAL</code> / <code>" pg_local "</code> 等变体，当工具执行，则均命中 <code>pg_local</code></td>
+          <td><code>DataSourceIdResolverTest</code> + 手工冒烟第 5 步</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="story">
+    <h3>故事 3：传错也能一次改对</h3>
+    <p><strong>作为</strong>AI 客户端，<strong>我想要</strong>在参数写错时拿到「正确取值是什么」的信息，<strong>以便</strong>下一轮直接修正，而不是反复试探格式。</p>
+    <p><strong>核心场景：</strong><code>execute_sql(datasource="oracle", ...)</code> → 报错文本含 <code>可用数据源: pg_local, mysql_local；默认: pg_local</code>，AI 下一轮直接改用 <code>pg_local</code>。</p>
+    <p><strong>异常场景：</strong>参数写成 JDBC URL；MySQL 未指定库名又没传 <code>schema</code>。</p>
+    <table>
+      <thead><tr><th style="width:62%">验收标准</th><th>判定方式</th></tr></thead>
+      <tbody>
+        <tr>
+          <td>给定传入不存在的 <code>datasource</code>，当工具调用失败，则错误信息列出全部可用 id 与默认 id</td>
+          <td>手工冒烟第 6 步；<code>DataSourceIdResolverTest</code></td>
+        </tr>
+        <tr>
+          <td>给定 <code>MYSQL_SMOKE</code> 未设置，当执行 <code>.\mvnw.cmd test</code>，则全部通过且不连任何真实库</td>
+          <td>命令输出</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section>
+  <h2>五、风险与依赖</h2>
+  <table>
+    <thead><tr><th style="width:14%">项</th><th style="width:52%">说明</th><th>应对</th></tr></thead>
+    <tbody>
+      <tr>
+        <td>风险</td>
+        <td><code>datasources.yaml</code> 会随仓库提交，若把明文密码写进去即随代码泄漏</td>
+        <td>密码全量用 <code>${ENV:default}</code> 引用、默认空；README 与 <code>.env.example</code> 明确「密码只进 .env」</td>
+      </tr>
+      <tr>
+        <td>风险</td>
+        <td>多 <code>DataSource</code> Bean 会让 Spring Boot 的数据源自动配置回退，清理不彻底会出现「找不到唯一候选」的启动报错</td>
+        <td>全部 Bean 自建，不依赖自动配置；单独一步清理 <code>spring.datasource</code> 与旧的单例方言 Bean</td>
+      </tr>
+      <tr>
+        <td>风险</td>
+        <td>启动逐个探活会拖慢启动（每源最多 3 秒）</td>
+        <td>并行探活 + 超时可配 + 可关闭（测试用）</td>
+      </tr>
+      <tr>
+        <td>风险</td>
+        <td><code>spring.config.import</code> 用相对路径，从别的目录启动会读不到配置</td>
+        <td>脚本里固定切到模块根目录；文件缺失时给出带预期路径的可读错误，而不是空指针</td>
+      </tr>
+      <tr>
+        <td>风险</td>
+        <td>已核实 Spring AI 2.0 的 <code>@McpToolParam</code> 只有 <code>required</code> 与 <code>description</code>，没有 <code>defaultValue</code> / <code>enum</code>，无法把 id 列表塞进 schema</td>
+        <td>四层兜底：<code>list_datasources</code> 工具 + 参数描述写明格式与示例 + 错误信息回列可用 id + id 归一化（大小写 / 前缀 / 方言名）</td>
+      </tr>
+      <tr>
+        <td>依赖</td>
+        <td>本机 PostgreSQL（localhost:5432）与 MySQL（192.168.150.102:3306）可达</td>
+        <td>不可达时服务仍可启动，仅对应源 <code>state=down</code>，恢复后首次调用成功即转 up</td>
+      </tr>
+      <tr>
+        <td>已知限制</td>
+        <td><code>my-chat-server</code> 设置页的 MCP 工具清单是硬编码展示文案，不会出现新增的 <code>list_datasources</code></td>
+        <td>仅影响设置页展示，不影响工具调用；本次明确不做，需要时另起小改动</td>
+      </tr>
+      <tr>
+        <td>数据</td>
+        <td>无数据库结构变更、无历史数据迁移</td>
+        <td>—</td>
+      </tr>
+    </tbody>
+  </table>
+</section>
+
+<section>
+  <h2>六、未确认假设</h2>
+  <div class="callout">
+    无。分类、配置载体、工具签名、启动脚本、探活策略、验收标准、文档范围均已逐项确认，本文件为可执行版本，非草案。
+  </div>
+  <p>两条按默认处理、已在确认时告知的口径：</p>
+  <table>
+    <thead><tr><th style="width:22%">项</th><th>采用口径</th></tr></thead>
+    <tbody>
+      <tr><td>策略粒度</td><td><code>readOnly</code> / <code>maxRows</code> / <code>maxCellLength</code> / <code>queryTimeoutSeconds</code> 可按源覆盖，不写则继承全局；敏感列模式仍为全局</td></tr>
+      <tr><td>实现方式</td><td>每源一个 Hikari 连接池 + 独立 <code>JdbcTemplate</code>，不新增 Maven 依赖</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section>
+  <h2>附录：澄清记录</h2>
+  <table>
+    <thead><tr><th style="width:8%">轮次</th><th style="width:40%">问题</th><th>回答</th></tr></thead>
+    <tbody>
+      <tr><td>1</td><td>多数据源清单放在哪里？</td><td>A：独立 <code>datasources.yaml</code> + <code>.env</code> 存密码</td></tr>
+      <tr><td>1</td><td>7 个工具怎么让 AI 选数据源？</td><td>A：新增可选参数 <code>datasource</code> + <code>list_datasources</code> 工具</td></tr>
+      <tr><td>1</td><td><code>start-postgres.bat</code> / <code>start-mysql.bat</code> 怎么处理？</td><td>B：只保留 <code>start.bat</code>，删除旧脚本</td></tr>
+      <tr><td>2</td><td>某个源连不上时服务该怎么办？</td><td>A：逐个探活，失败仅告警并标记 <code>state=down</code>，服务照常启动</td></tr>
+      <tr><td>2</td><td>除 MCP 本体外还要同步什么？</td><td>同步 <code>README.md</code>、<code>AGENTS.md</code>、<code>docs/Cursor本地MCP接入提醒.md</code>（未选 my-chat-server 侧、未选自动化连库测试）</td></tr>
+      <tr><td>2</td><td>怎么算做完了？</td><td>A：两源同时列出、同会话两源都能查、传错 id 有可用列表</td></tr>
+      <tr><td>3</td><td>范围声明是否有异议、下一步怎么走？</td><td>A：确认，先出三件套（后端改造，不出 prototype）</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<footer>
+  本文档由需求规范化流程产出，与 <code>plan.md</code> 同源；两者范围不一致时以本文件为准并回改 plan.md。
+</footer>
+
+</main>
+</body>
+</html>

@@ -9,6 +9,7 @@ import com.mychat.agent.quality.AgentQualityPolicyRegistry;
 import com.mychat.agent.tool.ToolCatalog;
 import com.mychat.config.AgentApprovalProperties;
 import org.junit.jupiter.api.Test;
+import org.springframework.ai.chat.client.ChatClient;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -28,6 +29,31 @@ import static org.mockito.Mockito.when;
 class AgentProfileConsistencyTest {
 
     private final AgentRuntimeConfiguration configuration = new AgentRuntimeConfiguration();
+
+    /** 生产 AnswerPolicy / QualityPolicy bean 能解析 8 个 Profile 的策略 id。 */
+    @Test
+    void shouldResolveRealPolicyBeans() {
+        List<AgentScenarioProfile> profiles = allProfiles();
+        AnswerPolicyRegistry answers = new AnswerPolicyRegistry(List.of(
+                new MainChatAnswerPolicy(),
+                new DirectAnswerPolicy(),
+                configuration.paperWarehouseAnalystAnswerPolicy(),
+                configuration.paperTradeEvaluatorAnswerPolicy(),
+                configuration.marketEvidenceAnswerPolicy(),
+                configuration.roleplayAnswerPolicy(),
+                configuration.interviewScoreAnswerPolicy(),
+                configuration.paperResearchAnswerPolicy(),
+                configuration.paperTraderAnswerPolicy()));
+        AgentQualityPolicyRegistry qualities = new AgentQualityPolicyRegistry(List.of(
+                configuration.noneAgentQualityPolicy(),
+                configuration.mainChatAgentQualityPolicy(),
+                configuration.explicitRubricAgentQualityPolicy(mock(ChatClient.class)),
+                configuration.scoreReviewAgentQualityPolicy(mock(ChatClient.class))));
+
+        assertThatCode(() -> checker(profiles, actions(profiles), toolIds(profiles),
+                answers, qualities, workflows(true)))
+                .doesNotThrowAnyException();
+    }
 
     /** 8 个生产 Profile 必须全部通过。 */
     @Test

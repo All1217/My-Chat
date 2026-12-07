@@ -122,7 +122,7 @@
      - 第 1 轮决策调第一个允许动作，第 2 轮 `finish=true`；
      - AnswerPolicyRegistry 按 Profile 的 id 注册（`MainChatAnswerPolicy` / `DirectAnswerPolicy` / `ObservationAnswerPolicy` / `PaperBatchAnswerPolicy`）；
      - 完成契约与输出契约注册表传空（本测试只验证 Profile/预算/白名单能否跑通，不验证业务契约）。
-  3. 断言：6 个场景 `SUCCEEDED`、2 步；`ROLEPLAY` 与 `INTERVIEWER` 当前为 `BUDGET_EXHAUSTED` / `TOOL_BUDGET`，写入 `KNOWN_GAPS` 常量并在测试名与注释里写明原因（`maxToolCalls=0`，动作后必然超预算）。
+  3. 断言：6 个场景 `SUCCEEDED`（1 个动作 step + 1 次 finish 决策）；`ROLEPLAY` 与 `INTERVIEWER` 当前为 `BUDGET_EXHAUSTED` / `TOOL_BUDGET`，写入 `KNOWN_GAPS` 常量并在测试名与注释里写明原因（`maxToolCalls=0`，动作后必然超预算）。
   4. 更新 `agent-eval/README.md`：机制评测（JSON Profile，用于构造失败场景）与装配冒烟（真实 Profile）分工写清。
 - **涉及文件**：`src/test/java/com/mychat/agent/eval/RealScenarioProfiles.java`（新）、`ScenarioAssemblySmokeTest.java`（新）、`src/test/resources/agent-eval/README.md`。
 - **完成判据**：测试绿，报告里能看到 6 成功 + 2 known gap；把 `KNOWN_GAPS` 改成空集会让测试红——这是 plan2 收口的开关。

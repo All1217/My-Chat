@@ -3,6 +3,8 @@ package com.mychat.agent.runtime;
 import com.mychat.agent.api.AgentAction;
 import com.mychat.agent.api.AgentRunRequest;
 import com.mychat.agent.api.AgentRunResult;
+import com.mychat.agent.api.AgentScenarioDeclaration;
+import com.mychat.agent.api.AgentScenarioId;
 import com.mychat.agent.api.AgentScenarioProfile;
 import com.mychat.agent.api.AgentStepResult;
 import com.mychat.agent.quality.AgentQualityPolicyRegistry;
@@ -18,7 +20,6 @@ import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
@@ -32,7 +33,8 @@ class ScenarioWiringSpringTest {
             .withBean(AnswerPolicyRegistry.class)
             .withBean(AgentQualityPolicyRegistry.class)
             .withBean(WorkflowRunner.class)
-            .withBean(AgentProfileConsistencyChecker.class);
+            .withBean(AgentProfileConsistencyChecker.class)
+            .withBean(ScenarioFieldAudit.class);
 
     /** 8 个 Profile、9 个答复策略、4 个质量策略与 2 个策略 id 能装配并通过 8 类校验。 */
     @Test
@@ -46,7 +48,26 @@ class ScenarioWiringSpringTest {
             assertThat(context.getBean(WorkflowRunner.class).supports("orchestrator-workers"))
                     .isTrue();
             assertThat(context).hasSingleBean(AgentProfileConsistencyChecker.class);
+            assertThat(context).hasSingleBean(ScenarioFieldAudit.class);
         });
+    }
+
+    /** 双源管线：只有声明、没有 Profile bean 时也能注入。 */
+    @Test
+    void shouldInjectDeclarationsWhenOnlyDeclarationsExist() {
+        AgentScenarioDeclaration declaration = () -> AgentScenarioProfile
+                .builder(AgentScenarioId.MAIN_CHAT)
+                .allowedActions(Set.of("general"))
+                .build();
+
+        new ApplicationContextRunner()
+                .withBean(ScenarioProfileRegistry.class)
+                .withBean(AgentScenarioDeclaration.class, () -> declaration)
+                .run(context -> {
+                    assertThat(context).hasNotFailed();
+                    assertThat(context.getBean(ScenarioProfileRegistry.class).declarations())
+                            .hasSize(1);
+                });
     }
 
     /** 只为上下文提供无 DB 依赖的替身。 */

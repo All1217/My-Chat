@@ -4,7 +4,6 @@ import com.mychat.agent.api.AgentScenarioProfile;
 import org.junit.jupiter.api.Test;
 
 import java.lang.reflect.RecordComponent;
-import java.util.Arrays;
 import java.util.HashSet;
 import java.util.Set;
 
@@ -47,12 +46,11 @@ class ScenarioFieldUsageTest {
         assertThat(ScenarioFieldUsage.declaredUnusedFields()).hasSize(3);
     }
 
-    /** 记录组件名集合，便于调试。 */
-    @SuppressWarnings("unused")
-    private static Set<String> componentNames() {
-        Set<String> names = new HashSet<>();
-        Arrays.stream(AgentScenarioProfile.class.getRecordComponents())
-                .forEach(component -> names.add(component.getName()));
-        return names;
+    /** 字段清单漂移双向可查：组件缺登记与名单遗留都会被抓到。 */
+    @Test
+    void shouldDetectDriftInBothDirections() {
+        assertThat(ScenarioFieldUsage.diff(Set.of("scenarioId", "ghost")))
+                .anyMatch(problem -> problem.contains("ghost"))
+                .anyMatch(problem -> problem.contains("allowedActions"));
     }
 }

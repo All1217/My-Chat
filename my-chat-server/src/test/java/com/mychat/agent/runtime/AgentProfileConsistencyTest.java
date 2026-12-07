@@ -7,13 +7,25 @@ import com.mychat.agent.api.AgentScenarioProfile;
 import com.mychat.agent.api.AgentStepResult;
 import com.mychat.agent.quality.AgentQualityPolicyRegistry;
 import com.mychat.agent.tool.ToolCatalog;
+import com.mychat.apps.papertrade.tools.PaperDecisionTools;
+import com.mychat.apps.papertrade.tools.PaperDecisionWriteTools;
+import com.mychat.apps.papertrade.tools.PaperMarketReadTools;
+import com.mychat.apps.papertrade.tools.PaperNoteBatchTools;
+import com.mychat.apps.papertrade.tools.PaperResearchNoteTools;
+import com.mychat.apps.papertrade.tools.PaperResearchReadTools;
+import com.mychat.apps.papertrade.tools.PaperResearchRunTools;
+import com.mychat.apps.papertrade.tools.PaperStageSummaryTools;
+import com.mychat.apps.papertrade.tools.PaperStrategyReadTools;
+import com.mychat.apps.papertrade.tools.PaperTradeExecTools;
 import com.mychat.config.AgentApprovalProperties;
+import com.mychat.tools.FileTools;
+import com.mychat.tools.ShellTool;
+import com.mychat.tools.WebSearchTools;
 import org.junit.jupiter.api.Test;
 import org.springframework.ai.chat.client.ChatClient;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -50,7 +62,7 @@ class AgentProfileConsistencyTest {
                 configuration.explicitRubricAgentQualityPolicy(mock(ChatClient.class)),
                 configuration.scoreReviewAgentQualityPolicy(mock(ChatClient.class))));
 
-        assertThatCode(() -> checker(profiles, actions(profiles), toolIds(profiles),
+        assertThatCode(() -> checker(profiles, actions(profiles), realToolCatalog(),
                 answers, qualities, workflows(true)))
                 .doesNotThrowAnyException();
     }
@@ -60,7 +72,7 @@ class AgentProfileConsistencyTest {
     void shouldAcceptAllProductionProfiles() {
         List<AgentScenarioProfile> profiles = allProfiles();
 
-        assertThatCode(() -> checker(profiles, actions(profiles), toolIds(allProfiles()),
+        assertThatCode(() -> checker(profiles, actions(profiles), realToolCatalog(),
                 policies(true), quality(true), workflows(true)))
                 .doesNotThrowAnyException();
     }
@@ -71,7 +83,7 @@ class AgentProfileConsistencyTest {
         List<AgentScenarioProfile> profiles = new ArrayList<>(allProfiles());
         profiles.removeIf(profile -> profile.scenarioId() == AgentScenarioId.MAIN_CHAT);
 
-        assertThatThrownBy(() -> checker(profiles, actions(profiles), toolIds(allProfiles()),
+        assertThatThrownBy(() -> checker(profiles, actions(profiles), realToolCatalog(),
                 policies(true), quality(true), workflows(true)))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("MAIN_CHAT");
@@ -83,7 +95,7 @@ class AgentProfileConsistencyTest {
         List<AgentScenarioProfile> profiles = replaceMainChat(
                 profile -> profile.allowedTools(Set.of("bad-tool")));
 
-        assertThatThrownBy(() -> checker(profiles, actions(profiles), toolIds(allProfiles()),
+        assertThatThrownBy(() -> checker(profiles, actions(profiles), realToolCatalog(),
                 policies(true), quality(true), workflows(true)))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("MAIN_CHAT")
@@ -96,7 +108,7 @@ class AgentProfileConsistencyTest {
         List<AgentScenarioProfile> profiles = replaceMainChat(
                 profile -> profile.answerPolicy("bad-answer"));
 
-        assertThatThrownBy(() -> checker(profiles, actions(profiles), toolIds(allProfiles()),
+        assertThatThrownBy(() -> checker(profiles, actions(profiles), realToolCatalog(),
                 policiesRejecting("bad-answer"), quality(true), workflows(true)))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("MAIN_CHAT")
@@ -109,7 +121,7 @@ class AgentProfileConsistencyTest {
         List<AgentScenarioProfile> profiles = replaceMainChat(
                 profile -> profile.qualityPolicy("bad-quality"));
 
-        assertThatThrownBy(() -> checker(profiles, actions(profiles), toolIds(allProfiles()),
+        assertThatThrownBy(() -> checker(profiles, actions(profiles), realToolCatalog(),
                 policies(true), qualityRejecting("bad-quality"), workflows(true)))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("MAIN_CHAT")
@@ -122,7 +134,7 @@ class AgentProfileConsistencyTest {
         List<AgentScenarioProfile> profiles = replaceMainChat(
                 profile -> profile.workflowStrategy("bad-workflow"));
 
-        assertThatThrownBy(() -> checker(profiles, actions(profiles), toolIds(allProfiles()),
+        assertThatThrownBy(() -> checker(profiles, actions(profiles), realToolCatalog(),
                 policies(true), quality(true), workflowsRejecting("bad-workflow")))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("MAIN_CHAT")
@@ -135,7 +147,7 @@ class AgentProfileConsistencyTest {
         List<AgentScenarioProfile> profiles = replaceMainChat(
                 profile -> profile.allowedActions(Set.of()));
 
-        assertThatThrownBy(() -> checker(profiles, actions(profiles), toolIds(allProfiles()),
+        assertThatThrownBy(() -> checker(profiles, actions(profiles), realToolCatalog(),
                 policies(true), quality(true), workflows(true)))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("MAIN_CHAT")
@@ -145,10 +157,8 @@ class AgentProfileConsistencyTest {
     /** 组装被测校验器。 */
     private AgentProfileConsistencyChecker checker(
             List<AgentScenarioProfile> profiles, List<AgentActionHandler> actions,
-            Set<String> tools, AnswerPolicyRegistry answers,
+            ToolCatalog catalog, AnswerPolicyRegistry answers,
             AgentQualityPolicyRegistry qualities, WorkflowRunner workflows) {
-        ToolCatalog catalog = mock(ToolCatalog.class);
-        when(catalog.ids()).thenReturn(tools);
         return new AgentProfileConsistencyChecker(
                 new ScenarioProfileRegistry(profiles), new ActionRegistry(actions), catalog,
                 new AgentApprovalProperties(), answers, qualities, workflows);
@@ -165,13 +175,22 @@ class AgentProfileConsistencyTest {
         return List.copyOf(handlers.values());
     }
 
-    /** 汇总所有 Profile 的 allowedTools。 */
-    private static Set<String> toolIds(List<AgentScenarioProfile> profiles) {
-        Set<String> ids = new LinkedHashSet<>();
-        for (AgentScenarioProfile profile : profiles) {
-            ids.addAll(profile.allowedTools());
-        }
-        return ids;
+    /** 用真实 ToolCatalog 的 15 个工具组做正向校验，避免"从 Profile 派生 Catalog"的自洽检查。 */
+    private static ToolCatalog realToolCatalog() {
+        return new ToolCatalog(
+                mock(FileTools.class),
+                mock(ShellTool.class),
+                mock(WebSearchTools.class),
+                mock(PaperStageSummaryTools.class),
+                mock(PaperDecisionTools.class),
+                mock(PaperResearchRunTools.class),
+                mock(PaperResearchNoteTools.class),
+                mock(PaperNoteBatchTools.class),
+                mock(PaperDecisionWriteTools.class),
+                mock(PaperTradeExecTools.class),
+                mock(PaperMarketReadTools.class),
+                mock(PaperResearchReadTools.class),
+                mock(PaperStrategyReadTools.class));
     }
 
     /** 可指定是否解析成功的 answerPolicy 注册表。 */

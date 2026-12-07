@@ -37,18 +37,32 @@ class ScenarioPlanDataGoldenTest {
         }
     }
 
-    /** 对比快照；update 模式直接落盘。 */
+    /** 对比快照；update 模式直接落盘，但内容变化必须显式允许。 */
     private void compareOrWrite(String scenario, String kind, String content) throws Exception {
         Path file = DIR.resolve(scenario.toLowerCase() + "." + kind + ".txt");
+        String normalized = normalize(content);
         if (Boolean.getBoolean("agent.scenario.golden.update")) {
+            if (Files.exists(file)) {
+                String existing = normalize(Files.readString(file, StandardCharsets.UTF_8));
+                if (!existing.equals(normalized)
+                        && !Boolean.getBoolean("agent.scenario.golden.allowChange")) {
+                    throw new IllegalStateException("快照将变化，确认后加 "
+                            + "-Dagent.scenario.golden.allowChange=true: " + file);
+                }
+            }
             Files.createDirectories(DIR);
-            Files.writeString(file, content, StandardCharsets.UTF_8);
+            Files.writeString(file, normalized, StandardCharsets.UTF_8);
             return;
         }
         assertThat(file).as("缺少快照，先运行 -Dagent.scenario.golden.update=true").exists();
-        assertThat(Files.readString(file, StandardCharsets.UTF_8))
+        assertThat(normalize(Files.readString(file, StandardCharsets.UTF_8)))
                 .as(scenario + " 的 " + kind)
-                .isEqualTo(content);
+                .isEqualTo(normalized);
+    }
+
+    /** 快照比较统一按 LF 归一，避免 Windows 签出把文件转成 CRLF 后必然失败。 */
+    static String normalize(String value) {
+        return value == null ? "" : value.replace("\r\n", "\n");
     }
 
     /** 旧行为下的 finish 输出上限：PAPER 四场景 200，其余不限。 */

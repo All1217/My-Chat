@@ -20,8 +20,12 @@
 `ScenarioFieldAudit` 在启动期打印 `12 used, 3 declared-unused`；新增字段必须同时接线或登记为待清理，否则启动失败。
 
 启动期由 `AgentProfileConsistencyChecker` 校验 8 类引用：枚举覆盖、`allowedActions`、动作声明的工具组、
-`allowedTools`、`answerPolicy`、`qualityPolicy`、`workflowStrategy`、`ask-tools`。任一不满足直接启动失败，
-错误信息带场景 id 与字段名。plan2 会把这 8 个场景迁到 `agent/scenario/*` 声明类，并删除 Profile bean 与内置约束表。
+`allowedTools`、`answerPolicy`、`qualityPolicy`、`workflowStrategy`、`ask-tools`。任一不满足直接启动失败；
+场景级校验带场景 id 与字段名，动作/配置级校验带动作 id 或配置项。plan2 会把这 8 个场景迁到
+`agent/scenario/*` 声明类，并删除 Profile bean 与内置约束表。
+
+已知缺口：`ROLEPLAY` 与 `INTERVIEWER` 的 `maxToolCalls=0`，动作执行后必然 `BUDGET_EXHAUSTED`；
+plan1 已在 `ScenarioAssemblySmokeTest` 中登记为 known gap，plan2 修正预算后清空。
 
 当前正式场景：`MAIN_CHAT`、`MARKET_ANALYSIS`、`ROLEPLAY`、`INTERVIEWER`、
 `PAPER_RESEARCH`、`PAPER_TRADER`、`PAPER_WAREHOUSE_ANALYST`、`PAPER_TRADE_EVALUATOR`。

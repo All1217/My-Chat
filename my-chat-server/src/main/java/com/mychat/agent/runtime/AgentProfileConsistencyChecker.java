@@ -79,7 +79,7 @@ public class AgentProfileConsistencyChecker {
             }
         }
 
-        // 5. 最后校验枚举完备性：漏注册的场景在启动期就暴露
+        // 4. 最后校验枚举完备性：漏注册的场景在启动期就暴露
         Set<AgentScenarioId> registered = EnumSet.noneOf(AgentScenarioId.class);
         for (AgentScenarioProfile profile : profiles.all()) {
             registered.add(profile.scenarioId());

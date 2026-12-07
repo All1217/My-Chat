@@ -20,6 +20,7 @@ import com.mychat.agent.runtime.DirectAnswerPolicy;
 import com.mychat.agent.runtime.LoopGuard;
 import com.mychat.agent.runtime.MainChatAnswerPolicy;
 import com.mychat.agent.runtime.ObservationAnswerPolicy;
+import com.mychat.agent.runtime.PaperBatchAnswerPolicy;
 import com.mychat.agent.runtime.ScenarioCompletionPolicyRegistry;
 import com.mychat.agent.runtime.StructuredDecisionEngine;
 import com.mychat.agent.trace.AgentTracePublisher;
@@ -108,15 +109,23 @@ class ScenarioAssemblySmokeTest {
         return handlers;
     }
 
-    /** 按 Profile 的 answerPolicy 装配最小策略集。 */
+    /** 按 Profile 的 answerPolicy 装配最小策略集；PAPER 场景用生产批量策略。 */
     private static List<com.mychat.agent.runtime.AnswerPolicy> answerPolicies(
             AgentScenarioProfile profile) {
         List<com.mychat.agent.runtime.AnswerPolicy> policies = new ArrayList<>();
         policies.add(new MainChatAnswerPolicy());
         policies.add(new DirectAnswerPolicy());
         String id = profile.answerPolicy();
-        if (!"main-chat".equals(id) && !"direct".equals(id)) {
-            policies.add(new ObservationAnswerPolicy(id));
+        switch (profile.scenarioId()) {
+            case PAPER_RESEARCH -> policies.add(
+                    new PaperBatchAnswerPolicy(id, Set.of("paper_research")));
+            case PAPER_TRADER -> policies.add(
+                    new PaperBatchAnswerPolicy(id, Set.of("paper_trade_review")));
+            default -> {
+                if (!"main-chat".equals(id) && !"direct".equals(id)) {
+                    policies.add(new ObservationAnswerPolicy(id));
+                }
+            }
         }
         return policies;
     }

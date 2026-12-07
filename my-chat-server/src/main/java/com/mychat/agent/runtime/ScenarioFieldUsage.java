@@ -4,6 +4,7 @@ import com.mychat.agent.api.AgentScenarioProfile;
 
 import java.lang.reflect.RecordComponent;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 
@@ -34,15 +35,33 @@ public final class ScenarioFieldUsage {
         return DECLARED_UNUSED_FIELDS;
     }
 
-    /** 返回既未使用也未登记的字段；空表示审计通过。 */
+    /** 返回字段清单与 record 组件的双向差；空表示审计通过。 */
     public static List<String> audit() {
-        List<String> unknown = new ArrayList<>();
+        Set<String> components = new HashSet<>();
         for (RecordComponent component : AgentScenarioProfile.class.getRecordComponents()) {
-            String name = component.getName();
+            components.add(component.getName());
+        }
+        return diff(components);
+    }
+
+    /** 双向比对：组件未登记、登记项已无对应组件都会返回。 */
+    static List<String> diff(Set<String> components) {
+        List<String> problems = new ArrayList<>();
+        for (String name : components) {
             if (!USED_FIELDS.contains(name) && !DECLARED_UNUSED_FIELDS.contains(name)) {
-                unknown.add(name);
+                problems.add("unregistered:" + name);
             }
         }
-        return unknown;
+        for (String name : USED_FIELDS) {
+            if (!components.contains(name)) {
+                problems.add("missing:" + name);
+            }
+        }
+        for (String name : DECLARED_UNUSED_FIELDS) {
+            if (!components.contains(name)) {
+                problems.add("missing:" + name);
+            }
+        }
+        return problems;
     }
 }

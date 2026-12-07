@@ -52,6 +52,7 @@ class ScenarioProfileContractTest {
     }
 
     /** 拼出只含旧 12 字段的可比对字符串；集合排序后比较，避免 Set 顺序影响。 */
+    @SuppressWarnings("deprecation")
     private static String legacy(AgentScenarioProfile profile) {
         return String.join("|",
                 profile.scenarioId().name(),

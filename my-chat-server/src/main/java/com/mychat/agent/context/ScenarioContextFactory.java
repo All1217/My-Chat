@@ -45,7 +45,7 @@ public class ScenarioContextFactory {
                 .append("【场景】").append(profile.scenarioId()).append('\n')
                 .append("【上下文策略】").append(profile.contextPolicy()).append('\n')
                 .append("【系统约束】")
-                .append(policies.getOrDefault(profile.scenarioId(), "遵守 Profile 白名单。"))
+                .append(constraintFor(profile))
                 .append('\n');
         if (StringUtils.hasText(rubric)) {
             text.append("【评价标准】").append(rubric.trim()).append('\n');
@@ -54,5 +54,14 @@ public class ScenarioContextFactory {
             text.append("【结构化属性】").append(attributes).append('\n');
         }
         return text.append("【用户目标】").append(input).toString();
+    }
+
+    /** Profile 声明了约束就用声明，否则沿用旧的内置约束表。 */
+    private String constraintFor(AgentScenarioProfile profile) {
+        String declared = profile.systemConstraint();
+        if (declared != null && !declared.isBlank()) {
+            return declared.trim();
+        }
+        return policies.getOrDefault(profile.scenarioId(), "遵守 Profile 白名单。");
     }
 }

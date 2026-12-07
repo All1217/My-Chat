@@ -1,7 +1,6 @@
 package com.mychat.agent.runtime;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.mychat.agent.api.AgentScenarioId;
 import com.mychat.agent.api.AgentStepResult;
 import com.mychat.agent.api.CompletionRequest;
 import com.mychat.agent.trace.AgentTraceEvent;
@@ -23,7 +22,6 @@ import java.util.Map;
 public class StructuredDecisionEngine implements DecisionEngine {
 
     private static final int MAX_ATTEMPTS = 2;
-    private static final int PAPER_FINAL_OUTPUT_MAX = 200;
     private static final int STEP_OBS_CLIP = 600;
 
     private final ChatClient chatClient;
@@ -107,7 +105,7 @@ public class StructuredDecisionEngine implements DecisionEngine {
                         .param("steps", formatSteps(context.completedSteps()))
                         .param("stepIndex", String.valueOf(context.nextStepIndex()))
                         .param("validationError", validationError.isBlank() ? "无" : validationError)
-                        .param("paperRules", paperRules(context)))
+                        .param("paperRules", ScenarioPlanRules.guidance(context.profile())))
                 .call()
                 .responseEntity(DecisionPayload.class);
         recordUsage(context, response.getResponse());
@@ -127,34 +125,6 @@ public class StructuredDecisionEngine implements DecisionEngine {
         context.usageSink().record(promptTokens, completionTokens, modelName);
     }
 
-    /** PAPER 场景：禁止把整批 JSON 塞进 finalOutput，避免 LENGTH 截断。 */
-    private String paperRules(AgentDecisionContext context) {
-        AgentScenarioId scenarioId = context.profile().scenarioId();
-        if (scenarioId != AgentScenarioId.PAPER_RESEARCH
-                && scenarioId != AgentScenarioId.PAPER_TRADER
-                && scenarioId != AgentScenarioId.PAPER_WAREHOUSE_ANALYST
-                && scenarioId != AgentScenarioId.PAPER_TRADE_EVALUATOR) {
-            return "";
-        }
-        String action = switch (scenarioId) {
-            case PAPER_RESEARCH -> "paper_research";
-            case PAPER_TRADER -> "paper_trade_review";
-            case PAPER_TRADE_EVALUATOR -> "paper_trade_evaluate";
-            default -> "paper_warehouse_analyze";
-        };
-        String warehouseExtra = scenarioId == AgentScenarioId.PAPER_WAREHOUSE_ANALYST
-                ? """
-                4. 票仓分析：updateValueTier 成功后下一步必须 finish=true；禁止重复无增量深搜占满步数。
-                """
-                : "";
-        return """
-                【PAPER 强制规则】
-                1. 必须先调用动作 %s；批次 JSON / 等级变更只能出现在该动作 observation 或写工具中。
-                2. 动作成功后 finish=true，finalOutput 只写短确认（如 OK），不超过 %d 字。
-                3. 严禁把 ResearchCardBatch / TradeDecisionBatch / StageEvalBatch 写入 finalOutput。
-                %s""".formatted(action, PAPER_FINAL_OUTPUT_MAX, warehouseExtra);
-    }
-
     /** 将模型载荷转换为运行时决策。 */
     private AgentDecision toDecision(DecisionPayload payload) {
         if (payload == null) {
@@ -170,14 +140,10 @@ public class StructuredDecisionEngine implements DecisionEngine {
             if (decision.finalOutput().isBlank()) {
                 return "finish=true 时 finalOutput 不能为空";
             }
-            AgentScenarioId scenarioId = context.profile().scenarioId();
-            if ((scenarioId == AgentScenarioId.PAPER_RESEARCH
-                    || scenarioId == AgentScenarioId.PAPER_TRADER
-                    || scenarioId == AgentScenarioId.PAPER_WAREHOUSE_ANALYST
-                    || scenarioId == AgentScenarioId.PAPER_TRADE_EVALUATOR)
-                    && decision.finalOutput().length() > PAPER_FINAL_OUTPUT_MAX) {
+            int outputLimit = ScenarioPlanRules.finalOutputLimit(context.profile());
+            if (outputLimit > 0 && decision.finalOutput().length() > outputLimit) {
                 return "PAPER 场景 finish 时 finalOutput 不得超过 "
-                        + PAPER_FINAL_OUTPUT_MAX
+                        + outputLimit
                         + " 字；完整批次必须留在动作观察中，finalOutput 仅写 OK";
             }
             String contractReason = completionPolicies == null ? null

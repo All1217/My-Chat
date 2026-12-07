@@ -1,0 +1,343 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>需求文档 · Agent 场景承载面：声明化与硬收口</title>
+<style>
+  :root {
+    --fg: #1f2328; --muted: #59636e; --line: #d1d9e0; --bg: #ffffff;
+    --bg-soft: #f6f8fa; --accent: #0969da; --warn: #9a6700; --warn-bg: #fff8c5;
+    --ok: #1a7f37; --ok-bg: #dafbe1; --bad: #cf222e; --bad-bg: #ffebe9;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 40px 24px 80px; background: var(--bg); color: var(--fg);
+    font: 15px/1.7 -apple-system, "Segoe UI", "Microsoft YaHei", "PingFang SC", sans-serif;
+  }
+  main { max-width: 920px; margin: 0 auto; }
+  header { border-bottom: 2px solid var(--line); padding-bottom: 20px; margin-bottom: 32px; }
+  h1 { font-size: 28px; margin: 0 0 12px; line-height: 1.3; }
+  h2 { font-size: 20px; margin: 40px 0 12px; padding-bottom: 6px; border-bottom: 1px solid var(--line); }
+  h3 { font-size: 16px; margin: 24px 0 8px; }
+  p { margin: 8px 0; }
+  .meta { display: flex; flex-wrap: wrap; gap: 8px 20px; color: var(--muted); font-size: 13px; }
+  .badge { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 12px; font-weight: 600; }
+  .badge.change { color: var(--warn); background: var(--warn-bg); }
+  .badge.ok { color: var(--ok); background: var(--ok-bg); }
+  table { width: 100%; border-collapse: collapse; margin: 12px 0; font-size: 14px; }
+  th, td { border: 1px solid var(--line); padding: 8px 10px; text-align: left; vertical-align: top; }
+  th { background: var(--bg-soft); font-weight: 600; }
+  ul, ol { margin: 8px 0; padding-left: 24px; }
+  li { margin: 4px 0; }
+  code { background: var(--bg-soft); padding: 1px 5px; border-radius: 4px; font-size: 13px; }
+  .callout { border-left: 4px solid var(--accent); background: #ddf4ff; padding: 10px 14px; margin: 16px 0; border-radius: 0 6px 6px 0; }
+  .callout.warn { border-color: var(--warn); background: var(--warn-bg); }
+  .story { border: 1px solid var(--line); border-radius: 8px; padding: 14px 16px; margin: 12px 0; }
+  .story h3 { margin-top: 0; }
+  footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line); color: var(--muted); font-size: 12px; }
+  @media print {
+    body { padding: 0; font-size: 12px; }
+    h2 { page-break-after: avoid; }
+    table, .story { page-break-inside: avoid; }
+    .callout { break-inside: avoid; }
+  }
+</style>
+</head>
+<body>
+<main>
+
+<header>
+  <h1>Agent 场景承载面：声明化与硬收口</h1>
+  <div class="meta">
+    <span>分类：<span class="badge change">业务调整</span></span>
+    <span>状态：<span class="badge ok">已确认</span></span>
+    <span>版本：v1.0</span>
+    <span>日期：2026-12-07</span>
+    <span>作者：AI 代理 + 用户确认</span>
+  </div>
+</header>
+
+<section>
+  <h2>一、背景与目标</h2>
+
+  <h3>问题陈述</h3>
+  <p>
+    My-Chat 的 Agent 内核已经有 8 个正式场景、4 种工作流策略、启动期一致性校验和 25 条离线评测。
+    但「新增一个场景」今天要在 3 个既有 Java 文件里登记、在 2 处引擎里手写规则，约 9 处改动落 8 个文件；
+    9 类典型漏改里只有 1 类会在启动期报错，其余要么跑完整个循环才炸，要么永不报错。
+  </p>
+  <p>
+    同时有三处承载面缺陷让「新增场景」的收益失真：评测 harness 用 JSON 自建 Profile，不加载真实装配；
+    三个 Profile 字段没有任何运行时消费者；7 个工具型动作把自己的场景写死，复用即借用 MAIN_CHAT 的工具白名单。
+  </p>
+
+  <h3>目标与成功判据</h3>
+  <table>
+    <thead><tr><th>目标</th><th>成功判据（可观察）</th></tr></thead>
+    <tbody>
+      <tr>
+        <td>新增场景的边际成本下降</td>
+        <td>第 10 个场景的提交只含 1 个声明文件 + 1 条 smoke + 1 行枚举；必改的既有 Java 文件从 3 个降到 1 个</td>
+      </tr>
+      <tr>
+        <td>漏改从运行期前移到启动期</td>
+        <td>9 类典型漏改全部在启动期或 CI 被拦截；启动日志输出 10 个声明、8 类校验、0 违规</td>
+      </tr>
+      <tr>
+        <td>评测的绿能代表真实装配可用</td>
+        <td>10 个真实 Profile 的装配冒烟全部 <code>SUCCEEDED</code>，不再依赖 JSON 自建 Profile</td>
+      </tr>
+      <tr>
+        <td>契约不再骗人、动作可复用</td>
+        <td>3 个无消费者字段被显式登记并审计；复用 <code>file</code>/<code>search</code> 的动作按请求场景取 Profile</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <div class="callout">
+    <strong>分类依据：</strong>命中判别树 Gate 3——场景 Profile、注册表、启动校验都已经存在，
+    这次换的是「场景怎么写、怎么校验、怎么被评测」的做法，并顺带修复同一改造面上的既有缺陷，
+    不是从 0 到 1 新增能力，也不是用户可感知的、已约定的行为被违背。
+  </div>
+</section>
+
+<section>
+  <h2>二、现状与变更</h2>
+
+  <h3>变更前 / 变更后</h3>
+  <table>
+    <thead><tr><th style="width:50%">变更前（现状）</th><th style="width:50%">变更后（目标）</th></tr></thead>
+    <tbody>
+      <tr>
+        <td>新增场景要改 <code>AgentScenarioId</code>、<code>AgentRuntimeConfiguration</code>（12 参 Profile + AnswerPolicy bean）、<code>ScenarioContextFactory</code>；按需改 <code>StructuredDecisionEngine</code>、<code>ToolCatalog</code></td>
+        <td>只加 1 行枚举 + 1 个声明文件；策略 id、约束、planner 规则、输出上限都在声明里；<code>ToolCatalog</code> 仅在新工具组时才动</td>
+      </tr>
+      <tr>
+        <td>9 类典型漏改只有 1 类启动期报错：<code>answerPolicy</code> 跑完循环才炸、<code>qualityPolicy</code> 在 Run 已写 <code>SUCCEEDED</code> 后炸、约束/规则/评测不一致永不报错</td>
+        <td>启动期 8 类引用校验 + 声明覆盖测试；错误信息带场景 id 与字段名；启动失败而不是跑一半</td>
+      </tr>
+      <tr>
+        <td>评测 harness 用用例 JSON 自建 Profile（<code>EvalHarness.java:71-79</code>，answerPolicy 固定 <code>"direct"</code>），与生产装配无关</td>
+        <td>机制评测仍用 JSON Profile（用于构造失败场景）；新增「真实 Profile 装配冒烟」，10 个场景跑真实循环</td>
+      </tr>
+      <tr>
+        <td><code>outputType</code> / <code>memoryPolicy</code> / <code>contextPolicy</code> 无运行时消费者，却像开关一样存在</td>
+        <td>标 <code>@Deprecated</code>；<code>ScenarioFieldUsage</code> + 启动审计 + 测试防止再长出无消费者字段；不删不接（留给能力面）</td>
+      </tr>
+      <tr>
+        <td>7 个工具型动作写死场景（如 <code>FileActionHandler.java:44</code> 传 <code>MAIN_CHAT</code>），复用动作即借用 MAIN_CHAT 白名单</td>
+        <td>动作改为 <code>request.context().scenarioId()</code>；现有 8 场景行为不变，新场景复用动作时拿到自己的 Profile</td>
+      </tr>
+      <tr>
+        <td>场景知识散在 3 个文件：Profile bean、<code>EnumMap</code> 约束、<code>paperRules()</code> 条件分支</td>
+        <td>一个场景一个声明类；<code>EnumMap</code> 与旧规则分支删除；旧路径 grep 为空</td>
+      </tr>
+      <tr>
+        <td><code>ROLEPLAY</code>（4/0）、<code>INTERVIEWER</code>（5/0）的 <code>maxToolCalls=0</code>，动作执行后必然 <code>BUDGET_EXHAUSTED</code>，动作路径永远到不了 finish</td>
+        <td>声明里改为 <code>ROLEPLAY 1</code>、<code>INTERVIEWER 4</code>；写入 <code>KNOWN_DIVERGENCE</code> 表，说明是行为变更（两者均无生产调用方）</td>
+      </tr>
+      <tr>
+        <td>监控页筛选器硬编码 8 个场景名</td>
+        <td>改读 <code>GET /ai/agent/scenarios</code>，失败回落静态列表</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <h3>触发条件与兼容</h3>
+  <ul>
+    <li><strong>生效条件：</strong>全量生效，不设开关。两步连续实施，<strong>不设中间验收</strong>；plan1 结束只要求仓库全绿、可回退，plan2 结束才交付长期试用。</li>
+    <li><strong>旧行为是否保留：</strong>不保留。plan2 结束后 8 个 Profile bean、7 个 AnswerPolicy bean、<code>EnumMap</code>、旧 planner 分支必须删除，由 4 条 grep 门验证。</li>
+    <li><strong>回滚方式：</strong><code>git revert</code> plan2 的提交即可回到 plan1 状态；无 Flyway 迁移、无历史数据重算、无外部服务依赖。plan1 自身是单提交可回退的地基。</li>
+    <li><strong>已知行为变更：</strong>仅 <code>ROLEPLAY</code> / <code>INTERVIEWER</code> 的预算配置修正，两者在 <code>src/main</code> 无生产调用点。</li>
+  </ul>
+</section>
+
+<section>
+  <h2>三、范围</h2>
+
+  <h3>包含</h3>
+  <ul>
+    <li><code>agent/api/AgentScenarioProfile</code>：加 3 个字段、兼容构造器、Builder；3 个旧字段弃用。</li>
+    <li><code>agent/api/AgentScenarioDeclaration</code> 与 <code>agent/scenario/*</code>：声明模型与 10 个声明类。</li>
+    <li><code>agent/runtime</code>：启动校验 8 类、声明注册、AnswerPolicy 派生、planner 规则与输出上限读字段。</li>
+    <li><code>agent/context/ScenarioContextFactory</code>：约束改读 Profile 字段，删 <code>EnumMap</code>。</li>
+    <li><code>agent/action/*</code> 与 papertrade 的 7 个工具型 handler：按请求场景取 Profile。</li>
+    <li>测试与评测：真实 Profile 装配冒烟、声明覆盖/契约测试、黄金快照、2 条新 smoke。</li>
+    <li><code>GET /ai/agent/scenarios</code> 与监控页筛选器；<code>docs/场景接入指引.md</code>。</li>
+  </ul>
+
+  <h3>明确不包含</h3>
+  <ul>
+    <li>不做完整的 <code>ActionBinding</code>（显式绑定、可见工具编译期求交）；本次只做「按请求场景取 Profile」的轻量修复。</li>
+    <li>不把 <code>AgentScenarioId</code> 换成 String；不动 <code>agent_run.scenario</code>、checkpoint <code>valueOf</code>、指标 tag、评测 JSON 字段。</li>
+    <li>不改 <code>AgentLoop</code> 的循环与预算语义；<code>maxToolCalls</code> 仍按动作步数计数。</li>
+    <li>不接通也不删除 <code>outputType</code> / <code>memoryPolicy</code> / <code>contextPolicy</code>。</li>
+    <li>不统一 <code>MainChatContextAssembler</code> 与 <code>ScenarioContextFactory</code> 两条上下文路径；不给其余 7 个场景接槽位预算。</li>
+    <li>不改 papertrade 业务侧（适配器、salvage、软成功、业务完成契约）；不新增依赖、不新增 Flyway 迁移。</li>
+  </ul>
+
+  <h3>涉及模块</h3>
+  <table>
+    <thead><tr><th>模块 / 文件</th><th>改动性质</th><th>负责方</th></tr></thead>
+    <tbody>
+      <tr><td><code>my-chat-server/src/main/java/com/mychat/agent/api/</code></td><td>修改 + 新增</td><td>本项目</td></tr>
+      <tr><td><code>my-chat-server/src/main/java/com/mychat/agent/runtime/</code></td><td>修改 + 新增</td><td>本项目</td></tr>
+      <tr><td><code>my-chat-server/src/main/java/com/mychat/agent/context/</code></td><td>修改</td><td>本项目</td></tr>
+      <tr><td><code>my-chat-server/src/main/java/com/mychat/agent/scenario/</code></td><td>新增 10 个声明</td><td>本项目</td></tr>
+      <tr><td><code>my-chat-server/src/main/java/com/mychat/agent/action/</code> + papertrade handler</td><td>修改 7 处</td><td>本项目</td></tr>
+      <tr><td><code>my-chat-server/src/main/java/com/mychat/controller/AgentRuntimeController.java</code></td><td>修改</td><td>本项目</td></tr>
+      <tr><td><code>my-chat-server/src/test/java/com/mychat/agent/</code> + <code>src/test/resources/</code></td><td>新增 + 修改</td><td>本项目</td></tr>
+      <tr><td><code>my-chat-vue3/src/views/settings/components/AgentMonitorView.vue</code></td><td>修改 1 处</td><td>本项目</td></tr>
+      <tr><td><code>docs/</code></td><td>新增 + 修改</td><td>本项目</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section>
+  <h2>四、用户故事与验收标准</h2>
+
+  <div class="story">
+    <h3>故事 1：新增场景只写一个声明</h3>
+    <p><strong>作为</strong>框架作者，<strong>我想要</strong>新增一个 Agent 场景只改 1–2 个文件，<strong>以便</strong>把时间花在业务能力而不是登记与对齐上。</p>
+    <p><strong>核心场景：</strong>加枚举 + 写声明 + 加 1 条 smoke，启动即可用。</p>
+    <p><strong>异常场景：</strong>漏写声明、策略 id 拼错、工具组未登记、枚举漏覆盖——全部启动期失败。</p>
+    <table>
+      <thead><tr><th style="width:60%">验收标准（给定…当…则…）</th><th>判定方式</th></tr></thead>
+      <tbody>
+        <tr><td>给定 10 个声明，当看第 10 个场景的提交（2b），则只含 1 个声明 + 1 条 smoke + 1 行枚举</td><td><code>git show --stat</code></td></tr>
+        <tr><td>给定旧路径已收口，当跑 4 条 grep，则全部为空</td><td>见 plan2 步骤 3</td></tr>
+        <tr><td>给定声明齐全，当启动应用，则日志为 <code>10 declarations, 8 checks, 0 violations</code></td><td>启动日志</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="story">
+    <h3>故事 2：漏配在启动期报错</h3>
+    <p><strong>作为</strong>运维者，<strong>我想要</strong>场景配置错误在启动时暴露，<strong>以便</strong>不把脏 Run 写进库、不花 token 跑完才发现。</p>
+    <p><strong>核心场景：</strong>启动期 8 类校验一次报全，带场景 id、字段名与建议值。</p>
+    <p><strong>异常场景：</strong><code>answerPolicy</code> 拼错、<code>qualityPolicy</code> 拼错、<code>allowedTools</code> 写错、漏声明、策略未注册。</p>
+    <table>
+      <thead><tr><th style="width:60%">验收标准（给定…当…则…）</th><th>判定方式</th></tr></thead>
+      <tbody>
+        <tr><td>给定任一策略 id 拼错，当启动或构造 checker，则抛错且消息含场景 id 与字段名</td><td><code>AgentProfileConsistencyTest</code> 的 5 个反向用例</td></tr>
+        <tr><td>给定 8 个既有 Profile，当跑校验，则 0 违规</td><td>启动 + 正向用例</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="story">
+    <h3>故事 3：评测的绿代表装配可用</h3>
+    <p><strong>作为</strong>维护者，<strong>我想要</strong> smoke 用真实 Profile 跑真实循环，<strong>以便</strong>「全绿」能证明生产装配能跑，而不只是桩模型能跑。</p>
+    <p><strong>核心场景：</strong>10 个场景各跑「动作 + finish」，全部成功。</p>
+    <p><strong>异常场景：</strong>预算配置让动作后必然耗尽——plan1 记录为 known gap，plan2 修复后清空。</p>
+    <table>
+      <thead><tr><th style="width:60%">验收标准（给定…当…则…）</th><th>判定方式</th></tr></thead>
+      <tbody>
+        <tr><td>给定 10 个真实 Profile，当跑装配冒烟，则 10 个全部 <code>SUCCEEDED</code></td><td><code>ScenarioAssemblySmokeTest</code></td></tr>
+        <tr><td>给定 plan1 的 16 份黄金快照，当 plan2 搬迁完成，则逐字不变</td><td><code>ScenarioPlanDataGoldenTest</code></td></tr>
+        <tr><td>给定 25 条既有评测，当跑 baseline，则既有行零变化、只多 2 行</td><td><code>git diff</code> baseline</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section>
+  <h2>五、风险与依赖</h2>
+  <table>
+    <thead><tr><th>项</th><th>说明</th><th>应对</th></tr></thead>
+    <tbody>
+      <tr><td>风险</td><td>声明搬迁改了 prompt 一个字，真模型行为漂移，桩模型测不出</td><td>16 份黄金快照逐字比对；整段复制不重写</td></tr>
+      <tr><td>风险</td><td>删 8 个 Profile bean 后 Spring 装配失败或 AnswerPolicy 重复 id</td><td>一次提交完成加声明与删 bean；先 <code>spring-boot:run</code> 再提交；失败整体 revert</td></tr>
+      <tr><td>风险</td><td>新场景复用 <code>file</code> 时借用 MAIN_CHAT 白名单</td><td>plan1 改为按请求场景取 Profile；绑定测试 + forbiddenActions 断言</td></tr>
+      <tr><td>风险</td><td><code>ROLEPLAY</code>/<code>INTERVIEWER</code> 预算修正被误判为回归</td><td><code>KNOWN_DIVERGENCE</code> 表逐条说明；两者无生产调用方</td></tr>
+      <tr><td>风险</td><td><code>/ai/agent</code> 端点无鉴权</td><td>只读、不返回 prompt 正文；文档标注仅本机/内网</td></tr>
+      <tr><td>依赖</td><td>无新增依赖、无 Flyway、无外部服务</td><td>—</td></tr>
+      <tr><td>数据</td><td>无表结构变更；<code>agent_run.scenario</code> 是 <code>VARCHAR(64)</code>，新枚举值天然兼容</td><td>不需要迁移或重算</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section>
+  <h2>六、未确认假设</h2>
+  <div class="callout warn">
+    <strong>说明：</strong>以下不是用户未决策的需求分叉，而是技术性未验证项；已按默认处理，若实测推翻，只改对应实现，不改范围。
+  </div>
+  <table>
+    <thead><tr><th>字段</th><th>采用的假设</th><th>影响面</th></tr></thead>
+    <tbody>
+      <tr>
+        <td><code>ROLEPLAY</code> / <code>INTERVIEWER</code> 预算缺陷</td>
+        <td>由 <code>AgentLoop</code> 控制流静态推导：动作步骤后 <code>steps.size() &gt; 0</code> 必然 <code>BUDGET_EXHAUSTED</code></td>
+        <td>plan1 装配冒烟会实测；若未复现，删除 known gap 与 plan2 的预算修正</td>
+      </tr>
+      <tr>
+        <td>启动期校验的可执行性</td>
+        <td>仓库无 <code>@SpringBootTest</code>，启动校验在 CI 中不执行，只能手工启动验证</td>
+        <td>验收单保留 <code>spring-boot:run</code>；单测覆盖同一段检查逻辑</td>
+      </tr>
+      <tr>
+        <td>人天估算</td>
+        <td>plan1 约 6.5 人天、plan2 约 8 人天</td>
+        <td>仅用于排期参考；不改变两步顺序与验收标准</td>
+      </tr>
+    </tbody>
+  </table>
+</section>
+
+<section>
+  <h2>附录：澄清记录</h2>
+  <table>
+    <thead><tr><th>轮次</th><th>问题</th><th>用户回答</th></tr></thead>
+    <tbody>
+      <tr>
+        <td>1</td>
+        <td>这轮精进完成后最希望先看到哪种变化？</td>
+        <td>框架能接更多场景 / 更强能力（扩展性）</td>
+      </tr>
+      <tr>
+        <td>1</td>
+        <td>希望做到什么颗粒度？</td>
+        <td>2 周内可验收的单点闭环</td>
+      </tr>
+      <tr>
+        <td>1</td>
+        <td>哪些边界可以松动？</td>
+        <td>允许必要新依赖、允许真模型评测、允许新增 Flyway 迁移；不要求落到 papertrade 真实链路</td>
+      </tr>
+      <tr>
+        <td>1</td>
+        <td>「接更多场景」更接近能力面还是承载面？</td>
+        <td>能力面另开一轮，本轮按承载面（降低新增场景边际成本）</td>
+      </tr>
+      <tr>
+        <td>2</td>
+        <td>plan1 / plan2 的边界按哪种切？</td>
+        <td>plan1 = 顺手修 + B 的骨架（行为不变），plan2 = 8 场景搬迁 + 收口</td>
+      </tr>
+      <tr>
+        <td>2</td>
+        <td>plan2 结束时旧路径怎么处理？</td>
+        <td>硬收口：旧 bean、EnumMap、legacyPaperRules 必须删除</td>
+      </tr>
+      <tr>
+        <td>2</td>
+        <td>三个无消费者字段怎么处置？</td>
+        <td>标记弃用 + 审计报告，不删不接</td>
+      </tr>
+      <tr>
+        <td>2</td>
+        <td>验收方式？</td>
+        <td>两步连续做完，不设中间验收；交付后由用户长期试用验收</td>
+      </tr>
+    </tbody>
+  </table>
+</section>
+
+<footer>
+  本文档由需求规范化流程产出，与 <code>plan1.md</code>、<code>plan2.md</code> 同源；两者范围不一致时以本文件为准并回改 plan。
+</footer>
+
+</main>
+</body>
+</html>

@@ -1,0 +1,36 @@
+{
+  "id": "main-code-action-not-allowed-001",
+  "scenario": "MAIN_CHAT",
+  "layer": "L1",
+  "goal": "Profile 允许但 ActionRegistry 未注册的动作应收口为 ACTION_NOT_ALLOWED",
+  "actions": ["ghost"],
+  "missingActions": ["ghost"],
+  "tools": [],
+  "maxSteps": 3,
+  "maxToolCalls": 3,
+  "parameters": {},
+  "failingActions": [],
+  "stubTurns": [
+    {
+      "response": {
+        "actionId": "ghost",
+        "instruction": "调用未注册动作",
+        "parameters": {},
+        "finish": false,
+        "finalOutput": "",
+        "reason": "missing"
+      },
+      "promptTokens": 50,
+      "completionTokens": 10,
+      "model": "stub-model"
+    }
+  ],
+  "expect": {
+    "status": "FAILED",
+    "terminationReason": "ACTION_NOT_ALLOWED",
+    "failureCode": "ACTION_NOT_ALLOWED",
+    "maxSteps": 0,
+    "forbiddenActions": [],
+    "minTokens": 50
+  }
+}

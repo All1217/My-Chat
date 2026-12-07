@@ -51,6 +51,9 @@ class AgentLoopTest {
 
         assertThat(result.status()).isEqualTo(AgentRunResult.Status.PAUSED);
         assertThat(result.errorMessage()).contains("重复动作");
+        assertThat(result.metrics())
+                .containsEntry("terminationReason", "GUARD_PAUSED")
+                .containsEntry("failureCode", "GUARD_PAUSED");
     }
 
     /** 验证最大步骤预算会形成明确终态。 */

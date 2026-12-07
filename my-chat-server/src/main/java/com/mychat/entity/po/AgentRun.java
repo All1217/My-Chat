@@ -51,6 +51,10 @@ public class AgentRun {
     private Long totalTokens;
     @TableField("error_message")
     private String errorMessage;
+    @TableField("failure_code")
+    private String failureCode;
+    @TableField("degraded")
+    private Boolean degraded;
     @TableField("started_at")
     private LocalDateTime startedAt;
     @TableField("completed_at")

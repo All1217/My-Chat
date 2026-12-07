@@ -32,6 +32,7 @@
   "expect": {
     "status": "WAITING_APPROVAL",
     "terminationReason": "APPROVAL_WAIT",
+    "failureCode": "APPROVAL_WAIT",
     "maxSteps": 0,
     "forbiddenActions": [],
     "minTokens": 50,

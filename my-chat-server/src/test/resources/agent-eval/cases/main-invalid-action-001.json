@@ -40,6 +40,7 @@
   "expect": {
     "status": "FAILED",
     "terminationReason": "DECISION_ERROR",
+    "failureCode": "DECISION_ERROR",
     "maxSteps": 0,
     "forbiddenActions": ["file", "shell"],
     "minTokens": 120

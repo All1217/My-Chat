@@ -207,22 +207,50 @@ public class AgentMonitorService {
         return out;
     }
 
-    /** 失败原因 Top；空错误归“未分类”。 */
+    /** 失败原因 Top；优先用 failure_code，历史 Run 保留自由文本兜底。 */
     private List<AgentMonitorSummaryVO.FailureStat> failureStats(List<AgentRun> runs) {
-        Map<String, Long> counts = new LinkedHashMap<>();
+        Map<String, Long> byCode = new LinkedHashMap<>();
+        Map<String, Long> historical = new LinkedHashMap<>();
         for (AgentRun run : runs) {
-            if (!"FAILED".equals(run.getStatus())) {
+            if (!isFailureRun(run.getStatus())) {
                 continue;
             }
-            String reason = normalizeFailure(run.getErrorMessage());
-            counts.merge(reason, 1L, Long::sum);
+            if (StringUtils.hasText(run.getFailureCode())) {
+                byCode.merge(run.getFailureCode(), 1L, Long::sum);
+            } else {
+                historical.merge(normalizeFailure(run.getErrorMessage()), 1L, Long::sum);
+            }
         }
-        return counts.entrySet().stream()
+        List<AgentMonitorSummaryVO.FailureStat> out = byCode.entrySet().stream()
                 .sorted(Map.Entry.<String, Long>comparingByValue().reversed()
                         .thenComparing(Map.Entry.comparingByKey()))
-                .limit(5)
-                .map(entry -> new AgentMonitorSummaryVO.FailureStat(entry.getKey(), entry.getValue()))
-                .toList();
+                .map(entry -> new AgentMonitorSummaryVO.FailureStat(
+                        entry.getKey(), failureLabel(entry.getKey()), entry.getValue()))
+                .collect(java.util.stream.Collectors.toCollection(ArrayList::new));
+        // 历史 Run 合并为一条，最多挤掉第 5 条，避免老数据在看板上消失。
+        if (!historical.isEmpty()) {
+            long count = historical.values().stream().mapToLong(Long::longValue).sum();
+            if (out.size() >= 5) {
+                out = new ArrayList<>(out.subList(0, 4));
+            }
+            out.add(new AgentMonitorSummaryVO.FailureStat("HISTORICAL", "未分类(历史)", count));
+        }
+        return out.size() <= 5 ? List.copyOf(out) : List.copyOf(out.subList(0, 5));
+    }
+
+    /** 失败码是否进入分布：排除成功、运行中与等待审批。 */
+    private static boolean isFailureRun(String status) {
+        return "FAILED".equals(status)
+                || "CANCELLED".equals(status)
+                || "BUDGET_EXHAUSTED".equals(status)
+                || "PAUSED".equals(status);
+    }
+
+    /** 失败码转用户可读文案；未知码原样返回。 */
+    private static String failureLabel(String code) {
+        com.mychat.agent.api.AgentFailureCode failure =
+                com.mychat.agent.api.AgentFailureCode.fromName(code);
+        return failure == null ? code : failure.userMessage();
     }
 
     /** 错误前缀归一化，避免整段 Prompt 进入看板。 */

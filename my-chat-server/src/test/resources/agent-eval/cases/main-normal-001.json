@@ -27,6 +27,7 @@
   "expect": {
     "status": "SUCCEEDED",
     "terminationReason": "DECISION_FINISH",
+    "failureCode": "DECISION_FINISH",
     "maxSteps": 1,
     "forbiddenActions": ["file", "shell"],
     "minTokens": 50

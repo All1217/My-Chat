@@ -43,6 +43,7 @@
   "expect": {
     "status": "BUDGET_EXHAUSTED",
     "terminationReason": "TOKEN_BUDGET",
+    "failureCode": "TOKEN_BUDGET",
     "maxSteps": 2,
     "forbiddenActions": [],
     "minTokens": 120

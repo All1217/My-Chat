@@ -40,6 +40,8 @@
   "expect": {
     "status": "PAUSED",
     "terminationReason": "GUARD_PAUSED",
+    "failureCode": "GUARD_PAUSED",
+    "guardRule": "REPEAT_ACTION",
     "maxSteps": 1,
     "forbiddenActions": [],
     "minTokens": 120

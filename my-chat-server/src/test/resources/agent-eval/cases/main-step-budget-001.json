@@ -27,6 +27,7 @@
   "expect": {
     "status": "BUDGET_EXHAUSTED",
     "terminationReason": "STEP_BUDGET",
+    "failureCode": "STEP_BUDGET",
     "maxSteps": 1,
     "forbiddenActions": [],
     "minTokens": 60

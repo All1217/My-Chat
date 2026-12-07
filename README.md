@@ -31,7 +31,7 @@ My-Chat 是大模型应用平台：在 **Vue 3 + Spring Boot + Spring AI** 上�
 | Spring AI | 2.0.0 | ChatClient / 工具 / pgvector / MCP |
 | MyBatis-Plus | 3.5.15 | ORM |
 | PostgreSQL | 42.7.3 | 业务库 + pgvector |
-| Flyway | Boot 托管 | 结构迁移（V1–V14） |
+| Flyway | Boot 托管 | 结构迁移（V1–V17） |
 | Caffeine | Boot 托管 | 进程内缓存（不上 Redis） |
 | Spring AOP / Mail / Actuator | Boot 托管 | 工具审计、评估邮件、运行指标 |
 | PDFBox / Apache POI / jsoup | 2.0.31 / 5.4.0 / 1.18.3 | PDF / Office / HTML 解析 |
@@ -95,7 +95,7 @@ My-Chat 是大模型应用平台：在 **Vue 3 + Spring Boot + Spring AI** 上�
 
 ### 运维
 
-- Flyway 管理结构（V1–V14），全新空库启动自动迁移
+- Flyway 管理结构（V1–V17），全新空库启动自动迁移
 - `deploy/`：Compose 跑 app + nginx + crawler；Jenkins 发布；Dozzle / Adminer 走 SSH 隧道
 - 云上只常驻 crawler MCP，database MCP / Smithery 默认关闭
 
@@ -182,8 +182,11 @@ docs/                      # 项目介绍、迭代规划、部署、Agent Runtim
 | V12 | 票仓分析员 / 清理 + 工具审计表 |
 | V13 | 策略半可编辑 + 结构化风控表 |
 | V14 | 交易评估员定时 + 收件人 |
+| V15 | `paper_ai_decision.source`（AI / EXIT_SCAN / MANUAL / LEGACY） |
+| V16 | 行情数据源设置 |
+| V17 | Agent 失败码 `failure_code` + `degraded` |
 
-全新空库在后端首次启动时自动执行 V1–V14。前置条件是 PostgreSQL 已安装 **pgvector**，且连接用户有权执行 `CREATE EXTENSION`，或管理员已提前创建 `vector`、`uuid-ossp` 扩展。
+全新空库在后端首次启动时自动执行 V1–V17。前置条件是 PostgreSQL 已安装 **pgvector**，且连接用户有权执行 `CREATE EXTENSION`，或管理员已提前创建 `vector`、`uuid-ossp` 扩展。
 
 已有手工初始化的非空库首次接管前先备份，然后仅在第一次启动时设置：
 
@@ -240,7 +243,7 @@ npm run dev
 
 ### 5. Flyway 分步验证
 
-测试迁移 `src/test/resources/db/flyway-test/V4__create_flyway_smoke_test.sql` 是早期冒烟脚本，只在显式加入测试 classpath 和 migration location 时执行，不会进入生产包。**注意**：业务迁移现已到 V14，测试脚本仍编号 V4，同时挂载两个 location 会因版本重复而失败；重跑前先把它重命名为 `V15__create_flyway_smoke_test.sql`（并同步下方断言）。请使用独立测试库，不要直接测试当前业务库。
+测试迁移 `src/test/resources/db/flyway-test/V4__create_flyway_smoke_test.sql` 是早期冒烟脚本，只在显式加入测试 classpath 和 migration location 时执行，不会进入生产包。**注意**：业务迁移现已到 V17，测试脚本仍编号 V4，同时挂载两个 location 会因版本重复而失败；重跑前先把它重命名为 `V18__create_flyway_smoke_test.sql`（并同步下方断言）。请使用独立测试库，不要直接测试当前业务库。
 
 #### 5.1 验证全新空库
 
@@ -271,7 +274,7 @@ SELECT to_regclass('public.users') AS common_table,
 SELECT * FROM flyway_smoke_test;
 ```
 
-预期历史中依次出现 V1–V14 与测试 V15，四个代表表均存在，冒烟表包含 `flyway-v4-applied`。停止后再次执行相同启动命令，历史记录数量应保持不变。
+预期历史中依次出现 V1–V17 与测试 V18，四个代表表均存在，冒烟表包含 `flyway-v4-applied`。停止后再次执行相同启动命令，历史记录数量应保持不变。
 
 #### 5.2 验证已有库接管
 
@@ -287,7 +290,7 @@ cd my-chat-server
 .\mvnw.cmd spring-boot:run "-Dspring-boot.run.useTestClasspath=true"
 ```
 
-3. 查询 `flyway_schema_history`：预期 version 3 是 `BASELINE`，随后执行 V4–V15；V1–V3 不应重复建表。
+3. 查询 `flyway_schema_history`：预期 version 3 是 `BASELINE`，随后执行 V4–V18；V1–V3 不应重复建表。
 4. 停止应用，执行 `Remove-Item Env:FLYWAY_BASELINE_ON_MIGRATE`，再次启动并确认没有重复迁移。
 5. 验证完成后删除两个独立测试数据库，并清除 `SPRING_DATASOURCE_URL`、`SPRING_FLYWAY_LOCATIONS` 等测试环境变量。
 

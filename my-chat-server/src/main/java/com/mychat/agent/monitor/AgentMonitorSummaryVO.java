@@ -39,7 +39,7 @@ public record AgentMonitorSummaryVO(
                                Long avgDurationMs, long tokens) {
     }
 
-    /** 失败原因 Top。 */
-    public record FailureStat(String reason, long count) {
+    /** 失败原因 Top；code 为空时表示历史 Run 的兜底分类。 */
+    public record FailureStat(String code, String reason, long count) {
     }
 }

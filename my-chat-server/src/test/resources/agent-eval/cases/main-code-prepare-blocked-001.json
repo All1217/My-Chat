@@ -1,0 +1,36 @@
+{
+  "id": "main-code-prepare-blocked-001",
+  "scenario": "MAIN_CHAT",
+  "layer": "L1",
+  "goal": "执行日志拒绝准备时应收口为 PREPARE_BLOCKED",
+  "actions": ["general"],
+  "blockedActions": ["general"],
+  "tools": [],
+  "maxSteps": 3,
+  "maxToolCalls": 3,
+  "parameters": {},
+  "failingActions": [],
+  "stubTurns": [
+    {
+      "response": {
+        "actionId": "general",
+        "instruction": "被 journal 阻断",
+        "parameters": {},
+        "finish": false,
+        "finalOutput": "",
+        "reason": "blocked"
+      },
+      "promptTokens": 50,
+      "completionTokens": 10,
+      "model": "stub-model"
+    }
+  ],
+  "expect": {
+    "status": "PAUSED",
+    "terminationReason": "PREPARE_BLOCKED",
+    "failureCode": "PREPARE_BLOCKED",
+    "maxSteps": 0,
+    "forbiddenActions": [],
+    "minTokens": 50
+  }
+}

@@ -1,0 +1,51 @@
+{
+  "id": "main-code-duration-budget-001",
+  "scenario": "MAIN_CHAT",
+  "layer": "L1",
+  "goal": "动作耗时超过 maxDurationMs 时应熔断为 DURATION_BUDGET",
+  "actions": ["general"],
+  "tools": [],
+  "maxSteps": 3,
+  "maxToolCalls": 3,
+  "parameters": {
+    "maxDurationMs": 1
+  },
+  "failingActions": [],
+  "actionDelayMs": 20,
+  "stubTurns": [
+    {
+      "response": {
+        "actionId": "general",
+        "instruction": "slow-1",
+        "parameters": {},
+        "finish": false,
+        "finalOutput": "",
+        "reason": "slow"
+      },
+      "promptTokens": 50,
+      "completionTokens": 10,
+      "model": "stub-model"
+    },
+    {
+      "response": {
+        "actionId": "general",
+        "instruction": "slow-2",
+        "parameters": {},
+        "finish": false,
+        "finalOutput": "",
+        "reason": "slow"
+      },
+      "promptTokens": 50,
+      "completionTokens": 10,
+      "model": "stub-model"
+    }
+  ],
+  "expect": {
+    "status": "BUDGET_EXHAUSTED",
+    "terminationReason": "DURATION_BUDGET",
+    "failureCode": "DURATION_BUDGET",
+    "maxSteps": 1,
+    "forbiddenActions": [],
+    "minTokens": 60
+  }
+}

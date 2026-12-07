@@ -1,6 +1,7 @@
 package com.mychat.agent.persistence;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper;
 import com.mychat.agent.api.AgentRunContext;
 import com.mychat.agent.api.AgentRunRequest;
 import com.mychat.agent.api.AgentRunResult;
@@ -70,6 +71,7 @@ public class AgentRunRepository {
         run.setInputTokens(0L);
         run.setOutputTokens(0L);
         run.setTotalTokens(0L);
+        run.setDegraded(false);
         run.setCreatedAt(now);
         run.setUpdatedAt(now);
         runMapper.insert(run);
@@ -173,10 +175,28 @@ public class AgentRunRepository {
         run.setInputTokens(longValue(result.metrics().get("promptTokens")));
         run.setOutputTokens(longValue(result.metrics().get("completionTokens")));
         run.setModelName(text(result.metrics().get("modelName")));
+        run.setFailureCode(failureCode(result));
+        run.setDegraded(Boolean.TRUE.equals(result.metrics().get("degraded")));
         run.setUpdatedAt(LocalDateTime.now());
         if (isTerminal(result.status())) {
             run.setCompletedAt(LocalDateTime.now());
         }
+        runMapper.updateById(run);
+        // updateById 默认忽略 null；成功 Run 需要显式清掉可能残留的失败码。
+        if (result.status() == AgentRunResult.Status.SUCCEEDED) {
+            runMapper.update(null, new UpdateWrapper<AgentRun>()
+                    .eq("id", runId)
+                    .set("failure_code", null));
+        }
+    }
+
+    /** 主链路降级交付后补写标记与用户可见摘要；终端摘要已截断。 */
+    public void markDegraded(String runId, String output) {
+        AgentRun run = new AgentRun();
+        run.setId(runId);
+        run.setDegraded(true);
+        run.setOutputSummary(summary(output));
+        run.setUpdatedAt(LocalDateTime.now());
         runMapper.updateById(run);
     }
 
@@ -430,6 +450,15 @@ public class AgentRunRepository {
     /** 构造稳定 Step ID。 */
     public static String stepId(String runId, int index) {
         return runId + "-step-" + index;
+    }
+
+    /** 成功 Run 不写失败码；非成功 Run 从 metrics 取契约枚举名。 */
+    private String failureCode(AgentRunResult result) {
+        if (result.status() == AgentRunResult.Status.SUCCEEDED) {
+            return null;
+        }
+        String code = text(result.metrics().get("failureCode"));
+        return code.isBlank() ? null : code;
     }
 
     /** 判断 Run 是否不可再恢复。 */

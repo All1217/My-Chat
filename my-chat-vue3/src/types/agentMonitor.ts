@@ -37,6 +37,8 @@ export interface AgentMonitorScenario {
 
 /** 失败原因。 */
 export interface AgentMonitorFailure {
+  /** 失败码；历史 Run 为 HISTORICAL。 */
+  code?: string
   reason: string
   count: number
 }
@@ -58,6 +60,8 @@ export interface AgentMonitorRun {
   id: string
   scenario: string
   status: string
+  failureCode?: string | null
+  degraded?: boolean
   createdAt?: string | null
   completedAt?: string | null
   durationMs?: number | null
@@ -100,6 +104,8 @@ export interface AgentMonitorRunDetail {
     id: string
     scenario: string
     status: string
+    failureCode?: string | null
+    degraded?: boolean
     businessRef?: string | null
     currentStep?: number | null
     totalTokens?: number | null

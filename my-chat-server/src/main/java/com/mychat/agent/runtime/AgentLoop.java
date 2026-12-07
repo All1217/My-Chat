@@ -1,10 +1,13 @@
 package com.mychat.agent.runtime;
 
 import com.mychat.agent.api.AgentAction;
+import com.mychat.agent.api.AgentFailureCode;
 import com.mychat.agent.api.AgentRunRequest;
 import com.mychat.agent.api.AgentRunResult;
 import com.mychat.agent.api.AgentScenarioProfile;
 import com.mychat.agent.api.AgentStepResult;
+import com.mychat.agent.trace.AgentTraceEvent;
+import com.mychat.agent.trace.AgentTracePublisher;
 import com.mychat.config.AgentApprovalProperties;
 import org.springframework.stereotype.Component;
 
@@ -25,24 +28,38 @@ public class AgentLoop {
     private final AgentRunControl runControl;
     private final AgentApprovalProperties approvalProperties;
     private final ActionOutputContractRegistry outputContracts;
+    private final AgentTracePublisher tracePublisher;
 
-    /** 兼容既有测试/调用方：无输出契约时行为不变。 */
+    /** 兼容既有测试/调用方：无输出契约与 Trace 发布器时行为不变。 */
     public AgentLoop(ActionRegistry actions, AnswerPolicyRegistry answerPolicies,
                      LoopGuard loopGuard, List<AgentRunListener> listeners,
                      ActionExecutionJournal executionJournal, AgentRunControl runControl,
                      AgentApprovalProperties approvalProperties) {
         this(actions, answerPolicies, loopGuard, listeners, executionJournal,
                 runControl, approvalProperties,
-                new ActionOutputContractRegistry(List.of()));
+                new ActionOutputContractRegistry(List.of()),
+                new AgentTracePublisher(List.of()));
     }
 
-    /** 注入运行期扩展点与动作输出契约。 */
-    @org.springframework.beans.factory.annotation.Autowired
+    /** 兼容既有测试/调用方：无 Trace 发布器时行为不变。 */
     public AgentLoop(ActionRegistry actions, AnswerPolicyRegistry answerPolicies,
                      LoopGuard loopGuard, List<AgentRunListener> listeners,
                      ActionExecutionJournal executionJournal, AgentRunControl runControl,
                      AgentApprovalProperties approvalProperties,
                      ActionOutputContractRegistry outputContracts) {
+        this(actions, answerPolicies, loopGuard, listeners, executionJournal,
+                runControl, approvalProperties, outputContracts,
+                new AgentTracePublisher(List.of()));
+    }
+
+    /** 注入运行期扩展点、动作输出契约与 Trace 发布器。 */
+    @org.springframework.beans.factory.annotation.Autowired
+    public AgentLoop(ActionRegistry actions, AnswerPolicyRegistry answerPolicies,
+                     LoopGuard loopGuard, List<AgentRunListener> listeners,
+                     ActionExecutionJournal executionJournal, AgentRunControl runControl,
+                     AgentApprovalProperties approvalProperties,
+                     ActionOutputContractRegistry outputContracts,
+                     AgentTracePublisher tracePublisher) {
         this.actions = actions;
         this.answerPolicies = answerPolicies;
         this.loopGuard = loopGuard;
@@ -52,6 +69,8 @@ public class AgentLoop {
         this.approvalProperties = approvalProperties;
         this.outputContracts = outputContracts == null
                 ? new ActionOutputContractRegistry(List.of()) : outputContracts;
+        this.tracePublisher = tracePublisher == null
+                ? new AgentTracePublisher(List.of()) : tracePublisher;
     }
 
     /** 在 Profile 预算和白名单内执行循环。 */
@@ -104,25 +123,28 @@ public class AgentLoop {
                 totals.add(plannerUsage[0], plannerUsage[1], plannerModel[0]);
                 return complete(request, result(AgentRunResult.Status.FAILED, "", steps,
                         "决策失败: " + exception.getMessage(), startedAt, toolCalls, totals,
-                        "DECISION_ERROR"));
+                        AgentFailureCode.DECISION_ERROR));
             }
             if (decision == null) {
                 totals.add(plannerUsage[0], plannerUsage[1], plannerModel[0]);
                 return complete(request, result(AgentRunResult.Status.FAILED, "", steps,
-                        "决策器返回空结果", startedAt, toolCalls, totals, "DECISION_ERROR"));
+                        "决策器返回空结果", startedAt, toolCalls, totals,
+                        AgentFailureCode.DECISION_ERROR));
             }
             if (decision.finish()) {
                 totals.add(plannerUsage[0], plannerUsage[1], plannerModel[0]);
                 String output = answerPolicies.require(profile.answerPolicy()).answer(request, decision, steps);
                 return complete(request, result(AgentRunResult.Status.SUCCEEDED, output, steps,
-                        null, startedAt, toolCalls, totals, "DECISION_FINISH"));
+                        null, startedAt, toolCalls, totals, AgentFailureCode.DECISION_FINISH));
             }
 
-            String guardReason = loopGuard.detect(decision, decisions, steps);
-            if (!guardReason.isBlank()) {
+            LoopGuard.Detection detection = loopGuard.detect(decision, decisions, steps);
+            if (detection.hit()) {
                 totals.add(plannerUsage[0], plannerUsage[1], plannerModel[0]);
+                publishGuardrail(request, detection, decision, stepIndex);
                 return complete(request, result(AgentRunResult.Status.PAUSED, "", steps,
-                        guardReason, startedAt, toolCalls, totals, "GUARD_PAUSED"));
+                        detection.message(), startedAt, toolCalls, totals,
+                        AgentFailureCode.GUARD_PAUSED));
             }
             decisions.add(decision);
 
@@ -132,7 +154,8 @@ public class AgentLoop {
             } catch (IllegalArgumentException exception) {
                 totals.add(plannerUsage[0], plannerUsage[1], plannerModel[0]);
                 return complete(request, result(AgentRunResult.Status.FAILED, "", steps,
-                        exception.getMessage(), startedAt, toolCalls, totals, "ACTION_NOT_ALLOWED"));
+                        exception.getMessage(), startedAt, toolCalls, totals,
+                        AgentFailureCode.ACTION_NOT_ALLOWED));
             }
             ActionExecutionJournal.Preparation preparation =
                     executionJournal.prepare(request, decision, handler.action(), stepIndex);
@@ -147,7 +170,8 @@ public class AgentLoop {
             if (!preparation.proceed()) {
                 totals.add(plannerUsage[0], plannerUsage[1], plannerModel[0]);
                 return complete(request, result(AgentRunResult.Status.PAUSED, "", steps,
-                        preparation.blockedReason(), startedAt, toolCalls, totals, "PREPARE_BLOCKED"));
+                        preparation.blockedReason(), startedAt, toolCalls, totals,
+                        AgentFailureCode.PREPARE_BLOCKED));
             }
             if (requiresApproval(handler, request, decision, stepIndex)) {
                 totals.add(plannerUsage[0], plannerUsage[1], plannerModel[0]);
@@ -155,7 +179,7 @@ public class AgentLoop {
                         stepIndex, preparation.idempotencyKey());
                 return complete(request, result(AgentRunResult.Status.WAITING_APPROVAL, "", steps,
                         "动作等待批准: " + decision.actionId(), startedAt, toolCalls, totals,
-                        "APPROVAL_WAIT"));
+                        AgentFailureCode.APPROVAL_WAIT));
             }
 
             // 3. 执行动作；失败作为结构化观察回灌，允许 Planner 改选动作。
@@ -170,11 +194,12 @@ public class AgentLoop {
             // 预算仍按「动作步数」计数，避免真实工具次数改变五条 paper 链路的默认预算语义。
             if (steps.size() > profile.maxToolCalls()) {
                 return complete(request, result(AgentRunResult.Status.BUDGET_EXHAUSTED, "", steps,
-                        "超过最大工具调用预算", startedAt, toolCalls, totals, "TOOL_BUDGET"));
+                        "超过最大工具调用预算", startedAt, toolCalls, totals,
+                        AgentFailureCode.TOOL_BUDGET));
             }
         }
         return complete(request, result(AgentRunResult.Status.BUDGET_EXHAUSTED, "", steps,
-                "超过最大步骤预算", startedAt, toolCalls, totals, "STEP_BUDGET"));
+                "超过最大步骤预算", startedAt, toolCalls, totals, AgentFailureCode.STEP_BUDGET));
     }
 
     /** 校验动作已注册且在场景白名单。 */
@@ -247,29 +272,29 @@ public class AgentLoop {
         if (Boolean.TRUE.equals(request.parameters().get("cancelled"))
                 || runControl.isCancelled(request.context().runId())) {
             return result(AgentRunResult.Status.CANCELLED, "", steps, "运行已取消",
-                    startedAt, toolCalls, totals, "CANCELLED");
+                    startedAt, toolCalls, totals, AgentFailureCode.CANCELLED);
         }
         if (Boolean.TRUE.equals(request.parameters().get("paused"))) {
             return result(AgentRunResult.Status.PAUSED, "", steps, "运行已暂停",
-                    startedAt, toolCalls, totals, "PAUSED_BY_SIGNAL");
+                    startedAt, toolCalls, totals, AgentFailureCode.PAUSED_BY_SIGNAL);
         }
         long elapsed = System.currentTimeMillis() - startedAt;
         if (elapsed > longNumber(request.parameters().get("maxDurationMs"), Long.MAX_VALUE)) {
             return result(AgentRunResult.Status.BUDGET_EXHAUSTED, "", steps, "超过耗时预算",
-                    startedAt, toolCalls, totals, "DURATION_BUDGET");
+                    startedAt, toolCalls, totals, AgentFailureCode.DURATION_BUDGET);
         }
         if (Boolean.TRUE.equals(request.parameters().get("enforceTokens"))
                 && totals.tokens() > longNumber(request.parameters().get("maxTokens"), Long.MAX_VALUE)) {
             return result(AgentRunResult.Status.BUDGET_EXHAUSTED, "", steps, "超过 token 预算",
-                    startedAt, toolCalls, totals, "TOKEN_BUDGET");
+                    startedAt, toolCalls, totals, AgentFailureCode.TOKEN_BUDGET);
         }
         return null;
     }
 
-    /** 构造统一运行结果和指标。 */
+    /** 构造统一运行结果和指标；终止原因同时写历史字符串与契约枚举名。 */
     private AgentRunResult result(AgentRunResult.Status status, String output,
                                   List<AgentStepResult> steps, String error, long startedAt,
-                                  int toolCalls, UsageTotals totals, String terminationReason) {
+                                  int toolCalls, UsageTotals totals, AgentFailureCode failureCode) {
         Map<String, Object> metrics = new LinkedHashMap<>();
         metrics.put("elapsedMs", System.currentTimeMillis() - startedAt);
         metrics.put("stepCount", steps.size());
@@ -279,7 +304,8 @@ public class AgentLoop {
         metrics.put("completionTokens", totals.completionTokens());
         metrics.put("modelName", totals.modelName());
         metrics.put("actionCount", steps.size());
-        metrics.put("terminationReason", terminationReason);
+        metrics.put("terminationReason", failureCode.name());
+        metrics.put("failureCode", failureCode.name());
         return new AgentRunResult(status, output, steps, error, metrics);
     }
 
@@ -313,10 +339,38 @@ public class AgentLoop {
         listeners.forEach(listener -> listener.onStepCompleted(request, result));
     }
 
-    /** 通知运行结束并返回结果。 */
+    /** 通知运行结束并返回结果；补充 runId 供主链路降级交付与排障使用。 */
     private AgentRunResult complete(AgentRunRequest request, AgentRunResult result) {
-        listeners.forEach(listener -> listener.onRunCompleted(request, result));
-        return result;
+        Map<String, Object> metrics = new LinkedHashMap<>(result.metrics());
+        metrics.put("runId", request.context().runId());
+        metrics.put("scenario", request.context().scenarioId().name());
+        AgentRunResult enriched = new AgentRunResult(
+                result.status(), result.output(), result.steps(), result.errorMessage(), metrics);
+        listeners.forEach(listener -> listener.onRunCompleted(request, enriched));
+        return enriched;
+    }
+
+    /** 守卫命中时发布 GUARDRAIL Span，保留规则、动作与失败码，不回灌指令原文。 */
+    private void publishGuardrail(AgentRunRequest request, LoopGuard.Detection detection,
+                                  AgentDecision decision, int stepIndex) {
+        String runId = request.context().runId();
+        tracePublisher.publish(new AgentTraceEvent(
+                runId,
+                runId + "-guard-" + stepIndex,
+                null,
+                AgentTraceEvent.Type.GUARDRAIL,
+                AgentStepResult.Status.SUCCEEDED,
+                detection.rule().name(),
+                "",
+                detection.message(),
+                List.of(),
+                0,
+                null,
+                Map.of(
+                        "scenario", request.context().scenarioId().name(),
+                        "rule", detection.rule().name(),
+                        "actionId", decision.actionId(),
+                        "failureCode", AgentFailureCode.GUARD_PAUSED.name())));
     }
 
     /** 本轮 Run 的 token 与模型名累计。 */

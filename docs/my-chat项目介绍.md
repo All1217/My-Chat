@@ -134,7 +134,7 @@ flowchart LR
   subgraph HOST["阿里云 CentOS 7.9 · 2C4G · /data/my-chat"]
     NG["nginx<br/>静态资源 + /rag 反代"]
     APP["my-chat-app<br/>Spring Boot 4 / JDK 25"]
-    PG[("PostgreSQL<br/>pgvector · Flyway V1–V14")]
+    PG[("PostgreSQL<br/>pgvector · Flyway V1–V17")]
     CR["mcp-crawler<br/>Python FastMCP :8103"]
     JEN["Jenkins<br/>Build Now"]
     OPS["Dozzle :8888<br/>Adminer :8889"]
@@ -165,7 +165,7 @@ flowchart LR
 - **一套 Runtime 多场景**：主聊天、股市分析、角色扮演、模拟炒股都通过 `AgentScenarioProfile` 注册动作 / 工具 / 预算，差异不进 Runtime 的 `switch`。
 - **RAG 与工作区并列**：`retrieve_kb` 走知识库（PGVector），`file` / `shell` 走会话工作目录；两者可在同一轮同时使用。
 - **异步任务独立成线**：知识库入库、paper 五条工作流都经 `AsyncJobService` 落库并后台执行，`JobEventHub` 用 SSE 把状态推给浏览器；任务表只管调度，`agent_run` 管语义执行。
-- **存储边界**：业务会话 / 知识库 / 任务 / Runtime / 模拟炒股分属不同表组，统一由 Flyway V1–V14 管理；向量在 `vector_store` / `document_chunk`。
+- **存储边界**：业务会话 / 知识库 / 任务 / Runtime / 模拟炒股分属不同表组，统一由 Flyway V1–V17 管理；向量在 `vector_store` / `document_chunk`。
 - **外部依赖可降级**：MCP 惰性握手、单连接失败只跳过；搜索按 Exa → Bocha → Tavily → DuckDuckGo 兜底；评估邮件未配 SMTP 时返回 `SKIPPED`。
 - **部署**：云上 nginx 暴露 80，app 只走内网 8100，crawler 只内网 8103；Jenkins 串行 build 后 `docker compose up -d`；Dozzle / Adminer 仅本机端口，经 SSH 隧道访问。
 
@@ -1444,7 +1444,8 @@ Profile 白名单与动作工具子集取交集。模拟炒股 Agent 不注册�
 - `agent_run`：一次语义运行，含场景、Profile 版本、`business_ref`、`async_job_id`、幂等键、状态、checkpoint、token。
 - `agent_run_step`：WORKFLOW / ACTION / MODEL / TOOL / GUARDRAIL / HANDOFF / EVALUATOR / APPROVAL 等 span；保存脱敏摘要、耗时、错误。
 - `agent_approval`：高风险动作的请求与决定分离（PENDING / APPROVED / REJECTED / EXPIRED / CANCELLED），恢复时核对批准状态。
-- 公开时间线只经 `PublicProgressAdapter` 输出脱敏摘要；原始 Prompt、reasoning、完整工具结果不进公开事件。
+- V17 增加 `agent_run.failure_code` / `degraded`；12 个 `AgentFailureCode` 与历史 `terminationReason` 逐字一致，`MAIN_CHAT` 对 6 种可降级失败产出规则模板答复，其余 5 种保持原报错/暂停行为。
+- `GUARDRAIL` 已有发布点（重复动作 / 无新增观察），`EVALUATOR` 仍只有枚举；公开时间线只经 `PublicProgressAdapter` 输出脱敏摘要，原始 Prompt、reasoning、完整工具结果不进公开事件。
 - Actuator 暴露 `agent.runtime.runs`、`duration`、`tokens`、`tool.errors`、`budget.exhausted` 等指标。
 - `StructuredOutputRepairService` 对 `PAPER_RESEARCH` / `PAPER_TRADER` 等类型化输出只修结构与字段类型，不新增事实；修复后仍由领域适配器回传业务 Workflow。
 
@@ -1935,7 +1936,7 @@ asyncJobService.submit("kb_ingest", "向量化：" + filename, documentId, paylo
 
 # 模拟炒股（Paper Trade）
 
-> 核对依据：当前代码 + Flyway `V3`–`V14`（2026-11-20）。虚拟盘，不接实盘券商；行情取东财收盘价做市价撮合。
+> 核对依据：当前代码 + Flyway `V3`–`V17`（2026-12-07）。虚拟盘，不接实盘券商；行情取东财收盘价做市价撮合。
 
 ## 定位与入口
 

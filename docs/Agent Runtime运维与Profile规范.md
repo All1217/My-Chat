@@ -38,6 +38,51 @@ agent:
 - 启动期会校验 `ask-tools` 与动作声明的工具组都已在 `ToolCatalog` 登记，写错会直接启动失败。
 - 审批过期或明确拒绝后，Run 与对应 step 收口为 `FAILED`，不会再被 `resume` 放行；已批准但超过 `expires-hours` 的审批同样视为未批准。
 
+## 失败码与降级交付（V17）
+
+`AgentFailureCode` 是终止原因的唯一契约；`AgentLoop` 同时写 `metrics.terminationReason`（历史字符串）
+与 `metrics.failureCode`（枚举名），两者逐字一致，避免改变 papertrade 按 `"DECISION_ERROR"` 判断重试的行为。
+
+| 大类 | 失败码 | 可降级 | 说明 |
+| --- | --- | --- | --- |
+| SUCCESS | `DECISION_FINISH` | 否 | 正常完成，`agent_run.failure_code` 为空 |
+| MODEL | `DECISION_ERROR` | 是 | 结构化输出两次不合法，允许有界重试 |
+| GUARD | `GUARD_PAUSED` | 是 | `LoopGuard` 命中重复动作 / 无新增观察 |
+| BUDGET | `STEP_BUDGET` / `TOOL_BUDGET` / `TOKEN_BUDGET` / `DURATION_BUDGET` | 是 | 四类预算耗尽 |
+| POLICY | `ACTION_NOT_ALLOWED` / `PREPARE_BLOCKED` | 否 | 动作未注册或执行日志拒绝准备 |
+| APPROVAL | `APPROVAL_WAIT` | 否 | 等待人工批准，不能假装完成 |
+| CONTROL | `CANCELLED` / `PAUSED_BY_SIGNAL` | 否 | 用户取消或运维暂停 |
+
+V17 增加 `agent_run.failure_code`（可空）与 `agent_run.degraded`（默认 `false`）。
+只有 `MAIN_CHAT` 的 6 种可降级失败会产出规则模板答复；`ACTION_NOT_ALLOWED`、`PREPARE_BLOCKED`、
+`APPROVAL_WAIT`、`CANCELLED`、`PAUSED_BY_SIGNAL` 保持原来的报错/暂停行为。
+
+- 降级答复由 `DegradedAnswerRenderer` 生成，不调用模型、不展开完整工具结果，最多三行。
+- 降级回合仍写 `spring_ai_chat_memory`（短 USER + 降级 ASSISTANT），并补写 `agent_run.degraded=true`
+  与 `output_summary`；下一轮会看到「上一轮未完成」这一事实。
+- 守卫命中发布 `GUARDRAIL` Span：`metadata.rule`（`REPEAT_ACTION` / `NO_NEW_OBSERVATION`）、
+  `metadata.actionId`、`metadata.scenario`、`metadata.failureCode`；不写指令原文。
+- 指标：`agent.runtime.terminations{scenario,code}`、`agent.runtime.degraded{scenario,code}`、
+  `agent.runtime.guardrail{scenario,rule}`。
+
+排障 SQL：
+
+```sql
+-- 失败分布（看板同源；等待审批不是失败，不进入分布）
+SELECT failure_code, count(*) FROM agent_run
+WHERE failure_code IS NOT NULL AND created_at > now() - interval '7 days'
+GROUP BY 1 ORDER BY 2 DESC;
+
+-- 降级交付
+SELECT count(*) FROM agent_run
+WHERE degraded AND created_at > now() - interval '7 days';
+
+-- 守卫命中
+SELECT run_id, display_name, metadata->>'rule' AS rule, metadata->>'actionId' AS action
+FROM agent_run_step WHERE step_type = 'GUARDRAIL'
+ORDER BY sequence_no DESC LIMIT 20;
+```
+
 ## Tool 安全等级
 
 - `READ_ONLY`：查询、检索和无副作用计算，可自动执行。
@@ -70,7 +115,7 @@ file 或通用 MCP。订单执行只允许领域 Workflow 在 Java 风控后调�
 
 1. 以 `agent_run.id` 定位 Run，检查 `scenario`、`status`、`business_ref` 与错误。
 2. 按 `agent_run_step.checkpoint_index` 查看动作、观察摘要、耗时与 checkpoint；`token`/`model` 字段由阶段 1 起真实写入。
-3. 从 Trace 区分 MODEL、TOOL、APPROVAL（GUARDRAIL / EVALUATOR 目前只有枚举定义，尚无发布点）。
+3. 从 Trace 区分 MODEL、TOOL、GUARDRAIL、APPROVAL（GUARDRAIL 已有发布点；EVALUATOR 目前仍只有枚举定义）。
 4. 公开时间线仅显示脱敏摘要；原始 Prompt、模型 reasoning、密钥和完整工具结果不得公开。
 5. `business_ref` 用于关联 `paper_research_run`、`paper_ai_run` 或其他领域轮次。
 
@@ -102,25 +147,42 @@ Actuator 暴露 `health`、`info`、`metrics`：
 - `agent.runtime.tokens{scenario}`：token 用量分布（阶段 1 起为真实值）。
 - `agent.runtime.tool.errors{scenario,action}`：Action 步骤失败数（不是工具调用级细分）。
 - `agent.runtime.budget.exhausted{scenario}`：预算耗尽数。
+- `agent.runtime.terminations{scenario,code}`：按失败码统计的终止分布。
+- `agent.runtime.degraded{scenario,code}`：实际产出降级答复的回合数。
+- `agent.runtime.guardrail{scenario,rule}`：守卫命中次数。
 
-Run 结果 `metrics` 还包含：`tokenUsage`、`promptTokens`、`completionTokens`、`modelName`、
+Run 结果 `metrics` 还包含：`runId`、`tokenUsage`、`promptTokens`、`completionTokens`、`modelName`、
 `terminationReason`（`DECISION_FINISH / DECISION_ERROR / STEP_BUDGET / TOOL_BUDGET /
 TOKEN_BUDGET / DURATION_BUDGET / GUARD_PAUSED / PREPARE_BLOCKED / APPROVAL_WAIT / CANCELLED /
-PAUSED_BY_SIGNAL / ACTION_NOT_ALLOWED`）、`toolCalls`（真实工具调用数）、`actionCount`。
+PAUSED_BY_SIGNAL / ACTION_NOT_ALLOWED`）、`failureCode`（同值枚举名）、`degraded`（可空）、
+`toolCalls`（真实工具调用数）、`actionCount`。
 
 排障时同时核对数据库 Run/Step 与应用日志，不以单个公开 NDJSON 事件判断内部状态。
 
-## 评测基线（首版 10 条冒烟）
+## 评测基线（当前 25 条）
 
 ```powershell
 cd my-chat-server
+
+# 跑全部用例并写报告
 .\mvnw.cmd -Dtest=AgentEvalRunnerTest test
+
+# baseline 闸门（默认 check）
+.\mvnw.cmd -Dtest=AgentEvalBaselineTest test
+
+# 人工确认 diff 后重新生成 baseline
+.\mvnw.cmd -Dtest=AgentEvalBaselineTest "-Dagent.eval.updateBaseline=true" test
+git diff -- src/test/resources/agent-eval/baseline.json
 ```
 
 - 用例：`src/test/resources/agent-eval/cases/*.json`，格式见 `src/test/resources/agent-eval/README.md`。
-- 报告：`target/agent-eval/report.md` 与 `report.json`（status / terminationReason / steps / tokens / elapsedMs）。
-- 当前只覆盖 MAIN_CHAT 冒烟：正常完成、非法动作、工具失败恢复、重复动作暂停、步数/token 预算、审批暂停、工具计数、恢复（不重放、token 不重置）。
-- 完整 80 条 L1/L2/L3 与 baseline diff 不在本期；扩用例时沿用同一 JSON 格式。
+- 报告：`target/agent-eval/report.md` 与 `report.json`，表前含终态 / 失败码 / 降级 / 守卫分布，明细含
+  `failureCode`、`degraded`、`guardRules`。
+- 覆盖：12 个 `AgentFailureCode`、2 条 `LoopGuard` 规则、8 个场景的最小正常路径，以及原有恢复 / 预算 / 审批冒烟。
+- 6 条场景 smoke 只验证「该场景枚举下的最小循环」，不加载真实 Spring Profile 依赖；真实装配以启动期
+  `AgentProfileConsistencyChecker` 与手工验收为准。
+- baseline 只比较 `status / failureCode / steps / toolCalls / tokens / degraded`，不比较 `elapsedMs`；
+  完整 80 条 L1/L2/L3 与真模型质量评测仍不在本期。
 
 ## 类型化输出修复
 

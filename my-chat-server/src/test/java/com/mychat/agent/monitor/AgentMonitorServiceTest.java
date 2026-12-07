@@ -64,8 +64,36 @@ class AgentMonitorServiceTest {
         assertThat(summary.trend()).hasSize(7);
         assertThat(summary.scenarios()).extracting(AgentMonitorSummaryVO.ScenarioStat::scenario)
                 .containsExactlyInAnyOrder("PAPER_TRADER", "PAPER_RESEARCH");
+        assertThat(summary.failures()).extracting(AgentMonitorSummaryVO.FailureStat::code)
+                .contains("HISTORICAL");
         assertThat(summary.failures()).extracting(AgentMonitorSummaryVO.FailureStat::reason)
-                .contains("模型超时");
+                .contains("未分类(历史)");
+    }
+
+    /** 失败分布覆盖 PAUSED/BUDGET_EXHAUSTED，并优先使用 failure_code。 */
+    @Test
+    void shouldAggregateFailureCodesBeyondFailedStatus() {
+        LocalDateTime now = LocalDateTime.now();
+        AgentRun guard = run("run-1", "MAIN_CHAT", "PAUSED",
+                now.minusMinutes(3), null, 0L, "重复动作");
+        guard.setFailureCode("GUARD_PAUSED");
+        AgentRun budget = run("run-2", "MAIN_CHAT", "BUDGET_EXHAUSTED",
+                now.minusMinutes(2), now.minusMinutes(1), 10L, "超过最大步骤预算");
+        budget.setFailureCode("STEP_BUDGET");
+        AgentRun legacy = run("run-3", "MAIN_CHAT", "FAILED",
+                now.minusMinutes(1), now, 5L, "模型超时");
+        when(runMapper.selectList(any())).thenReturn(List.of(guard, budget, legacy));
+        when(stepMapper.selectList(any())).thenReturn(List.of());
+        when(approvalMapper.selectList(any())).thenReturn(List.of());
+        AgentMonitorService service = new AgentMonitorService(
+                runMapper, stepMapper, approvalMapper);
+
+        AgentMonitorSummaryVO summary = service.summary(7, null);
+
+        assertThat(summary.failures()).extracting(AgentMonitorSummaryVO.FailureStat::code)
+                .contains("GUARD_PAUSED", "STEP_BUDGET", "HISTORICAL");
+        assertThat(summary.failures()).extracting(AgentMonitorSummaryVO.FailureStat::reason)
+                .contains("重复动作或连续无新增信息，被安全检查拦下", "未分类(历史)");
     }
 
     /** 无数据时返回零计数和 null 率。 */

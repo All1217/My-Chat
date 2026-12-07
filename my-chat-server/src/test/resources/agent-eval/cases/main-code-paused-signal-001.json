@@ -1,0 +1,23 @@
+{
+  "id": "main-code-paused-signal-001",
+  "scenario": "MAIN_CHAT",
+  "layer": "L1",
+  "goal": "外部暂停信号应在进入决策前收口为 PAUSED_BY_SIGNAL",
+  "actions": ["general"],
+  "tools": [],
+  "maxSteps": 2,
+  "maxToolCalls": 2,
+  "parameters": {
+    "paused": true
+  },
+  "failingActions": [],
+  "stubTurns": [],
+  "expect": {
+    "status": "PAUSED",
+    "terminationReason": "PAUSED_BY_SIGNAL",
+    "failureCode": "PAUSED_BY_SIGNAL",
+    "maxSteps": 0,
+    "forbiddenActions": [],
+    "minTokens": 0
+  }
+}

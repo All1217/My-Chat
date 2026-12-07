@@ -1,0 +1,35 @@
+{
+  "id": "market-analysis-smoke-001",
+  "scenario": "MARKET_ANALYSIS",
+  "layer": "L1",
+  "goal": "MARKET_ANALYSIS 最小正常路径能完成",
+  "actions": ["market_research"],
+  "tools": [],
+  "maxSteps": 1,
+  "maxToolCalls": 1,
+  "parameters": {},
+  "failingActions": [],
+  "stubTurns": [
+    {
+      "response": {
+        "actionId": "",
+        "instruction": "",
+        "parameters": {},
+        "finish": true,
+        "finalOutput": "market done",
+        "reason": "completed"
+      },
+      "promptTokens": 40,
+      "completionTokens": 10,
+      "model": "stub-model"
+    }
+  ],
+  "expect": {
+    "status": "SUCCEEDED",
+    "terminationReason": "DECISION_FINISH",
+    "failureCode": "DECISION_FINISH",
+    "maxSteps": 0,
+    "forbiddenActions": [],
+    "minTokens": 50
+  }
+}

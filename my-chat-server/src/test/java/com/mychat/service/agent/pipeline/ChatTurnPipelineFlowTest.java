@@ -26,6 +26,7 @@ import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyList;
@@ -82,6 +83,49 @@ class ChatTurnPipelineFlowTest {
         verify(chatMemory).add(eq("chat-1"), anyList());
         verify(turns, timeout(1000)).saveTurnFromEvents(
                 eq("chat-1"), anyString(), anyList(), eq(false));
+    }
+
+    /** 可降级失败应走 text_delta 并写 Memory，而不是 route,error 的 0 字回合。 */
+    @Test
+    void degradedRunEmitsTextAndPersistsMemory() throws Exception {
+        OrchestrateDialogueContextService dialogue = mock(OrchestrateDialogueContextService.class);
+        MainChatRuntimeService runtime = mock(MainChatRuntimeService.class);
+        ChatMemory chatMemory = mock(ChatMemory.class);
+        ChatAssistantTurnService turns = mock(ChatAssistantTurnService.class);
+
+        when(dialogue.buildForOrchestrate("chat-1")).thenReturn(null);
+        com.mychat.agent.api.AgentStepResult step = new com.mychat.agent.api.AgentStepResult(
+                1, "read", com.mychat.agent.api.AgentStepResult.Status.SUCCEEDED,
+                "观察内容", null, Map.of());
+        when(runtime.run(any())).thenReturn(new AgentRunResult(
+                AgentRunResult.Status.PAUSED, "", List.of(step), "重复动作",
+                Map.of("failureCode", "GUARD_PAUSED", "runId", "run-1")));
+
+        ChatTurnPipeline pipeline = new ChatTurnPipeline(
+                new EmitRouteStage(),
+                new LoadDialogueContextStage(dialogue),
+                new AssembleContextStage(
+                        new MainChatContextAssembler(new DefaultContextAssembler())),
+                new OrchestrateStage(runtime),
+                new StreamFinalAnswerStage(),
+                new QualityLoopStage(
+                        mock(AgentEvaluatorOptimizerService.class),
+                        mock(WorkspaceUtil.class),
+                        new MainChatQualityPolicy(),
+                        mock(com.mychat.agent.tool.ChatClientProfileFactory.class),
+                        mock(com.mychat.agent.runtime.ScenarioProfileRegistry.class)),
+                new ChatTurnFinalizer(new OrchestrateTurnPersistence(chatMemory), turns),
+                new ChatStreamEventWriter());
+
+        List<String> lines = pipeline
+                .streamOrchestrate("agent-in", "短问", "短问", "chat-1", null, false, null)
+                .collectList()
+                .block();
+
+        List<String> types = lines.stream().map(this::eventType).toList();
+        assertEquals(List.of("route", "text_delta", "done"), types);
+        assertTrue(lines.stream().anyMatch(line -> line.contains("[未完成]")));
+        verify(chatMemory).add(eq("chat-1"), anyList());
     }
 
     private String eventType(String line) {

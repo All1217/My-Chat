@@ -23,12 +23,12 @@ class AgentEvalRunnerTest {
     @TestFactory
     Stream<DynamicTest> shouldPassAllSmokeCases() throws Exception {
         List<EvalCase> cases = EvalCaseLoader.loadDefault();
-        assertThat(cases).as("用例数量").hasSize(12);
+        assertThat(cases).as("用例数量").hasSizeGreaterThanOrEqualTo(12);
         return cases.stream().map(evalCase -> DynamicTest.dynamicTest(
                 evalCase.id(),
                 () -> {
                     EvalResult result = new EvalHarness().run(evalCase);
-                    assertMatches(evalCase, result.result());
+                    assertMatches(evalCase, result);
                     REPORT.add(result);
                 }));
     }
@@ -37,11 +37,12 @@ class AgentEvalRunnerTest {
     @AfterAll
     static void shouldWriteReport() throws Exception {
         EvalReportWriter.write(REPORT, Path.of("target", "agent-eval"));
-        assertThat(REPORT.rows()).as("报告行数").hasSize(12);
+        assertThat(REPORT.rows()).as("报告行数").hasSizeGreaterThanOrEqualTo(12);
     }
 
     /** 断言一次运行满足用例期望。 */
-    private static void assertMatches(EvalCase evalCase, AgentRunResult result) {
+    private static void assertMatches(EvalCase evalCase, EvalResult eval) {
+        AgentRunResult result = eval.result();
         EvalCase.Expect expect = evalCase.expect();
         assertThat(result.status().name())
                 .as("用例 %s 的终态", evalCase.id())
@@ -76,6 +77,26 @@ class AgentEvalRunnerTest {
             assertThat(result.steps().size())
                     .as("用例 %s 的精确步数", evalCase.id())
                     .isEqualTo(expect.steps());
+        }
+        if (expect.failureCode() != null) {
+            assertThat(text(result.metrics().get("failureCode")))
+                    .as("用例 %s 的失败码", evalCase.id())
+                    .isEqualTo(expect.failureCode());
+        }
+        if (expect.degraded() != null) {
+            assertThat(Boolean.TRUE.equals(result.metrics().get("degraded")))
+                    .as("用例 %s 的降级标记", evalCase.id())
+                    .isEqualTo(expect.degraded());
+        }
+        if (expect.outputNotEmpty() != null) {
+            assertThat(!result.output().isBlank())
+                    .as("用例 %s 的输出是否非空", evalCase.id())
+                    .isEqualTo(expect.outputNotEmpty());
+        }
+        if (expect.guardRule() != null) {
+            assertThat(eval.guardRules())
+                    .as("用例 %s 的守卫规则", evalCase.id())
+                    .contains(expect.guardRule());
         }
     }
 

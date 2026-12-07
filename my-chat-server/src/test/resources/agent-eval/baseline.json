@@ -1,0 +1,201 @@
+[ {
+  "id" : "interviewer-smoke-001",
+  "status" : "SUCCEEDED",
+  "failureCode" : "DECISION_FINISH",
+  "steps" : 0,
+  "toolCalls" : 0,
+  "tokens" : 50,
+  "degraded" : false
+}, {
+  "id" : "main-approval-wait-001",
+  "status" : "WAITING_APPROVAL",
+  "failureCode" : "APPROVAL_WAIT",
+  "steps" : 0,
+  "toolCalls" : 0,
+  "tokens" : 60,
+  "degraded" : false
+}, {
+  "id" : "main-code-action-not-allowed-001",
+  "status" : "FAILED",
+  "failureCode" : "ACTION_NOT_ALLOWED",
+  "steps" : 0,
+  "toolCalls" : 0,
+  "tokens" : 60,
+  "degraded" : false
+}, {
+  "id" : "main-code-cancelled-001",
+  "status" : "CANCELLED",
+  "failureCode" : "CANCELLED",
+  "steps" : 0,
+  "toolCalls" : 0,
+  "tokens" : 0,
+  "degraded" : false
+}, {
+  "id" : "main-code-duration-budget-001",
+  "status" : "BUDGET_EXHAUSTED",
+  "failureCode" : "DURATION_BUDGET",
+  "steps" : 1,
+  "toolCalls" : 1,
+  "tokens" : 60,
+  "degraded" : false
+}, {
+  "id" : "main-code-paused-signal-001",
+  "status" : "PAUSED",
+  "failureCode" : "PAUSED_BY_SIGNAL",
+  "steps" : 0,
+  "toolCalls" : 0,
+  "tokens" : 0,
+  "degraded" : false
+}, {
+  "id" : "main-code-prepare-blocked-001",
+  "status" : "PAUSED",
+  "failureCode" : "PREPARE_BLOCKED",
+  "steps" : 0,
+  "toolCalls" : 0,
+  "tokens" : 60,
+  "degraded" : false
+}, {
+  "id" : "main-code-tool-budget-001",
+  "status" : "BUDGET_EXHAUSTED",
+  "failureCode" : "TOOL_BUDGET",
+  "steps" : 2,
+  "toolCalls" : 2,
+  "tokens" : 120,
+  "degraded" : false
+}, {
+  "id" : "main-guard-no-new-observation-001",
+  "status" : "PAUSED",
+  "failureCode" : "GUARD_PAUSED",
+  "steps" : 2,
+  "toolCalls" : 2,
+  "tokens" : 180,
+  "degraded" : false
+}, {
+  "id" : "main-invalid-action-001",
+  "status" : "FAILED",
+  "failureCode" : "DECISION_ERROR",
+  "steps" : 0,
+  "toolCalls" : 0,
+  "tokens" : 120,
+  "degraded" : false
+}, {
+  "id" : "main-normal-001",
+  "status" : "SUCCEEDED",
+  "failureCode" : "DECISION_FINISH",
+  "steps" : 0,
+  "toolCalls" : 0,
+  "tokens" : 50,
+  "degraded" : false
+}, {
+  "id" : "main-repeat-guard-001",
+  "status" : "PAUSED",
+  "failureCode" : "GUARD_PAUSED",
+  "steps" : 1,
+  "toolCalls" : 1,
+  "tokens" : 120,
+  "degraded" : false
+}, {
+  "id" : "main-resume-001",
+  "status" : "SUCCEEDED",
+  "failureCode" : "DECISION_FINISH",
+  "steps" : 2,
+  "toolCalls" : 2,
+  "tokens" : 150,
+  "degraded" : false
+}, {
+  "id" : "main-resume-token-001",
+  "status" : "SUCCEEDED",
+  "failureCode" : "DECISION_FINISH",
+  "steps" : 1,
+  "toolCalls" : 0,
+  "tokens" : 115,
+  "degraded" : false
+}, {
+  "id" : "main-step-budget-001",
+  "status" : "BUDGET_EXHAUSTED",
+  "failureCode" : "STEP_BUDGET",
+  "steps" : 1,
+  "toolCalls" : 1,
+  "tokens" : 60,
+  "degraded" : false
+}, {
+  "id" : "main-token-budget-001",
+  "status" : "BUDGET_EXHAUSTED",
+  "failureCode" : "TOKEN_BUDGET",
+  "steps" : 2,
+  "toolCalls" : 2,
+  "tokens" : 120,
+  "degraded" : false
+}, {
+  "id" : "main-tool-count-001",
+  "status" : "SUCCEEDED",
+  "failureCode" : "DECISION_FINISH",
+  "steps" : 1,
+  "toolCalls" : 3,
+  "tokens" : 120,
+  "degraded" : false
+}, {
+  "id" : "main-tool-fail-recover-001",
+  "status" : "SUCCEEDED",
+  "failureCode" : "DECISION_FINISH",
+  "steps" : 1,
+  "toolCalls" : 0,
+  "tokens" : 120,
+  "degraded" : false
+}, {
+  "id" : "market-analysis-smoke-001",
+  "status" : "SUCCEEDED",
+  "failureCode" : "DECISION_FINISH",
+  "steps" : 0,
+  "toolCalls" : 0,
+  "tokens" : 50,
+  "degraded" : false
+}, {
+  "id" : "paper-evaluator-smoke-001",
+  "status" : "SUCCEEDED",
+  "failureCode" : "DECISION_FINISH",
+  "steps" : 0,
+  "toolCalls" : 0,
+  "tokens" : 50,
+  "degraded" : false
+}, {
+  "id" : "paper-research-smoke-001",
+  "status" : "SUCCEEDED",
+  "failureCode" : "DECISION_FINISH",
+  "steps" : 0,
+  "toolCalls" : 0,
+  "tokens" : 50,
+  "degraded" : false
+}, {
+  "id" : "paper-trader-empty-001",
+  "status" : "SUCCEEDED",
+  "failureCode" : "DECISION_FINISH",
+  "steps" : 1,
+  "toolCalls" : 1,
+  "tokens" : 120,
+  "degraded" : false
+}, {
+  "id" : "paper-trader-invalid-001",
+  "status" : "FAILED",
+  "failureCode" : "DECISION_ERROR",
+  "steps" : 1,
+  "toolCalls" : 1,
+  "tokens" : 180,
+  "degraded" : false
+}, {
+  "id" : "paper-warehouse-smoke-001",
+  "status" : "SUCCEEDED",
+  "failureCode" : "DECISION_FINISH",
+  "steps" : 0,
+  "toolCalls" : 0,
+  "tokens" : 50,
+  "degraded" : false
+}, {
+  "id" : "roleplay-smoke-001",
+  "status" : "SUCCEEDED",
+  "failureCode" : "DECISION_FINISH",
+  "steps" : 0,
+  "toolCalls" : 0,
+  "tokens" : 50,
+  "degraded" : false
+} ]

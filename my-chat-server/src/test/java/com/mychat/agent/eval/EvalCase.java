@@ -21,6 +21,9 @@ public record EvalCase(
         Map<String, String> actionObservations,
         List<CompletedStep> completedSteps,
         List<StubTurn> stubTurns,
+        List<String> missingActions,
+        List<String> blockedActions,
+        int actionDelayMs,
         Expect expect) {
 
     /** 固化可空集合。 */
@@ -35,6 +38,8 @@ public record EvalCase(
         actionObservations = actionObservations == null ? Map.of() : Map.copyOf(actionObservations);
         completedSteps = completedSteps == null ? List.of() : List.copyOf(completedSteps);
         stubTurns = stubTurns == null ? List.of() : List.copyOf(stubTurns);
+        missingActions = missingActions == null ? List.of() : List.copyOf(missingActions);
+        blockedActions = blockedActions == null ? List.of() : List.copyOf(blockedActions);
     }
 
     /** 恢复场景的已完成步骤。 */
@@ -78,7 +83,11 @@ public record EvalCase(
             List<String> forbiddenActions,
             Integer minTokens,
             Integer toolCalls,
-            Integer steps) {
+            Integer steps,
+            String failureCode,
+            Boolean degraded,
+            Boolean outputNotEmpty,
+            String guardRule) {
 
         /** 固化禁止动作集合。 */
         public Expect {

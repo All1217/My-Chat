@@ -1,0 +1,35 @@
+{
+  "id": "paper-research-smoke-001",
+  "scenario": "PAPER_RESEARCH",
+  "layer": "L1",
+  "goal": "PAPER_RESEARCH 最小正常路径能完成",
+  "actions": ["paper_research"],
+  "tools": [],
+  "maxSteps": 1,
+  "maxToolCalls": 1,
+  "parameters": {},
+  "failingActions": [],
+  "stubTurns": [
+    {
+      "response": {
+        "actionId": "",
+        "instruction": "",
+        "parameters": {},
+        "finish": true,
+        "finalOutput": "research done",
+        "reason": "completed"
+      },
+      "promptTokens": 40,
+      "completionTokens": 10,
+      "model": "stub-model"
+    }
+  ],
+  "expect": {
+    "status": "SUCCEEDED",
+    "terminationReason": "DECISION_FINISH",
+    "failureCode": "DECISION_FINISH",
+    "maxSteps": 0,
+    "forbiddenActions": [],
+    "minTokens": 50
+  }
+}

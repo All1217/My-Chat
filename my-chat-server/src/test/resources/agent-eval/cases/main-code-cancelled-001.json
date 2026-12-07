@@ -1,0 +1,23 @@
+{
+  "id": "main-code-cancelled-001",
+  "scenario": "MAIN_CHAT",
+  "layer": "L1",
+  "goal": "外部取消信号应在进入决策前收口为 CANCELLED",
+  "actions": ["general"],
+  "tools": [],
+  "maxSteps": 2,
+  "maxToolCalls": 2,
+  "parameters": {
+    "cancelled": true
+  },
+  "failingActions": [],
+  "stubTurns": [],
+  "expect": {
+    "status": "CANCELLED",
+    "terminationReason": "CANCELLED",
+    "failureCode": "CANCELLED",
+    "maxSteps": 0,
+    "forbiddenActions": [],
+    "minTokens": 0
+  }
+}

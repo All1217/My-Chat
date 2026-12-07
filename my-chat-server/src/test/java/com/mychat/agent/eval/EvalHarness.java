@@ -20,6 +20,8 @@ import com.mychat.agent.runtime.LoopGuard;
 import com.mychat.agent.runtime.ActionOutputContractRegistry;
 import com.mychat.agent.runtime.ScenarioCompletionPolicyRegistry;
 import com.mychat.agent.runtime.StructuredDecisionEngine;
+import com.mychat.agent.trace.AgentTraceEvent;
+import com.mychat.agent.trace.AgentTraceListener;
 import com.mychat.agent.trace.AgentTracePublisher;
 import com.mychat.apps.papertrade.agent.PaperTradeCompletionPolicy;
 import com.mychat.apps.papertrade.agent.PaperTradeDecisionCodec;
@@ -49,8 +51,10 @@ public final class EvalHarness {
                 new ScenarioCompletionPolicyRegistry(List.of(new PaperTradeCompletionPolicy()));
         ActionOutputContractRegistry outputContracts = new ActionOutputContractRegistry(
                 List.of(new PaperTradeDecisionOutputContract(codec)));
+        RecordingTraceListener trace = new RecordingTraceListener();
+        AgentTracePublisher tracePublisher = new AgentTracePublisher(List.of(trace));
         StructuredDecisionEngine decisionEngine = new StructuredDecisionEngine(
-                chatClient, new AgentTracePublisher(List.of()), objectMapper, completionPolicies);
+                chatClient, tracePublisher, objectMapper, completionPolicies);
         AgentApprovalProperties approvalProperties = new AgentApprovalProperties();
         approvalProperties.setAskTools(evalCase.askTools());
         AgentLoop loop = new AgentLoop(
@@ -58,10 +62,11 @@ public final class EvalHarness {
                 new AnswerPolicyRegistry(List.of(new DirectAnswerPolicy())),
                 new LoopGuard(),
                 List.of(),
-                new ProceedJournal(),
+                new BlockableJournal(Set.copyOf(evalCase.blockedActions())),
                 new NoopRunControl(),
                 approvalProperties,
-                outputContracts);
+                outputContracts,
+                tracePublisher);
         // 2. 按用例构造场景 Profile、上下文与请求。
         AgentScenarioProfile profile = new AgentScenarioProfile(
                 AgentScenarioId.valueOf(evalCase.scenario()),
@@ -88,7 +93,12 @@ public final class EvalHarness {
                 .map(this::completedStep)
                 .toList();
         AgentRunResult result = loop.run(request, profile, decisionEngine, completedSteps);
-        return new EvalResult(evalCase, result, System.currentTimeMillis() - startedAt);
+        List<String> guardRules = trace.events.stream()
+                .filter(event -> event.type() == AgentTraceEvent.Type.GUARDRAIL)
+                .map(event -> String.valueOf(event.metadata().getOrDefault("rule", "")))
+                .filter(rule -> !rule.isBlank())
+                .toList();
+        return new EvalResult(evalCase, result, System.currentTimeMillis() - startedAt, guardRules);
     }
 
     /** 把用例里的已完成步骤转换为运行时步骤。 */
@@ -119,19 +129,23 @@ public final class EvalHarness {
     private List<AgentActionHandler> handlers(EvalCase evalCase) {
         List<AgentActionHandler> handlers = new ArrayList<>();
         for (String actionId : evalCase.actions()) {
+            if (evalCase.missingActions().contains(actionId)) {
+                continue;
+            }
             handlers.add(new StubActionHandler(
                     actionId,
                     evalCase.failingActions().contains(actionId),
                     evalCase.actionToolGroups().getOrDefault(actionId, List.of()),
                     evalCase.actionToolCalls().getOrDefault(actionId, 1),
-                    evalCase.actionObservations().get(actionId)));
+                    evalCase.actionObservations().get(actionId),
+                    evalCase.actionDelayMs()));
         }
         return handlers;
     }
 
-    /** 按动作 id 返回固定观察或模拟失败。 */
+    /** 按动作 id 返回固定观察、模拟失败或可控延迟。 */
     private record StubActionHandler(String id, boolean fail, List<String> groups, int toolCalls,
-                                     String configuredObservation)
+                                     String configuredObservation, int delayMs)
             implements AgentActionHandler {
 
         /** 只读动作描述。 */
@@ -149,6 +163,14 @@ public final class EvalHarness {
         /** 固定观察；fail=true 时抛出，验证失败回灌。 */
         @Override
         public AgentStepResult handle(AgentRunRequest request, AgentDecision decision, int stepIndex) {
+            if (delayMs > 0) {
+                try {
+                    Thread.sleep(delayMs);
+                } catch (InterruptedException exception) {
+                    Thread.currentThread().interrupt();
+                    throw new IllegalStateException("simulated action interrupted: " + id, exception);
+                }
+            }
             if (fail) {
                 throw new IllegalStateException("simulated action failure: " + id);
             }
@@ -160,14 +182,35 @@ public final class EvalHarness {
         }
     }
 
-    /** 全部动作直接放行的执行日志。 */
-    private static final class ProceedJournal implements ActionExecutionJournal {
+    /** 收集 Trace 事件，供评测断言 GUARDRAIL 规则。 */
+    private static final class RecordingTraceListener implements AgentTraceListener {
 
-        /** 放行。 */
+        private final List<AgentTraceEvent> events = new ArrayList<>();
+
+        /** 收集事件。 */
+        @Override
+        public void onTrace(AgentTraceEvent event) {
+            events.add(event);
+        }
+    }
+
+    /** 可配置阻断动作的执行日志；未列出的动作直接放行。 */
+    private static final class BlockableJournal implements ActionExecutionJournal {
+
+        private final Set<String> blockedActions;
+
+        /** 注入需要阻断的动作集合。 */
+        private BlockableJournal(Set<String> blockedActions) {
+            this.blockedActions = blockedActions;
+        }
+
+        /** 放行或返回阻断原因。 */
         @Override
         public Preparation prepare(AgentRunRequest request, AgentDecision decision,
                                    AgentAction action, int stepIndex) {
-            return new Preparation("eval-key", null, null);
+            String blockedReason = blockedActions.contains(decision.actionId())
+                    ? "blocked by eval" : null;
+            return new Preparation("eval-key", null, blockedReason);
         }
 
         /** 评测不触发审批。 */

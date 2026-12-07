@@ -15,9 +15,9 @@ import java.time.Duration;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
-/** 发布 Agent token、耗时、成功率、工具错误率和预算耗尽指标。 */
+/** 发布 Agent token、耗时、成功率、工具错误率、预算耗尽与失败码指标。 */
 @Component
-public class AgentRuntimeMetricsListener implements AgentRunListener {
+public class AgentRuntimeMetricsListener implements AgentRunListener, AgentTraceListener {
 
     private final MeterRegistry meterRegistry;
     private final Map<String, Long> startedAt = new ConcurrentHashMap<>();
@@ -70,11 +70,55 @@ public class AgentRuntimeMetricsListener implements AgentRunListener {
                     .register(meterRegistry)
                     .increment();
         }
+        // 终止原因按契约枚举计数；degraded 只在本轮实际产出降级答复时 +1。
+        String failureCode = text(result.metrics().get("failureCode"));
+        if (!failureCode.isBlank()) {
+            Counter.builder("agent.runtime.terminations")
+                    .tag("scenario", scenario)
+                    .tag("code", failureCode)
+                    .register(meterRegistry)
+                    .increment();
+        }
+        if (Boolean.TRUE.equals(result.metrics().get("degraded")) && !failureCode.isBlank()) {
+            recordDegraded(scenario, failureCode);
+        }
         startedAt.remove(request.context().runId());
+    }
+
+    /** 主链路在 Runtime 落库后补写降级标记时，同步补记指标。 */
+    public void recordDegraded(String scenario, String code) {
+        if (code == null || code.isBlank()) {
+            return;
+        }
+        Counter.builder("agent.runtime.degraded")
+                .tag("scenario", scenario == null || scenario.isBlank() ? "UNKNOWN" : scenario)
+                .tag("code", code)
+                .register(meterRegistry)
+                .increment();
+    }
+
+    /** GUARDRAIL Span 计数；只关心守卫规则与场景，不记录指令原文。 */
+    @Override
+    public void onTrace(AgentTraceEvent event) {
+        if (event.type() != AgentTraceEvent.Type.GUARDRAIL) {
+            return;
+        }
+        String scenario = text(event.metadata().get("scenario"));
+        String rule = text(event.metadata().get("rule"));
+        Counter.builder("agent.runtime.guardrail")
+                .tag("scenario", scenario.isBlank() ? "UNKNOWN" : scenario)
+                .tag("rule", rule.isBlank() ? "UNKNOWN" : rule)
+                .register(meterRegistry)
+                .increment();
     }
 
     /** 安全读取指标数值。 */
     private double number(Object value) {
         return value instanceof Number number ? Math.max(0D, number.doubleValue()) : 0D;
+    }
+
+    /** 安全读取文本。 */
+    private String text(Object value) {
+        return value == null ? "" : String.valueOf(value);
     }
 }

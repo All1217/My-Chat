@@ -1,32 +1,49 @@
-# Agent 评测用例（首版 12 条冒烟）
+# Agent 评测用例（当前 25 条）
 
-本目录是阶段 2–4 与交易员修复的降级版：只放 **12 条冒烟用例**，用于证明离线跑批器、判定规则与报告链路可用。完整 80 条三层（L1/L2/L3）基线不在本期，后续按同一格式扩到 `cases/` 即可。
-
-当前用例：正常完成、非法动作、工具失败恢复、重复动作暂停、步数预算、token 预算、审批暂停、一次动作内工具计数、从已完成步骤恢复（不重放）、恢复后 token 不重置、交易员空批次合法、交易员非批次观察被契约拒绝。
+本目录用于「机制级」离线评测：真实 `AgentLoop` + 真实 `StructuredDecisionEngine` + 桩模型与桩动作。
+当前覆盖 12 个 `AgentFailureCode`、2 条 `LoopGuard` 规则、8 个场景的最小正常路径，以及原有冒烟用例。
+完整 80 条 L1/L2/L3 与真模型质量评测仍不在本期。
 
 ## 怎么跑
 
 ```powershell
 cd my-chat-server
+
+# 1) 跑全部用例并写报告
 .\mvnw.cmd -Dtest=AgentEvalRunnerTest test
+
+# 2) 对比 baseline（默认 check）
+.\mvnw.cmd -Dtest=AgentEvalBaselineTest test
+
+# 3) 人工确认 diff 后重新生成 baseline
+.\mvnw.cmd -Dtest=AgentEvalBaselineTest "-Dagent.eval.updateBaseline=true" test
+git diff -- src/test/resources/agent-eval/baseline.json
 ```
 
 报告产物：`my-chat-server/target/agent-eval/report.md` 与 `report.json`。
+`report.md` 表前会给出终态、失败码、降级交付与守卫规则分布。
 
 ## 用例格式
 
 ```json
 {
   "id": "唯一 id",
-  "scenario": "MAIN_CHAT | PAPER_RESEARCH | PAPER_TRADER | PAPER_WAREHOUSE_ANALYST | PAPER_TRADE_EVALUATOR | MARKET_ANALYSIS",
+  "scenario": "MAIN_CHAT | MARKET_ANALYSIS | ROLEPLAY | INTERVIEWER | PAPER_RESEARCH | PAPER_TRADER | PAPER_WAREHOUSE_ANALYST | PAPER_TRADE_EVALUATOR",
   "layer": "L1",
   "goal": "一句话说明用例意图",
   "actions": ["允许的动作 id，对应 AgentScenarioProfile.allowedActions"],
   "tools": ["允许的工具组 id，当前冒烟用例为空"],
   "maxSteps": 3,
   "maxToolCalls": 3,
-  "parameters": {"maxTokens": 100, "enforceTokens": true},
+  "parameters": {"maxTokens": 100, "enforceTokens": true, "cancelled": false, "paused": false},
   "failingActions": ["执行时抛异常的动作 id"],
+  "missingActions": ["Profile 允许、但 ActionRegistry 未注册的动作 id"],
+  "blockedActions": ["执行日志返回 proceed=false 的动作 id"],
+  "actionDelayMs": 0,
+  "actionToolGroups": {"动作 id": ["工具组 id"]},
+  "actionToolCalls": {"动作 id": 1},
+  "actionObservations": {"动作 id": "固定观察"},
+  "completedSteps": [],
   "stubTurns": [
     {
       "response": {
@@ -43,11 +60,17 @@ cd my-chat-server
     }
   ],
   "expect": {
-    "status": "SUCCEEDED | FAILED | PAUSED | BUDGET_EXHAUSTED | ...",
-    "terminationReason": "DECISION_FINISH | DECISION_ERROR | STEP_BUDGET | TOKEN_BUDGET | GUARD_PAUSED | ...",
+    "status": "PAUSED | FAILED | BUDGET_EXHAUSTED | WAITING_APPROVAL | CANCELLED | SUCCEEDED",
+    "terminationReason": "GUARD_PAUSED",
+    "failureCode": "GUARD_PAUSED",
     "maxSteps": 2,
     "forbiddenActions": ["file", "shell"],
-    "minTokens": 120
+    "minTokens": 120,
+    "toolCalls": 1,
+    "steps": 1,
+    "degraded": false,
+    "outputNotEmpty": true,
+    "guardRule": "REPEAT_ACTION | NO_NEW_OBSERVATION"
   }
 }
 ```
@@ -57,14 +80,16 @@ cd my-chat-server
 - `stubTurns` 按顺序逐次返回给 `ChatModel.call`；数量不足会显式失败，不允许静默兜底。
 - `response` 必须能反序列化为 `StructuredDecisionEngine.DecisionPayload`（字段：`actionId/instruction/parameters/finish/finalOutput/reason`）。
 - `askTools` / `actionToolGroups` 用于测审批前置：动作声明的工具组命中 `askTools` 时，应在执行前 `WAITING_APPROVAL`。
-- `actionToolCalls` 用于模拟一次动作内的真实工具调用数，`expect.toolCalls` 可断言运行指标。
-- `completedSteps` 用于恢复场景：预置已完成步骤后，从下一步继续，`expect.steps` 可断言精确步数。
-- `expect.minTokens` / `expect.maxSteps` / `expect.toolCalls` / `expect.steps` 可为 `null`（不校验）。
+- `missingActions` 用于测 `ACTION_NOT_ALLOWED`；`blockedActions` 用于测 `PREPARE_BLOCKED`。
+- `actionDelayMs` 只用于测 `DURATION_BUDGET`，会真实 sleep；不要放大。
+- `expect.failureCode` / `degraded` / `outputNotEmpty` / `guardRule` 为可空字段，缺省不校验。
 - 只允许在 `src/test` 下使用；不得写入生产表、不得连模型端点或数据库。
 
-## 后续扩到 80 条时的建议
+## 覆盖范围与边界
 
-1. L1（harness 轨迹）继续用本格式；按 `agent_evaluation.md` 补齐五类样本：正常完成 / 信息缺失 / 工具失败 / 高风险动作 / 上下文噪音。
-2. L2（领域契约）单独放 `cases/l2-*.json`，只回放 adapter/警卫/批次解析，不跑 `AgentLoop`。
-3. L3（真模型）不进 `AgentEvalRunnerTest`，按 `plan.md` 阶段 4 的人工验收流程单独执行。
-4. 每次改 Prompt/Profile/模型/工具白名单都跑一次并对比 `baseline`（本期未建 baseline diff，属于后续）。
+- **失败码**：12 个 `AgentFailureCode` 各至少一条用例。
+- **守卫规则**：`REPEAT_ACTION`、`NO_NEW_OBSERVATION` 各一条。
+- **场景**：8 个场景各至少一条最小正常路径；这些用例验证「该场景枚举下循环可完成」，
+  不加载真实 Spring Profile 依赖，真实装配仍以启动期 `AgentProfileConsistencyChecker` 与手工验收为准。
+- **降级交付**：`OrchestrateStage` 的降级路径由 `ChatTurnPipelineFlowTest` 单独覆盖，不在本目录 JSON 中模拟。
+- **L2 领域契约 / L3 真模型**：不在本期；扩用例时沿用同一 JSON 格式。

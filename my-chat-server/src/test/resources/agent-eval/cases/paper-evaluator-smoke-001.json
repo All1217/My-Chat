@@ -1,0 +1,35 @@
+{
+  "id": "paper-evaluator-smoke-001",
+  "scenario": "PAPER_TRADE_EVALUATOR",
+  "layer": "L1",
+  "goal": "PAPER_TRADE_EVALUATOR 最小正常路径能完成",
+  "actions": ["paper_trade_evaluate"],
+  "tools": [],
+  "maxSteps": 1,
+  "maxToolCalls": 1,
+  "parameters": {},
+  "failingActions": [],
+  "stubTurns": [
+    {
+      "response": {
+        "actionId": "",
+        "instruction": "",
+        "parameters": {},
+        "finish": true,
+        "finalOutput": "evaluator done",
+        "reason": "completed"
+      },
+      "promptTokens": 40,
+      "completionTokens": 10,
+      "model": "stub-model"
+    }
+  ],
+  "expect": {
+    "status": "SUCCEEDED",
+    "terminationReason": "DECISION_FINISH",
+    "failureCode": "DECISION_FINISH",
+    "maxSteps": 0,
+    "forbiddenActions": [],
+    "minTokens": 50
+  }
+}

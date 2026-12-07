@@ -1,0 +1,65 @@
+{
+  "id": "main-guard-no-new-observation-001",
+  "scenario": "MAIN_CHAT",
+  "layer": "L1",
+  "goal": "连续两步观察完全相同应命中 NO_NEW_OBSERVATION",
+  "actions": ["general"],
+  "tools": [],
+  "maxSteps": 4,
+  "maxToolCalls": 4,
+  "parameters": {},
+  "failingActions": [],
+  "actionObservations": {
+    "general": "same observation"
+  },
+  "stubTurns": [
+    {
+      "response": {
+        "actionId": "general",
+        "instruction": "step-1",
+        "parameters": {},
+        "finish": false,
+        "finalOutput": "",
+        "reason": "loop"
+      },
+      "promptTokens": 50,
+      "completionTokens": 10,
+      "model": "stub-model"
+    },
+    {
+      "response": {
+        "actionId": "general",
+        "instruction": "step-2",
+        "parameters": {},
+        "finish": false,
+        "finalOutput": "",
+        "reason": "loop"
+      },
+      "promptTokens": 50,
+      "completionTokens": 10,
+      "model": "stub-model"
+    },
+    {
+      "response": {
+        "actionId": "general",
+        "instruction": "step-3",
+        "parameters": {},
+        "finish": false,
+        "finalOutput": "",
+        "reason": "loop"
+      },
+      "promptTokens": 50,
+      "completionTokens": 10,
+      "model": "stub-model"
+    }
+  ],
+  "expect": {
+    "status": "PAUSED",
+    "terminationReason": "GUARD_PAUSED",
+    "failureCode": "GUARD_PAUSED",
+    "guardRule": "NO_NEW_OBSERVATION",
+    "maxSteps": 2,
+    "forbiddenActions": [],
+    "minTokens": 150
+  }
+}

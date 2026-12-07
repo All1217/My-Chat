@@ -1,0 +1,48 @@
+{
+  "id": "main-code-tool-budget-001",
+  "scenario": "MAIN_CHAT",
+  "layer": "L1",
+  "goal": "动作步数超过 maxToolCalls 时应熔断为 TOOL_BUDGET",
+  "actions": ["general"],
+  "tools": [],
+  "maxSteps": 5,
+  "maxToolCalls": 1,
+  "parameters": {},
+  "failingActions": [],
+  "stubTurns": [
+    {
+      "response": {
+        "actionId": "general",
+        "instruction": "step-1",
+        "parameters": {},
+        "finish": false,
+        "finalOutput": "",
+        "reason": "loop"
+      },
+      "promptTokens": 50,
+      "completionTokens": 10,
+      "model": "stub-model"
+    },
+    {
+      "response": {
+        "actionId": "general",
+        "instruction": "step-2",
+        "parameters": {},
+        "finish": false,
+        "finalOutput": "",
+        "reason": "loop"
+      },
+      "promptTokens": 50,
+      "completionTokens": 10,
+      "model": "stub-model"
+    }
+  ],
+  "expect": {
+    "status": "BUDGET_EXHAUSTED",
+    "terminationReason": "TOOL_BUDGET",
+    "failureCode": "TOOL_BUDGET",
+    "maxSteps": 2,
+    "forbiddenActions": [],
+    "minTokens": 120
+  }
+}

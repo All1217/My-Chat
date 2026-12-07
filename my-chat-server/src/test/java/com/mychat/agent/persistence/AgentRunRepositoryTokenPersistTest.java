@@ -70,6 +70,45 @@ class AgentRunRepositoryTokenPersistTest {
         assertThat(captor.getValue().getOutputTokens()).isEqualTo(20L);
         assertThat(captor.getValue().getTotalTokens()).isEqualTo(120L);
         assertThat(captor.getValue().getModelName()).isEqualTo("deepseek-flash");
+        assertThat(captor.getValue().getFailureCode()).isNull();
+        assertThat(captor.getValue().getDegraded()).isFalse();
+    }
+
+    /** 非成功运行应把契约失败码与降级标记写入 agent_run。 */
+    @Test
+    void shouldPersistFailureCodeAndDegradedOnFailedRun() {
+        AgentRunMapper runMapper = mock(AgentRunMapper.class);
+        AgentRunStepMapper stepMapper = mock(AgentRunStepMapper.class);
+        AgentApprovalMapper approvalMapper = mock(AgentApprovalMapper.class);
+        AgentRunRepository repository = new AgentRunRepository(
+                runMapper, stepMapper, approvalMapper, new com.mychat.config.AgentApprovalProperties());
+        AgentRunResult result = new AgentRunResult(
+                AgentRunResult.Status.PAUSED, "", List.of(), "重复动作",
+                Map.of("failureCode", "GUARD_PAUSED", "degraded", true));
+
+        repository.completeRun("run-1", result);
+
+        ArgumentCaptor<AgentRun> captor = ArgumentCaptor.forClass(AgentRun.class);
+        verify(runMapper).updateById(captor.capture());
+        assertThat(captor.getValue().getFailureCode()).isEqualTo("GUARD_PAUSED");
+        assertThat(captor.getValue().getDegraded()).isTrue();
+    }
+
+    /** 主链路降级交付后补写 degraded 与用户可见摘要。 */
+    @Test
+    void shouldMarkDegradedWithVisibleOutput() {
+        AgentRunMapper runMapper = mock(AgentRunMapper.class);
+        AgentRunStepMapper stepMapper = mock(AgentRunStepMapper.class);
+        AgentApprovalMapper approvalMapper = mock(AgentApprovalMapper.class);
+        AgentRunRepository repository = new AgentRunRepository(
+                runMapper, stepMapper, approvalMapper, new com.mychat.config.AgentApprovalProperties());
+
+        repository.markDegraded("run-1", "[未完成] 测试");
+
+        ArgumentCaptor<AgentRun> captor = ArgumentCaptor.forClass(AgentRun.class);
+        verify(runMapper).updateById(captor.capture());
+        assertThat(captor.getValue().getDegraded()).isTrue();
+        assertThat(captor.getValue().getOutputSummary()).isEqualTo("[未完成] 测试");
     }
 
     /** 创建最小运行请求。 */

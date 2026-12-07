@@ -32,6 +32,11 @@ public class WorkflowRunner {
         return strategy(strategyId).run(request, profile);
     }
 
+    /** 判断策略 ID 是否已注册，供启动期校验使用。 */
+    public boolean supports(String strategyId) {
+        return strategies.containsKey(strategyId);
+    }
+
     /** 使用指定策略从已完成步骤继续执行。 */
     public AgentRunResult run(String strategyId, AgentRunRequest request,
                               AgentScenarioProfile profile,

@@ -2,7 +2,6 @@ package com.mychat.agent.action;
 
 import com.mychat.agent.api.AgentAction;
 import com.mychat.agent.api.AgentRunRequest;
-import com.mychat.agent.api.AgentScenarioId;
 import com.mychat.agent.api.AgentStepResult;
 import com.mychat.agent.capability.ProfileToolCapability;
 import com.mychat.agent.runtime.AgentActionHandler;
@@ -51,7 +50,7 @@ public class PaperTradeEvaluateActionHandler implements AgentActionHandler {
                 完整 JSON 只出现在本动作观察中，不要依赖 Planner finalOutput。
                 """;
         ProfileToolCapability.WorkerReply reply = capability.execute(
-                AgentScenarioId.PAPER_TRADE_EVALUATOR,
+                request.context().scenarioId(),
                 request,
                 message,
                 Set.of("paper-strategy", "paper-decision", "paper-run", "paper-note",

@@ -2,7 +2,6 @@ package com.mychat.agent.action;
 
 import com.mychat.agent.api.AgentAction;
 import com.mychat.agent.api.AgentRunRequest;
-import com.mychat.agent.api.AgentScenarioId;
 import com.mychat.agent.api.AgentStepResult;
 import com.mychat.agent.capability.ProfileToolCapability;
 import com.mychat.agent.runtime.AgentActionHandler;
@@ -12,7 +11,7 @@ import org.springframework.stereotype.Component;
 import java.util.Map;
 import java.util.Set;
 
-/** MAIN_CHAT 的工作区 shell Action。 */
+/** 按请求场景执行工作区 shell 动作。 */
 @Component
 public class ShellActionHandler implements AgentActionHandler {
 
@@ -43,7 +42,7 @@ public class ShellActionHandler implements AgentActionHandler {
     public AgentStepResult handle(AgentRunRequest request, AgentDecision decision, int stepIndex) {
         String message = ActionPromptSupport.message(request, decision);
         ProfileToolCapability.WorkerReply reply = capability.execute(
-                AgentScenarioId.MAIN_CHAT, request, message, Set.of("shell"), stepIndex);
+                request.context().scenarioId(), request, message, Set.of("shell"), stepIndex);
         return new AgentStepResult(stepIndex, action().id(), AgentStepResult.Status.SUCCEEDED,
                 reply.content(), null, reply.metadata("shell"));
     }

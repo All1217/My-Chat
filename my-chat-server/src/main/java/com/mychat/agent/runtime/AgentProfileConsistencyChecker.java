@@ -1,29 +1,64 @@
 package com.mychat.agent.runtime;
 
+import com.mychat.agent.api.AgentScenarioId;
 import com.mychat.agent.api.AgentScenarioProfile;
+import com.mychat.agent.quality.AgentQualityPolicyRegistry;
 import com.mychat.agent.tool.ToolCatalog;
 import com.mychat.config.AgentApprovalProperties;
 import org.springframework.stereotype.Component;
 
+import java.util.EnumSet;
 import java.util.List;
+import java.util.Set;
 
 /** 启动期校验 Profile、Action 与工具组注册一致性，避免配置漂移。 */
 @Component
 public class AgentProfileConsistencyChecker {
 
-    /** 确认 Profile 引用的动作已注册、动作声明的工具组已登记、ask-tools 配置合法。 */
+    /** 一次校验覆盖：枚举覆盖、动作、工具组、allowedTools、答复/质量/工作流策略与 ask-tools。 */
     public AgentProfileConsistencyChecker(
             ScenarioProfileRegistry profiles, ActionRegistry actionRegistry,
-            ToolCatalog toolCatalog, AgentApprovalProperties approvalProperties) {
+            ToolCatalog toolCatalog, AgentApprovalProperties approvalProperties,
+            AnswerPolicyRegistry answerPolicies, AgentQualityPolicyRegistry qualityPolicies,
+            WorkflowRunner workflowRunner) {
+        // 1. 每个 Profile 的引用必须可解析，字段名写进错误信息
         for (AgentScenarioProfile profile : profiles.all()) {
+            if (profile.allowedActions().isEmpty()) {
+                throw new IllegalStateException(
+                        "场景 " + profile.scenarioId() + " 的 allowedActions 不能为空");
+            }
             for (String actionId : profile.allowedActions()) {
                 if (!actionRegistry.contains(actionId)) {
                     throw new IllegalStateException(
-                            "Profile " + profile.scenarioId()
-                                    + " 引用了未注册动作 " + actionId);
+                            "场景 " + profile.scenarioId()
+                                    + " 的 allowedActions 引用了未注册动作 " + actionId);
                 }
             }
+            for (String toolId : profile.allowedTools()) {
+                if (!toolCatalog.ids().contains(toolId)) {
+                    throw new IllegalStateException(
+                            "场景 " + profile.scenarioId()
+                                    + " 的 allowedTools 引用了未登记工具组 " + toolId);
+                }
+            }
+            if (!answerPolicies.contains(profile.answerPolicy())) {
+                throw new IllegalStateException(
+                        "场景 " + profile.scenarioId()
+                                + " 的 answerPolicy 未注册: " + profile.answerPolicy());
+            }
+            if (!qualityPolicies.contains(profile.qualityPolicy())) {
+                throw new IllegalStateException(
+                        "场景 " + profile.scenarioId()
+                                + " 的 qualityPolicy 未注册: " + profile.qualityPolicy());
+            }
+            if (!workflowRunner.supports(profile.workflowStrategy())) {
+                throw new IllegalStateException(
+                        "场景 " + profile.scenarioId()
+                                + " 的 workflowStrategy 未注册: " + profile.workflowStrategy());
+            }
         }
+
+        // 2. 动作声明的工具组必须已登记，避免工具在运行期才报不存在
         for (AgentActionHandler handler : actionRegistry.all()) {
             for (String toolGroup : handler.toolGroups()) {
                 if (!toolCatalog.ids().contains(toolGroup)) {
@@ -33,12 +68,25 @@ public class AgentProfileConsistencyChecker {
                 }
             }
         }
+
+        // 3. ask-tools 属于安全开关，写错必须启动失败
         List<String> askTools = approvalProperties == null || approvalProperties.getAskTools() == null
                 ? List.of() : approvalProperties.getAskTools();
         for (String askTool : askTools) {
             if (!toolCatalog.ids().contains(askTool)) {
                 throw new IllegalStateException(
                         "agent.approval.ask-tools 包含未登记工具组 " + askTool);
+            }
+        }
+
+        // 5. 最后校验枚举完备性：漏注册的场景在启动期就暴露
+        Set<AgentScenarioId> registered = EnumSet.noneOf(AgentScenarioId.class);
+        for (AgentScenarioProfile profile : profiles.all()) {
+            registered.add(profile.scenarioId());
+        }
+        for (AgentScenarioId scenarioId : AgentScenarioId.values()) {
+            if (!registered.contains(scenarioId)) {
+                throw new IllegalStateException("场景 " + scenarioId + " 未注册 Agent Profile");
             }
         }
     }

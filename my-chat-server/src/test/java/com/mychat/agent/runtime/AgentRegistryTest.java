@@ -12,6 +12,7 @@ import java.util.List;
 import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -40,7 +41,8 @@ class AgentRegistryTest {
         assertThatThrownBy(() -> new AgentProfileConsistencyChecker(
                 profiles, new ActionRegistry(List.of()),
                 org.mockito.Mockito.mock(com.mychat.agent.tool.ToolCatalog.class),
-                new com.mychat.config.AgentApprovalProperties()))
+                new com.mychat.config.AgentApprovalProperties(),
+                answers(), quality(), workflows()))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("missing");
     }
@@ -77,7 +79,8 @@ class AgentRegistryTest {
 
         assertThatThrownBy(() -> new AgentProfileConsistencyChecker(
                 profiles, new ActionRegistry(List.of(handler)), catalog,
-                new com.mychat.config.AgentApprovalProperties()))
+                new com.mychat.config.AgentApprovalProperties(),
+                answers(), quality(), workflows()))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("missing-tool");
     }
@@ -86,7 +89,7 @@ class AgentRegistryTest {
     @Test
     void shouldRejectUnknownAskTool() {
         AgentScenarioProfile profile = new AgentScenarioProfile(
-                AgentScenarioId.MAIN_CHAT, "test", Set.of(),
+                AgentScenarioId.MAIN_CHAT, "test", Set.of("general"),
                 Set.of(), 2, 0, "text", "direct");
         ScenarioProfileRegistry profiles = new ScenarioProfileRegistry(List.of(profile));
         ToolCatalog catalog = mock(ToolCatalog.class);
@@ -96,9 +99,32 @@ class AgentRegistryTest {
         approval.setAskTools(List.of("missing-ask"));
 
         assertThatThrownBy(() -> new AgentProfileConsistencyChecker(
-                profiles, new ActionRegistry(List.of()), catalog, approval))
+                profiles, new ActionRegistry(List.of(handler("general"))), catalog, approval,
+                answers(), quality(), workflows()))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("missing-ask");
+    }
+
+    /** 所有策略 id 都视为可解析，聚焦被测校验项。 */
+    private static AnswerPolicyRegistry answers() {
+        AnswerPolicyRegistry registry = mock(AnswerPolicyRegistry.class);
+        when(registry.contains(anyString())).thenReturn(true);
+        return registry;
+    }
+
+    /** 所有质量策略 id 都视为可解析。 */
+    private static com.mychat.agent.quality.AgentQualityPolicyRegistry quality() {
+        com.mychat.agent.quality.AgentQualityPolicyRegistry registry =
+                mock(com.mychat.agent.quality.AgentQualityPolicyRegistry.class);
+        when(registry.contains(anyString())).thenReturn(true);
+        return registry;
+    }
+
+    /** 所有工作流策略 id 都视为可解析。 */
+    private static WorkflowRunner workflows() {
+        WorkflowRunner runner = mock(WorkflowRunner.class);
+        when(runner.supports(anyString())).thenReturn(true);
+        return runner;
     }
 
     /** 创建无需执行的 Fake Handler。 */

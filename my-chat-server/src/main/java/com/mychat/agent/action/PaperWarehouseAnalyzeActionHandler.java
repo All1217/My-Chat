@@ -2,7 +2,6 @@ package com.mychat.agent.action;
 
 import com.mychat.agent.api.AgentAction;
 import com.mychat.agent.api.AgentRunRequest;
-import com.mychat.agent.api.AgentScenarioId;
 import com.mychat.agent.api.AgentStepResult;
 import com.mychat.agent.capability.ProfileToolCapability;
 import com.mychat.agent.runtime.AgentActionHandler;
@@ -49,7 +48,7 @@ public class PaperWarehouseAnalyzeActionHandler implements AgentActionHandler {
                 工具成功后观察可写短确认；本步结束后应由 Planner finish，勿重复空转深搜。
                 """;
         ProfileToolCapability.WorkerReply reply = capability.execute(
-                AgentScenarioId.PAPER_WAREHOUSE_ANALYST,
+                request.context().scenarioId(),
                 request,
                 message,
                 Set.of("paper-market", "paper-research-feed", "paper-strategy",

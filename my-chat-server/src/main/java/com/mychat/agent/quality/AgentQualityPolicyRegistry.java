@@ -31,4 +31,9 @@ public class AgentQualityPolicyRegistry {
         }
         return policy;
     }
+
+    /** 判断质量策略 ID 是否已注册，供启动期校验使用。 */
+    public boolean contains(String id) {
+        return policies.containsKey(id);
+    }
 }

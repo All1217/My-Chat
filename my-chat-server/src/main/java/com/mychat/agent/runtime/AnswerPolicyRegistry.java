@@ -32,4 +32,9 @@ public class AnswerPolicyRegistry {
         }
         return policy;
     }
+
+    /** 判断策略 ID 是否已注册，供启动期校验使用。 */
+    public boolean contains(String id) {
+        return policies.containsKey(id == null || id.isBlank() ? "direct" : id);
+    }
 }

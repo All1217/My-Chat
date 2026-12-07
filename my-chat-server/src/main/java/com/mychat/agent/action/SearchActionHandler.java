@@ -2,7 +2,6 @@ package com.mychat.agent.action;
 
 import com.mychat.agent.api.AgentAction;
 import com.mychat.agent.api.AgentRunRequest;
-import com.mychat.agent.api.AgentScenarioId;
 import com.mychat.agent.api.AgentStepResult;
 import com.mychat.agent.capability.ProfileToolCapability;
 import com.mychat.agent.runtime.AgentActionHandler;
@@ -12,7 +11,7 @@ import org.springframework.stereotype.Component;
 import java.util.Map;
 import java.util.Set;
 
-/** MAIN_CHAT 的受限联网查询 Action。 */
+/** 按请求场景执行受限的联网查询动作。 */
 @Component
 public class SearchActionHandler implements AgentActionHandler {
 
@@ -41,7 +40,7 @@ public class SearchActionHandler implements AgentActionHandler {
     public AgentStepResult handle(AgentRunRequest request, AgentDecision decision, int stepIndex) {
         String message = ActionPromptSupport.message(request, decision);
         ProfileToolCapability.WorkerReply reply = capability.execute(
-                AgentScenarioId.MAIN_CHAT,
+                request.context().scenarioId(),
                 request,
                 message,
                 Set.of("web-search", "mcp"),

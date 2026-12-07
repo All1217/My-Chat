@@ -4,7 +4,6 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mychat.agent.api.AgentAction;
 import com.mychat.agent.api.AgentRunRequest;
-import com.mychat.agent.api.AgentScenarioId;
 import com.mychat.agent.api.AgentStepResult;
 import com.mychat.agent.action.ActionPromptSupport;
 import com.mychat.agent.capability.ProfileToolCapability;
@@ -86,7 +85,7 @@ public class PaperTraderActionHandler implements AgentActionHandler {
                 完整批次只出现在本动作结果/工具中，不要依赖 Planner finalOutput。
                 """;
         ProfileToolCapability.WorkerReply reply = capability.execute(
-                AgentScenarioId.PAPER_TRADER,
+                request.context().scenarioId(),
                 request,
                 message,
                 Set.of("paper-decision", "paper-decision-write", "paper-trade-exec",

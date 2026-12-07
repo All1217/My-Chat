@@ -2,7 +2,6 @@ package com.mychat.agent.action;
 
 import com.mychat.agent.api.AgentAction;
 import com.mychat.agent.api.AgentRunRequest;
-import com.mychat.agent.api.AgentScenarioId;
 import com.mychat.agent.api.AgentStepResult;
 import com.mychat.agent.capability.ProfileToolCapability;
 import com.mychat.agent.runtime.AgentActionHandler;
@@ -51,7 +50,7 @@ public class PaperResearchActionHandler implements AgentActionHandler {
                 完整批次只出现在本动作结果/工具中，不要依赖 Planner finalOutput。
                 """;
         ProfileToolCapability.WorkerReply reply = capability.execute(
-                AgentScenarioId.PAPER_RESEARCH,
+                request.context().scenarioId(),
                 request,
                 message,
                 Set.of("paper-market", "paper-research-feed", "paper-strategy",

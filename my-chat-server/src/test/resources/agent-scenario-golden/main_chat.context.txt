@@ -1,0 +1,4 @@
+【场景】MAIN_CHAT
+【上下文策略】main-chat
+【系统约束】遵守 Profile 白名单。
+【用户目标】GOAL

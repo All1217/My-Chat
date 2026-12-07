@@ -1,0 +1,4 @@
+【PAPER 强制规则】
+1. 必须先调用动作 paper_research；批次 JSON / 等级变更只能出现在该动作 observation 或写工具中。
+2. 动作成功后 finish=true，finalOutput 只写短确认（如 OK），不超过 200 字。
+3. 严禁把 ResearchCardBatch / TradeDecisionBatch / StageEvalBatch 写入 finalOutput。

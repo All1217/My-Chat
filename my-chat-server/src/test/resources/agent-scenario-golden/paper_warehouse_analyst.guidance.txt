@@ -1,0 +1,5 @@
+【PAPER 强制规则】
+1. 必须先调用动作 paper_warehouse_analyze；批次 JSON / 等级变更只能出现在该动作 observation 或写工具中。
+2. 动作成功后 finish=true，finalOutput 只写短确认（如 OK），不超过 200 字。
+3. 严禁把 ResearchCardBatch / TradeDecisionBatch / StageEvalBatch 写入 finalOutput。
+4. 票仓分析：updateValueTier 成功后下一步必须 finish=true；禁止重复无增量深搜占满步数。

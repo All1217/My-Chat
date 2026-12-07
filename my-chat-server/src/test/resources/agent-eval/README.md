@@ -4,6 +4,18 @@
 当前覆盖 12 个 `AgentFailureCode`、2 条 `LoopGuard` 规则、8 个场景的最小正常路径，以及原有冒烟用例。
 完整 80 条 L1/L2/L3 与真模型质量评测仍不在本期。
 
+## 两类评测的分工
+
+- **机制评测**（本目录 `cases/*.json`）：用 JSON 自建 Profile，专门构造失败码、守卫、预算、恢复等分支；
+  不加载生产 Profile。它验证的是「循环机制」，不是「生产装配」。
+- **装配冒烟**（`ScenarioAssemblySmokeTest`）：用 `AgentRuntimeConfiguration` 的真实 Profile 跑真实
+  `AgentLoop`，验证预算、白名单与策略 id 能走通。`ROLEPLAY` / `INTERVIEWER` 当前登记为 known gap
+  （`maxToolCalls=0`，动作后必然超预算），由 plan2 修复后清空。
+- 黄金数据（`src/test/resources/agent-scenario-golden/`）：锁定 Planner 规则、系统约束与输出上限的
+  逐字内容；plan2 搬迁声明时必须零 diff。重新生成：
+  `.\mvnw.cmd -Dtest=ScenarioPlanDataGoldenTest "-Dagent.scenario.golden.update=true" test`，人工看 diff 后再提交。
+
+
 ## 怎么跑
 
 ```powershell

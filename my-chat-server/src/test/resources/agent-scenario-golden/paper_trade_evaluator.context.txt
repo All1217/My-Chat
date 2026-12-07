@@ -1,0 +1,4 @@
+【场景】PAPER_TRADE_EVALUATOR
+【上下文策略】paper-trade-evaluator
+【系统约束】只读复盘并输出阶段叙述与可编辑策略建议；禁止下单、禁止改锁定风控/value_tier。
+【用户目标】GOAL

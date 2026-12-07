@@ -1,0 +1,4 @@
+【场景】PAPER_WAREHOUSE_ANALYST
+【上下文策略】paper-warehouse-analyst
+【系统约束】仅对观察票深搜；用 updateValueTier 调到 1/2/3；禁止改 0、禁止下单；updateValueTier 成功后必须 finish，禁止重复无增量深搜占步。
+【用户目标】GOAL

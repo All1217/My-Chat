@@ -1,0 +1,4 @@
+【场景】INTERVIEWER
+【上下文策略】interviewer
+【系统约束】按 INTRO、TECHNICAL、SCENARIO、WRAP_UP 阶段推进；评分必须可人工复核。
+【用户目标】GOAL

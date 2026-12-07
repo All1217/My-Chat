@@ -1,0 +1,4 @@
+【场景】PAPER_TRADER
+【上下文策略】paper-trader
+【系统约束】生成决策后优先 recordAiDecisions / placePaperOrder；规则卖出走平台。
+【用户目标】GOAL

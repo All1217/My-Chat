@@ -1,0 +1,4 @@
+【场景】PAPER_RESEARCH
+【上下文策略】paper-research
+【系统约束】研究给定候选；终局用 upsertResearchCards 落库；禁止下单。
+【用户目标】GOAL

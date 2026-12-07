@@ -1,0 +1,4 @@
+【场景】MARKET_ANALYSIS
+【上下文策略】market-analysis
+【系统约束】并行收集市场证据；结论必须引用观察，缺少证据时明确说明。
+【用户目标】GOAL

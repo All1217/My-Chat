@@ -12,6 +12,16 @@
 - `qualityPolicy`：`none`、`explicit-rubric`、`score-review` 等质量策略。
 - `answerPolicy`：最终输出策略 ID。
 - `maxSteps` / `maxToolCalls`：硬预算，不能由 Prompt 覆盖。`maxToolCalls` 仍按「动作步数」计数，真实工具调用数写入 `agent_run_step.metadata.toolCalls` 与 Run 指标 `toolCalls`，两者语义不要混用。
+- `systemConstraint`：场景系统约束；空串表示继续使用 `ScenarioContextFactory` 的内置约束表。
+- `plannerGuidance`：Planner 强制规则；空串表示继续使用 PAPER 场景的旧硬编码规则。
+- `finalOutputLimit`：finish 时 finalOutput 最大字数；0 表示不限（PAPER 四场景旧行为为 200）。
+
+`outputType` / `memoryPolicy` / `contextPolicy` 不参与运行时行为选择，已标 `@Deprecated`，只作为声明标签保留。
+`ScenarioFieldAudit` 在启动期打印 `12 used, 3 declared-unused`；新增字段必须同时接线或登记为待清理，否则启动失败。
+
+启动期由 `AgentProfileConsistencyChecker` 校验 8 类引用：枚举覆盖、`allowedActions`、动作声明的工具组、
+`allowedTools`、`answerPolicy`、`qualityPolicy`、`workflowStrategy`、`ask-tools`。任一不满足直接启动失败，
+错误信息带场景 id 与字段名。plan2 会把这 8 个场景迁到 `agent/scenario/*` 声明类，并删除 Profile bean 与内置约束表。
 
 当前正式场景：`MAIN_CHAT`、`MARKET_ANALYSIS`、`ROLEPLAY`、`INTERVIEWER`、
 `PAPER_RESEARCH`、`PAPER_TRADER`、`PAPER_WAREHOUSE_ANALYST`、`PAPER_TRADE_EVALUATOR`。

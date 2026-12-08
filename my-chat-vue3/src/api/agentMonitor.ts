@@ -3,10 +3,14 @@ import type {
   AgentMonitorRun,
   AgentMonitorRunDetail,
   AgentMonitorSummary,
+  AgentScenarioOption,
 } from '@/types/agentMonitor'
 
 /** 通用 Agent 运行监测接口。 */
 export const agentMonitorApi = {
+  /** 场景目录：用于筛选器，失败时由调用方回落静态列表。 */
+  scenarios: () => ragClient.get<AgentScenarioOption[]>('/ai/agent/scenarios'),
+
   /** 全场景汇总。 */
   summary: (days = 7, scenario?: string) =>
     ragClient.get<AgentMonitorSummary>('/ai/agent/monitor/summary', {

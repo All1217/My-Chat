@@ -28,6 +28,10 @@ class ScenarioPlanDataGoldenTest {
     void shouldMatchGoldenData() throws Exception {
         for (AgentScenarioProfile profile : RealScenarioProfiles.all()) {
             String scenario = profile.scenarioId().name();
+            // plan2 新增场景没有 plan1 快照，由 ScenarioDeclarationContractTest 覆盖
+            if (!Files.exists(DIR.resolve(scenario.toLowerCase() + ".guidance.txt"))) {
+                continue;
+            }
             compareOrWrite(scenario, "guidance", ScenarioPlanRules.guidance(profile));
             compareOrWrite(scenario, "context", new ScenarioContextFactory()
                     .render(profile, "GOAL", "", Map.of()));

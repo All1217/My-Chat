@@ -92,7 +92,7 @@ public class StructuredDecisionEngine implements DecisionEngine {
                 已完成步骤：{steps}
                 当前第 {stepIndex} 步
                 上次校验错误：{validationError}
-                {paperRules}
+                {plannerGuidance}
 
                 完成时设置 finish=true，并把完整答复放入 finalOutput；
                 否则 finish=false，actionId 必须来自可用动作，instruction 要可独立执行。
@@ -105,7 +105,7 @@ public class StructuredDecisionEngine implements DecisionEngine {
                         .param("steps", formatSteps(context.completedSteps()))
                         .param("stepIndex", String.valueOf(context.nextStepIndex()))
                         .param("validationError", validationError.isBlank() ? "无" : validationError)
-                        .param("paperRules", ScenarioPlanRules.guidance(context.profile())))
+                        .param("plannerGuidance", ScenarioPlanRules.guidance(context.profile())))
                 .call()
                 .responseEntity(DecisionPayload.class);
         recordUsage(context, response.getResponse());

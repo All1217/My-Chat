@@ -4,6 +4,8 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mychat.agent.api.AgentRunResult;
 import com.mychat.agent.persistence.AgentRunRepository;
 import com.mychat.agent.runtime.AgentRuntime;
+import com.mychat.agent.runtime.ScenarioProfileRegistry;
+import com.mychat.agent.scenario.ScenarioDeclarations;
 import com.mychat.agent.trace.PublicProgressQueryService;
 import com.mychat.entity.po.AgentApproval;
 import com.mychat.entity.po.AgentRun;
@@ -34,9 +36,24 @@ class AgentRuntimeControllerTest {
     private final AgentRunRepository repository = mock(AgentRunRepository.class);
     private final PublicProgressQueryService queryService = mock(PublicProgressQueryService.class);
     private final AgentRuntime runtime = mock(AgentRuntime.class);
+    private final ScenarioProfileRegistry profiles =
+            new ScenarioProfileRegistry(ScenarioDeclarations.all(), List.of());
     private final ObjectMapper objectMapper = new ObjectMapper();
     private final MockMvc mockMvc = MockMvcBuilders.standaloneSetup(
-            new AgentRuntimeController(repository, queryService, runtime)).build();
+            new AgentRuntimeController(repository, queryService, runtime, profiles)).build();
+
+    /** 场景目录：10 行，字段齐全，不返回 prompt 正文。 */
+    @Test
+    void shouldListScenarios() throws Exception {
+        mockMvc.perform(get("/ai/agent/scenarios"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(10))
+                .andExpect(jsonPath("$[0].id").value("MAIN_CHAT"))
+                .andExpect(jsonPath("$[0].maxSteps").value(6))
+                .andExpect(jsonPath("$[0].smokeCaseId").value("main-normal-001"))
+                .andExpect(jsonPath("$[0].hasSystemConstraint").value(false))
+                .andExpect(jsonPath("$[9].id").value("CONTRACT_REVIEW"));
+    }
 
     /** Run 列表。 */
     @Test

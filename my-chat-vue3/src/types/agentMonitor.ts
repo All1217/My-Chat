@@ -1,4 +1,20 @@
 /** 通用 Agent 运行监测接口类型。 */
+export interface AgentScenarioOption {
+  id: string
+  version: string
+  allowedActions: string[]
+  allowedTools: string[]
+  maxSteps: number
+  maxToolCalls: number
+  answerPolicy: string
+  qualityPolicy: string
+  workflowStrategy: string
+  hasSystemConstraint: boolean
+  hasPlannerGuidance: boolean
+  smokeCaseId: string
+}
+
+/** 运行总数与状态分布。 */
 export interface AgentMonitorTotals {
   runs: number
   succeeded: number

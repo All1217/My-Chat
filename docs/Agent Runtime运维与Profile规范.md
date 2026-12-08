@@ -2,7 +2,7 @@
 
 ## Profile 配置
 
-所有场景通过 `AgentScenarioProfile` 注册，不在 `AgentRuntime` 中增加场景分支。
+所有场景通过 `agent/scenario/*` 的声明类注册：一个场景 = 枚举 + 声明 + smoke。不在 `AgentRuntime`、决策器或上下文工厂中增加场景分支。
 
 - `allowedActions`：允许 Planner 选择的动作。
 - `allowedTools`：场景可见工具组；动作只能再取其子集。
@@ -12,23 +12,28 @@
 - `qualityPolicy`：`none`、`explicit-rubric`、`score-review` 等质量策略。
 - `answerPolicy`：最终输出策略 ID。
 - `maxSteps` / `maxToolCalls`：硬预算，不能由 Prompt 覆盖。`maxToolCalls` 仍按「动作步数」计数，真实工具调用数写入 `agent_run_step.metadata.toolCalls` 与 Run 指标 `toolCalls`，两者语义不要混用。
-- `systemConstraint`：场景系统约束；空串表示继续使用 `ScenarioContextFactory` 的内置约束表。
-- `plannerGuidance`：Planner 强制规则；空串表示继续使用 PAPER 场景的旧硬编码规则。
-- `finalOutputLimit`：finish 时 finalOutput 最大字数；0 表示不限（PAPER 四场景旧行为为 200）。
+- `systemConstraint`：场景系统约束；空串回落通用默认句。
+- `plannerGuidance`：Planner 强制规则；空串表示无额外规则。
+- `finalOutputLimit`：finish 时 finalOutput 最大字数；0 表示不限（PAPER 四场景为 200）。
 
 `outputType` / `memoryPolicy` / `contextPolicy` 不参与运行时行为选择，已标 `@Deprecated`，只作为声明标签保留。
 `ScenarioFieldAudit` 在启动期打印 `12 used, 3 declared-unused`；新增字段必须同时接线或登记为待清理，否则启动失败。
 
 启动期由 `AgentProfileConsistencyChecker` 校验 8 类引用：枚举覆盖、`allowedActions`、动作声明的工具组、
 `allowedTools`、`answerPolicy`、`qualityPolicy`、`workflowStrategy`、`ask-tools`。任一不满足直接启动失败；
-场景级校验带场景 id 与字段名，动作/配置级校验带动作 id 或配置项。plan2 会把这 8 个场景迁到
-`agent/scenario/*` 声明类，并删除 Profile bean 与内置约束表。
+场景级校验带场景 id 与字段名，动作/配置级校验带动作 id 或配置项。
 
-已知缺口：`ROLEPLAY` 与 `INTERVIEWER` 的 `maxToolCalls=0`，动作执行后必然 `BUDGET_EXHAUSTED`；
-plan1 已在 `ScenarioAssemblySmokeTest` 中登记为 known gap，plan2 修正预算后清空。
+当前正式场景（10 个）：`MAIN_CHAT`、`MARKET_ANALYSIS`、`ROLEPLAY`、`INTERVIEWER`、
+`PAPER_RESEARCH`、`PAPER_TRADER`、`PAPER_WAREHOUSE_ANALYST`、`PAPER_TRADE_EVALUATOR`、
+`WORKSPACE_AUDIT`、`CONTRACT_REVIEW`。`ROLEPLAY` 与 `INTERVIEWER` 的 `maxToolCalls` 已从 0 修正为
+1 / 4，见 `docs/场景接入指引.md` 的 `KNOWN_DIVERGENCE`。
 
-当前正式场景：`MAIN_CHAT`、`MARKET_ANALYSIS`、`ROLEPLAY`、`INTERVIEWER`、
-`PAPER_RESEARCH`、`PAPER_TRADER`、`PAPER_WAREHOUSE_ANALYST`、`PAPER_TRADE_EVALUATOR`。
+## 场景声明与目录
+
+- 声明实现 `AgentScenarioDeclaration`，由 Spring 自动收集；`smokeCaseId()` 必须对应
+  `src/test/resources/agent-eval/cases/<id>.json`，由 `ScenarioDeclarationCoverageTest` 校验三向齐全。
+- `GET /ai/agent/scenarios` 返回 10 行：id、预算、策略 id、是否有约束/规则、`smokeCaseId`；
+  不返回约束与规则正文。该端点仅限本机/内网，无鉴权。
 
 ## 运行预算与审批配置
 

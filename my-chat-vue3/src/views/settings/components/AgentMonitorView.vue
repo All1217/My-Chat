@@ -131,7 +131,7 @@ import MonitorTrendChart from '@/components/agent-monitor/MonitorTrendChart.vue'
 import AgentRunDrawer from '@/components/agent-monitor/AgentRunDrawer.vue'
 import { formatDuration, formatPct, formatTime, formatTokens } from '@/components/agent-monitor/format'
 
-const scenarioOptions = [
+const fallbackScenarioOptions = [
   'PAPER_TRADER',
   'PAPER_RESEARCH',
   'PAPER_WAREHOUSE_ANALYST',
@@ -140,7 +140,10 @@ const scenarioOptions = [
   'ROLEPLAY',
   'INTERVIEWER',
   'MAIN_CHAT',
+  'WORKSPACE_AUDIT',
+  'CONTRACT_REVIEW',
 ]
+const scenarioOptions = ref<string[]>([...fallbackScenarioOptions])
 const statusOptions = ['SUCCEEDED', 'FAILED', 'PAUSED', 'WAITING_APPROVAL', 'CANCELLED', 'BUDGET_EXHAUSTED']
 
 const days = ref(7)
@@ -215,8 +218,23 @@ async function load() {
   }
 }
 
+/** 用后端场景目录刷新筛选器；失败保留静态回落列表。 */
+async function loadScenarioOptions() {
+  try {
+    const options = await agentMonitorApi.scenarios()
+    if (options.length) {
+      scenarioOptions.value = options.map((item) => item.id)
+    }
+  } catch {
+    // 目录接口不可用时沿用 fallbackScenarioOptions
+  }
+}
+
 watch([days, scenario, status], load)
-onMounted(load)
+onMounted(() => {
+  void loadScenarioOptions()
+  void load()
+})
 </script>
 
 <style scoped lang="less">

@@ -205,7 +205,7 @@
     <table>
       <thead><tr><th style="width:60%">验收标准（给定…当…则…）</th><th>判定方式</th></tr></thead>
       <tbody>
-        <tr><td>给定 10 个声明，当看第 10 个场景的提交（2b），则只含 1 个声明 + 1 条 smoke + 1 行枚举</td><td><code>git show --stat</code></td></tr>
+        <tr><td>给定 10 个声明，当看第 10 个场景的提交（2b），则源码只含 1 个声明 + 1 条 smoke + 1 行枚举；另含生成的 baseline 与测试清单</td><td><code>git show --stat</code></td></tr>
         <tr><td>给定旧路径已收口，当跑 4 条 grep，则全部为空</td><td>见 plan2 步骤 3</td></tr>
         <tr><td>给定声明齐全，当启动应用，则日志为 <code>10 declarations, 8 checks, 0 violations</code></td><td>启动日志</td></tr>
       </tbody>

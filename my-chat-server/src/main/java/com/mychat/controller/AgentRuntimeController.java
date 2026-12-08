@@ -1,8 +1,12 @@
 package com.mychat.controller;
 
 import com.mychat.agent.api.AgentRunResult;
+import com.mychat.agent.api.AgentScenarioDeclaration;
+import com.mychat.agent.api.AgentScenarioId;
+import com.mychat.agent.api.AgentScenarioProfile;
 import com.mychat.agent.persistence.AgentRunRepository;
 import com.mychat.agent.runtime.AgentRuntime;
+import com.mychat.agent.runtime.ScenarioProfileRegistry;
 import com.mychat.agent.trace.PublicProgressQueryService;
 import com.mychat.entity.dto.AgentApprovalDecisionRequest;
 import com.mychat.entity.po.AgentApproval;
@@ -21,7 +25,11 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.util.ArrayList;
+import java.util.EnumMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 
 /**
  * Agent Run 只读查询与审批/取消/恢复入口。
@@ -35,14 +43,32 @@ public class AgentRuntimeController {
     private final AgentRunRepository repository;
     private final PublicProgressQueryService progressQuery;
     private final AgentRuntime runtime;
+    private final ScenarioProfileRegistry profiles;
 
-    /** 注入查询仓库、公开时间线与 Runtime。 */
+    /** 注入查询仓库、公开时间线、Runtime 与场景目录。 */
     public AgentRuntimeController(AgentRunRepository repository,
                                   PublicProgressQueryService progressQuery,
-                                  AgentRuntime runtime) {
+                                  AgentRuntime runtime,
+                                  ScenarioProfileRegistry profiles) {
         this.repository = repository;
         this.progressQuery = progressQuery;
         this.runtime = runtime;
+        this.profiles = profiles;
+    }
+
+    /** 场景目录：只返回 id、预算、策略 id 与 smoke 标识，不返回约束/规则正文。 */
+    @GetMapping("/scenarios")
+    public List<ScenarioView> scenarios() {
+        Map<AgentScenarioId, String> smokeCases = new EnumMap<>(AgentScenarioId.class);
+        for (AgentScenarioDeclaration declaration : profiles.declarations()) {
+            smokeCases.put(declaration.profile().scenarioId(), declaration.smokeCaseId());
+        }
+        List<ScenarioView> views = new ArrayList<>();
+        for (AgentScenarioId scenarioId : AgentScenarioId.values()) {
+            AgentScenarioProfile profile = profiles.require(scenarioId);
+            views.add(ScenarioView.from(profile, smokeCases.getOrDefault(scenarioId, "")));
+        }
+        return views;
     }
 
     /** 条件查询 Run 列表。 */
@@ -95,5 +121,38 @@ public class AgentRuntimeController {
     @PostMapping("/runs/{runId}/resume")
     public AgentRunResult resume(@PathVariable String runId) {
         return runtime.resume(runId);
+    }
+
+    /** 场景目录条目；只暴露可公开的声明元数据。 */
+    public record ScenarioView(
+            String id,
+            String version,
+            Set<String> allowedActions,
+            Set<String> allowedTools,
+            int maxSteps,
+            int maxToolCalls,
+            String answerPolicy,
+            String qualityPolicy,
+            String workflowStrategy,
+            boolean hasSystemConstraint,
+            boolean hasPlannerGuidance,
+            String smokeCaseId) {
+
+        /** 从 Profile 投影，布尔位表示是否声明了正文。 */
+        static ScenarioView from(AgentScenarioProfile profile, String smokeCaseId) {
+            return new ScenarioView(
+                    profile.scenarioId().name(),
+                    profile.version(),
+                    profile.allowedActions(),
+                    profile.allowedTools(),
+                    profile.maxSteps(),
+                    profile.maxToolCalls(),
+                    profile.answerPolicy(),
+                    profile.qualityPolicy(),
+                    profile.workflowStrategy(),
+                    !profile.systemConstraint().isBlank(),
+                    !profile.plannerGuidance().isBlank(),
+                    smokeCaseId);
+        }
     }
 }

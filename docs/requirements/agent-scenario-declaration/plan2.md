@@ -149,7 +149,7 @@ plan1 铺好了地基：Profile 有三个可承载场景知识的字段、启动
 | 1 | 给定 plan2 完成，当跑黄金数据测试，则 16 份快照与 plan1 逐字相同 | `-Dtest=ScenarioPlanDataGoldenTest` | 1 |
 | 2 | 给定 25 条既有评测，当跑 baseline 闸门，则既有行零变化、只多 2 行 | `git diff -- src/test/resources/agent-eval/baseline.json` | 2 |
 | 3 | 给定 10 个真实 Profile，当跑装配冒烟，则 10 个全部 `SUCCEEDED`、known gap 为空 | `-Dtest=ScenarioAssemblySmokeTest` | 2 |
-| 4 | 给定新增 `ContractReviewScenario`（提交 2b），当看该提交 diff，则只含 1 个声明 + 1 条 smoke + 1 行枚举，共 3 个文件 | `git show --stat <commit 2b>` | 2 |
+| 4 | 给定新增 `ContractReviewScenario`（提交 2b），当看该提交 diff，则源码只含 1 个声明 + 1 条 smoke + 1 行枚举；另含生成的 baseline 与测试清单 | `git show --stat <commit 2b>` | 2 |
 | 5 | 给定旧路径已删，当跑 4 条收口 grep，则全部为空 | 见步骤 3 的 4 条命令 | 3 |
 | 6 | 给定应用启动，当日志输出，则为 `10 declarations, 8 checks, 0 violations` | 启动日志 | 3 |
 | 7 | 给定调用端点，当 `GET /ai/agent/scenarios`，则返回 10 行且字段齐全 | `curl` + 人工核对 | 4 |

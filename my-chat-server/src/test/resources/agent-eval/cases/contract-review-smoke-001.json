@@ -1,0 +1,33 @@
+{
+  "id": "contract-review-smoke-001",
+  "scenario": "CONTRACT_REVIEW",
+  "layer": "L1",
+  "goal": "合同审阅场景只靠声明即可完成",
+  "actions": ["general"],
+  "tools": [],
+  "maxSteps": 3,
+  "maxToolCalls": 2,
+  "parameters": {},
+  "stubTurns": [
+    {
+      "response": {
+        "actionId": "",
+        "instruction": "",
+        "parameters": {},
+        "finish": true,
+        "finalOutput": "ok",
+        "reason": "done"
+      },
+      "promptTokens": 40,
+      "completionTokens": 10,
+      "model": "stub-model"
+    }
+  ],
+  "expect": {
+    "status": "SUCCEEDED",
+    "terminationReason": "DECISION_FINISH",
+    "failureCode": "DECISION_FINISH",
+    "maxSteps": 1,
+    "minTokens": 50
+  }
+}

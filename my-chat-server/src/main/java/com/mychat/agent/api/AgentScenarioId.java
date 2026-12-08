@@ -10,5 +10,6 @@ public enum AgentScenarioId {
     MARKET_ANALYSIS,
     ROLEPLAY,
     INTERVIEWER,
-    WORKSPACE_AUDIT
+    WORKSPACE_AUDIT,
+    CONTRACT_REVIEW
 }

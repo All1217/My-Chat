@@ -1,19 +1,19 @@
 package com.mychat.agent.runtime;
 
+import com.mychat.agent.api.AgentScenarioId;
 import com.mychat.agent.api.AgentScenarioProfile;
+import com.mychat.agent.scenario.ScenarioDeclarations;
 import org.junit.jupiter.api.Test;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/** 场景 Profile 工具隔离测试。 */
+/** 场景 Profile 工具隔离测试：从声明读取。 */
 class AgentProfileIsolationTest {
-
-    private final AgentRuntimeConfiguration configuration = new AgentRuntimeConfiguration();
 
     /** MAIN_CHAT 不可看到 papertrade 工具。 */
     @Test
     void mainChatShouldNotExposePaperTradeTools() {
-        AgentScenarioProfile profile = configuration.mainChatRuntimeProfile();
+        AgentScenarioProfile profile = profile(AgentScenarioId.MAIN_CHAT);
 
         assertThat(profile.allowedTools())
                 .contains("file", "web-search", "mcp", "shell")
@@ -24,7 +24,7 @@ class AgentProfileIsolationTest {
     /** ROLEPLAY 不可看到文件、搜索或 MCP。 */
     @Test
     void roleplayShouldNotExposeExternalTools() {
-        AgentScenarioProfile profile = configuration.roleplayRuntimeProfile();
+        AgentScenarioProfile profile = profile(AgentScenarioId.ROLEPLAY);
 
         assertThat(profile.allowedTools()).isEmpty();
         assertThat(profile.allowedActions()).containsExactly("roleplay");
@@ -32,10 +32,10 @@ class AgentProfileIsolationTest {
         assertThat(profile.qualityPolicy()).isEqualTo("none");
     }
 
-    /** MARKET_ANALYSIS 只看到网页研究，不依赖主聊天 search 动作。 */
+    /** MARKET_ANALYSIS 只看网页研究，不依赖主聊天 search 动作。 */
     @Test
     void marketAnalysisShouldUseDedicatedResearchCapability() {
-        AgentScenarioProfile profile = configuration.marketAnalysisRuntimeProfile();
+        AgentScenarioProfile profile = profile(AgentScenarioId.MARKET_ANALYSIS);
 
         assertThat(profile.allowedActions()).contains("market_research", "general")
                 .doesNotContain("search", "file", "shell");
@@ -46,10 +46,10 @@ class AgentProfileIsolationTest {
     /** 搜集员/交易员可挂写工具；仍隔离文件与通用 MCP。 */
     @Test
     void paperProfilesShouldExposeDomainWriteToolsWithoutFileOrGenericMcp() {
-        AgentScenarioProfile research = configuration.paperResearchRuntimeProfile();
-        AgentScenarioProfile trader = configuration.paperTraderRuntimeProfile();
-        AgentScenarioProfile analyst = configuration.paperWarehouseAnalystRuntimeProfile();
-        AgentScenarioProfile evaluator = configuration.paperTradeEvaluatorRuntimeProfile();
+        AgentScenarioProfile research = profile(AgentScenarioId.PAPER_RESEARCH);
+        AgentScenarioProfile trader = profile(AgentScenarioId.PAPER_TRADER);
+        AgentScenarioProfile analyst = profile(AgentScenarioId.PAPER_WAREHOUSE_ANALYST);
+        AgentScenarioProfile evaluator = profile(AgentScenarioId.PAPER_TRADE_EVALUATOR);
 
         assertThat(research.allowedTools())
                 .contains("paper-market", "paper-research-feed", "paper-strategy",
@@ -74,11 +74,16 @@ class AgentProfileIsolationTest {
     /** 面试官使用独立上下文、Memory、质量和回答策略。 */
     @Test
     void interviewerShouldDeclareIndependentPolicies() {
-        AgentScenarioProfile profile = configuration.interviewerRuntimeProfile();
+        AgentScenarioProfile profile = profile(AgentScenarioId.INTERVIEWER);
 
         assertThat(profile.contextPolicy()).isEqualTo("interviewer");
         assertThat(profile.memoryPolicy()).isEqualTo("isolated-conversation");
         assertThat(profile.qualityPolicy()).isEqualTo("score-review");
         assertThat(profile.answerPolicy()).isEqualTo("interview-score");
+    }
+
+    /** 从声明取 Profile。 */
+    private static AgentScenarioProfile profile(AgentScenarioId scenarioId) {
+        return ScenarioDeclarations.profile(scenarioId);
     }
 }

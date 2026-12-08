@@ -3,33 +3,38 @@ package com.mychat.agent.runtime;
 import com.mychat.agent.api.AgentScenarioId;
 import com.mychat.agent.api.AgentScenarioProfile;
 import com.mychat.agent.context.ScenarioContextFactory;
+import com.mychat.agent.scenario.MainChatScenario;
+import com.mychat.agent.scenario.PaperTraderScenario;
+import com.mychat.agent.scenario.RoleplayScenario;
+import com.mychat.agent.scenario.ScenarioDeclarations;
 import org.junit.jupiter.api.Test;
 
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/** Planner 规则与系统约束的双源解析：字段为空时必须回落旧逻辑。 */
+/** Planner 规则与系统约束全部来自声明，不再有旧逻辑回落。 */
 class ScenarioPlanRulesTest {
 
-    private final AgentRuntimeConfiguration configuration = new AgentRuntimeConfiguration();
-
-    /** PAPER 场景在字段为空时仍渲染旧规则，非 PAPER 为空。 */
+    /** PAPER 场景读声明里的整段规则。 */
     @Test
-    void shouldRenderLegacyGuidanceWhenFieldEmpty() {
-        assertThat(ScenarioPlanRules.guidance(configuration.paperTraderRuntimeProfile()))
+    void shouldReadGuidanceFromDeclaration() {
+        AgentScenarioProfile trader = new PaperTraderScenario().profile();
+        assertThat(ScenarioPlanRules.guidance(trader))
                 .contains("【PAPER 强制规则】")
                 .contains("paper_trade_review")
                 .contains("200");
-        assertThat(ScenarioPlanRules.guidance(configuration.paperResearchRuntimeProfile()))
-                .contains("paper_research");
-        assertThat(ScenarioPlanRules.guidance(configuration.paperWarehouseAnalystRuntimeProfile()))
+
+        AgentScenarioProfile warehouse = ScenarioDeclarations.profile(
+                AgentScenarioId.PAPER_WAREHOUSE_ANALYST);
+        assertThat(ScenarioPlanRules.guidance(warehouse))
                 .contains("updateValueTier")
                 .contains("4. 票仓分析");
-        assertThat(ScenarioPlanRules.guidance(configuration.mainChatRuntimeProfile())).isEmpty();
+
+        assertThat(ScenarioPlanRules.guidance(new MainChatScenario().profile())).isEmpty();
     }
 
-    /** 声明了规则与上限时优先使用声明。 */
+    /** 自定义规则优先于任何默认值。 */
     @Test
     void shouldHonorDeclaredGuidanceAndLimit() {
         AgentScenarioProfile profile = AgentScenarioProfile.builder(AgentScenarioId.MAIN_CHAT)
@@ -41,35 +46,32 @@ class ScenarioPlanRulesTest {
         assertThat(ScenarioPlanRules.finalOutputLimit(profile)).isEqualTo(10);
     }
 
-    /** 旧上限只对 PAPER 四场景生效。 */
+    /** 输出上限只由声明决定。 */
     @Test
-    void shouldDefaultLimitOnlyForPaperScenarios() {
-        assertThat(ScenarioPlanRules.finalOutputLimit(configuration.paperTraderRuntimeProfile()))
+    void shouldReadLimitFromDeclaration() {
+        assertThat(ScenarioPlanRules.finalOutputLimit(new PaperTraderScenario().profile()))
                 .isEqualTo(200);
-        assertThat(ScenarioPlanRules.finalOutputLimit(configuration.marketAnalysisRuntimeProfile()))
-                .isZero();
-        assertThat(ScenarioPlanRules.finalOutputLimit(configuration.mainChatRuntimeProfile()))
+        assertThat(ScenarioPlanRules.finalOutputLimit(new MainChatScenario().profile()))
                 .isZero();
     }
 
-    /** 约束字段为空时沿用旧的内置约束表，渲染结果不变。 */
+    /** 系统约束来自声明。 */
     @Test
-    void shouldKeepLegacyConstraintWhenFieldEmpty() {
+    void shouldRenderDeclaredConstraint() {
         String rendered = new ScenarioContextFactory().render(
-                configuration.paperTraderRuntimeProfile(), "GOAL", "", Map.of());
+                new PaperTraderScenario().profile(), "GOAL", "", Map.of());
 
         assertThat(rendered).contains("生成决策后优先 recordAiDecisions");
-        assertThat(rendered).doesNotContain("CUSTOM");
     }
 
-    /** 约束字段非空时覆盖内置约束。 */
+    /** 未声明约束时回落通用默认句。 */
     @Test
-    void shouldUseDeclaredConstraintWhenPresent() {
+    void shouldUseDefaultConstraintWhenBlank() {
         AgentScenarioProfile profile = AgentScenarioProfile.builder(AgentScenarioId.MAIN_CHAT)
-                .systemConstraint("CUSTOM")
                 .build();
 
         assertThat(new ScenarioContextFactory().render(profile, "GOAL", "", Map.of()))
-                .contains("【系统约束】CUSTOM");
+                .contains("【系统约束】遵守 Profile 白名单。");
+        assertThat(new RoleplayScenario().profile().systemConstraint()).isNotBlank();
     }
 }

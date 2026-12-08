@@ -1,19 +1,26 @@
 package com.mychat.agent.runtime;
 
+import com.mychat.agent.api.AgentScenarioDeclaration;
 import com.mychat.agent.api.AgentScenarioId;
 import com.mychat.agent.api.AgentScenarioProfile;
 import com.mychat.agent.quality.AgentQualityPolicyRegistry;
 import com.mychat.agent.tool.ToolCatalog;
 import com.mychat.config.AgentApprovalProperties;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
+import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Set;
 
-/** 启动期校验 Profile、Action 与工具组注册一致性，避免配置漂移。 */
+/** 启动期校验声明、Action 与工具组注册一致性，避免配置漂移。 */
 @Component
 public class AgentProfileConsistencyChecker {
+
+    private static final Logger log =
+            LoggerFactory.getLogger(AgentProfileConsistencyChecker.class);
 
     /** 一次校验覆盖：枚举覆盖、动作、工具组、allowedTools、答复/质量/工作流策略与 ask-tools。 */
     public AgentProfileConsistencyChecker(
@@ -79,15 +86,30 @@ public class AgentProfileConsistencyChecker {
             }
         }
 
-        // 4. 最后校验枚举完备性：漏注册的场景在启动期就暴露
+        // 4. 枚举完备性：漏注册的场景在启动期就暴露
+        List<AgentScenarioProfile> declared = declaredProfiles(profiles);
         Set<AgentScenarioId> registered = EnumSet.noneOf(AgentScenarioId.class);
-        for (AgentScenarioProfile profile : profiles.all()) {
+        for (AgentScenarioProfile profile : declared) {
             registered.add(profile.scenarioId());
         }
         for (AgentScenarioId scenarioId : AgentScenarioId.values()) {
             if (!registered.contains(scenarioId)) {
-                throw new IllegalStateException("场景 " + scenarioId + " 未注册 Agent Profile");
+                throw new IllegalStateException("场景 " + scenarioId + " 未注册 Agent 声明");
             }
         }
+
+        log.info("scenario catalog: {} declarations, 8 checks, 0 violations", declared.size());
+    }
+
+    /** 优先用声明集校验；兼容只有 Profile 的测试装配。 */
+    private static List<AgentScenarioProfile> declaredProfiles(ScenarioProfileRegistry profiles) {
+        if (profiles.declarations().isEmpty()) {
+            return new ArrayList<>(profiles.all());
+        }
+        List<AgentScenarioProfile> declared = new ArrayList<>();
+        for (AgentScenarioDeclaration declaration : profiles.declarations()) {
+            declared.add(declaration.profile());
+        }
+        return declared;
     }
 }

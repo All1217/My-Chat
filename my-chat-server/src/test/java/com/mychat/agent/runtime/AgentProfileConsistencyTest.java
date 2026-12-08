@@ -2,10 +2,12 @@ package com.mychat.agent.runtime;
 
 import com.mychat.agent.api.AgentAction;
 import com.mychat.agent.api.AgentRunRequest;
+import com.mychat.agent.api.AgentScenarioDeclaration;
 import com.mychat.agent.api.AgentScenarioId;
 import com.mychat.agent.api.AgentScenarioProfile;
 import com.mychat.agent.api.AgentStepResult;
 import com.mychat.agent.quality.AgentQualityPolicyRegistry;
+import com.mychat.agent.scenario.ScenarioDeclarations;
 import com.mychat.agent.tool.ToolCatalog;
 import com.mychat.apps.papertrade.tools.PaperDecisionTools;
 import com.mychat.apps.papertrade.tools.PaperDecisionWriteTools;
@@ -42,20 +44,16 @@ class AgentProfileConsistencyTest {
 
     private final AgentRuntimeConfiguration configuration = new AgentRuntimeConfiguration();
 
-    /** 生产 AnswerPolicy / QualityPolicy bean 能解析 8 个 Profile 的策略 id。 */
+    /** 生产 AnswerPolicy / QualityPolicy bean 能解析所有制品的策略 id。 */
     @Test
     void shouldResolveRealPolicyBeans() {
         List<AgentScenarioProfile> profiles = allProfiles();
-        AnswerPolicyRegistry answers = new AnswerPolicyRegistry(List.of(
-                new MainChatAnswerPolicy(),
-                new DirectAnswerPolicy(),
-                configuration.paperWarehouseAnalystAnswerPolicy(),
-                configuration.paperTradeEvaluatorAnswerPolicy(),
-                configuration.marketEvidenceAnswerPolicy(),
-                configuration.roleplayAnswerPolicy(),
-                configuration.interviewScoreAnswerPolicy(),
-                configuration.paperResearchAnswerPolicy(),
-                configuration.paperTraderAnswerPolicy()));
+        List<AnswerPolicy> policyList = new ArrayList<>(List.of(
+                new MainChatAnswerPolicy(), new DirectAnswerPolicy()));
+        for (AgentScenarioDeclaration declaration : ScenarioDeclarations.all()) {
+            declaration.additionalAnswerPolicy().ifPresent(policyList::add);
+        }
+        AnswerPolicyRegistry answers = new AnswerPolicyRegistry(policyList);
         AgentQualityPolicyRegistry qualities = new AgentQualityPolicyRegistry(List.of(
                 configuration.noneAgentQualityPolicy(),
                 configuration.mainChatAgentQualityPolicy(),
@@ -288,16 +286,8 @@ class AgentProfileConsistencyTest {
         };
     }
 
-    /** 8 个正式场景。 */
+    /** 当前全部正式场景。 */
     private List<AgentScenarioProfile> allProfiles() {
-        return List.of(
-                configuration.mainChatRuntimeProfile(),
-                configuration.roleplayRuntimeProfile(),
-                configuration.marketAnalysisRuntimeProfile(),
-                configuration.interviewerRuntimeProfile(),
-                configuration.paperResearchRuntimeProfile(),
-                configuration.paperTraderRuntimeProfile(),
-                configuration.paperWarehouseAnalystRuntimeProfile(),
-                configuration.paperTradeEvaluatorRuntimeProfile());
+        return ScenarioDeclarations.profiles();
     }
 }

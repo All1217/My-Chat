@@ -1,0 +1,50 @@
+package com.mychat.agent.scenario;
+
+import com.mychat.agent.api.AgentScenarioDeclaration;
+import com.mychat.agent.api.AgentScenarioId;
+import com.mychat.agent.api.AgentScenarioProfile;
+import com.mychat.agent.runtime.AnswerPolicy;
+import com.mychat.agent.runtime.ObservationAnswerPolicy;
+import org.springframework.stereotype.Component;
+
+import java.util.Optional;
+import java.util.Set;
+
+/** 角色扮演场景：无工具推理，独立上下文与记忆。 */
+@Component
+public final class RoleplayScenario implements AgentScenarioDeclaration {
+
+    private static final AgentScenarioProfile PROFILE = AgentScenarioProfile
+            .builder(AgentScenarioId.ROLEPLAY)
+            .version("phase5-v1")
+            .allowedActions(Set.of("roleplay"))
+            .allowedTools(Set.of())
+            .maxSteps(4)
+            .maxToolCalls(0)
+            .outputType("text")
+            .answerPolicy("roleplay")
+            .workflowStrategy("chain")
+            .memoryPolicy("isolated-conversation")
+            .contextPolicy("roleplay")
+            .qualityPolicy("none")
+            .systemConstraint("严格保持角色设定；不得调用文件、搜索或 MCP 工具。")
+            .build();
+
+    /** 返回声明的 Profile。 */
+    @Override
+    public AgentScenarioProfile profile() {
+        return PROFILE;
+    }
+
+    /** 角色扮演 smoke 用例。 */
+    @Override
+    public String smokeCaseId() {
+        return "roleplay-smoke-001";
+    }
+
+    /** 具名答复策略。 */
+    @Override
+    public Optional<AnswerPolicy> additionalAnswerPolicy() {
+        return Optional.of(new ObservationAnswerPolicy("roleplay"));
+    }
+}

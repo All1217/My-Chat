@@ -8,12 +8,14 @@ import com.mychat.agent.api.AgentScenarioId;
 import com.mychat.agent.api.AgentScenarioProfile;
 import com.mychat.agent.api.AgentStepResult;
 import com.mychat.agent.quality.AgentQualityPolicyRegistry;
+import com.mychat.agent.scenario.MainChatScenario;
 import com.mychat.agent.tool.ToolCatalog;
 import com.mychat.config.AgentApprovalProperties;
 import org.junit.jupiter.api.Test;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.ComponentScan;
 import org.springframework.context.annotation.Configuration;
 
 import java.util.ArrayList;
@@ -28,7 +30,8 @@ import static org.mockito.Mockito.when;
 class ScenarioWiringSpringTest {
 
     private final ApplicationContextRunner runner = new ApplicationContextRunner()
-            .withUserConfiguration(AgentRuntimeConfiguration.class, Wiring.class)
+            .withUserConfiguration(
+                    AgentRuntimeConfiguration.class, DeclarationScan.class, Wiring.class)
             .withBean(ScenarioProfileRegistry.class)
             .withBean(AnswerPolicyRegistry.class)
             .withBean(AgentQualityPolicyRegistry.class)
@@ -70,6 +73,12 @@ class ScenarioWiringSpringTest {
                 });
     }
 
+    /** 扫描 agent.scenario 下的 8 个声明组件。 */
+    @Configuration
+    @ComponentScan(basePackageClasses = MainChatScenario.class)
+    static class DeclarationScan {
+    }
+
     /** 只为上下文提供无 DB 依赖的替身。 */
     @Configuration
     static class Wiring {
@@ -106,10 +115,10 @@ class ScenarioWiringSpringTest {
 
         /** 覆盖全部 allowedActions 的哑动作注册表。 */
         @Bean
-        ActionRegistry actionRegistry(List<AgentScenarioProfile> profiles) {
+        ActionRegistry actionRegistry(ScenarioProfileRegistry registry) {
             List<AgentActionHandler> handlers = new ArrayList<>();
             Set<String> seen = new LinkedHashSet<>();
-            for (AgentScenarioProfile profile : profiles) {
+            for (AgentScenarioProfile profile : registry.all()) {
                 for (String actionId : profile.allowedActions()) {
                     if (seen.add(actionId)) {
                         handlers.add(handler(actionId));
@@ -121,9 +130,9 @@ class ScenarioWiringSpringTest {
 
         /** 覆盖全部 allowedTools 的工具目录替身。 */
         @Bean
-        ToolCatalog toolCatalog(List<AgentScenarioProfile> profiles) {
+        ToolCatalog toolCatalog(ScenarioProfileRegistry registry) {
             Set<String> ids = new LinkedHashSet<>();
-            for (AgentScenarioProfile profile : profiles) {
+            for (AgentScenarioProfile profile : registry.all()) {
                 ids.addAll(profile.allowedTools());
             }
             ToolCatalog catalog = mock(ToolCatalog.class);

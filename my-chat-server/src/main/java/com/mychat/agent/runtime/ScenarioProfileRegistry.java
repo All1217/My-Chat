@@ -12,17 +12,22 @@ import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
 
-/** 按场景解析并校验 Agent Profile。 */
+/** 按场景解析并校验 Agent Profile；生产只收声明，测试可用静态工厂注入 Profile。 */
 @Component
 public class ScenarioProfileRegistry {
 
     private final Map<AgentScenarioId, AgentScenarioProfile> profiles;
     private final Collection<AgentScenarioDeclaration> declarations;
 
-    /** 同时收集声明与旧 Profile；plan1 声明列表为空，plan2 才迁入。 */
+    /** 生产装配：只收集场景声明。 */
     @Autowired
-    public ScenarioProfileRegistry(List<AgentScenarioDeclaration> declarations,
-                                   List<AgentScenarioProfile> profiles) {
+    public ScenarioProfileRegistry(List<AgentScenarioDeclaration> declarations) {
+        this(declarations, List.of());
+    }
+
+    /** 内部双源构造：仅供静态工厂复用。 */
+    private ScenarioProfileRegistry(List<AgentScenarioDeclaration> declarations,
+                                    List<AgentScenarioProfile> profiles) {
         Map<AgentScenarioId, AgentScenarioProfile> indexed = new EnumMap<>(AgentScenarioId.class);
         List<AgentScenarioDeclaration> accepted = new ArrayList<>();
         for (AgentScenarioDeclaration declaration : declarations == null
@@ -38,9 +43,15 @@ public class ScenarioProfileRegistry {
         this.declarations = List.copyOf(accepted);
     }
 
-    /** 测试与 plan1 兼容入口：只传 Profile。 */
-    public ScenarioProfileRegistry(List<AgentScenarioProfile> profiles) {
-        this(List.of(), profiles);
+    /** 测试入口：只有 Profile 时包装成匿名声明。 */
+    public static ScenarioProfileRegistry ofProfiles(List<AgentScenarioProfile> profiles) {
+        return new ScenarioProfileRegistry(List.of(), profiles);
+    }
+
+    /** 测试入口：声明与 Profile 同时存在，用于验证重复 ID 失败。 */
+    public static ScenarioProfileRegistry of(List<AgentScenarioDeclaration> declarations,
+                                             List<AgentScenarioProfile> profiles) {
+        return new ScenarioProfileRegistry(declarations, profiles);
     }
 
     /** 索引单个 Profile，重复即失败。 */
@@ -68,7 +79,7 @@ public class ScenarioProfileRegistry {
         return profiles.values();
     }
 
-    /** 返回已登记的声明；plan2 用它派生 AnswerPolicy 与覆盖检查。 */
+    /** 返回已登记的声明；供答复策略派生与覆盖检查使用。 */
     public Collection<AgentScenarioDeclaration> declarations() {
         return declarations;
     }

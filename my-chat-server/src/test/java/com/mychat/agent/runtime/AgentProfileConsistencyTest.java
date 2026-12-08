@@ -39,7 +39,7 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
-/** 启动期 8 类引用校验：正向接受 8 个生产 Profile，反向逐个拦截漏改。 */
+/** 启动期 8 类引用校验：正向接受 10 个生产 Profile，反向逐个拦截漏改。 */
 class AgentProfileConsistencyTest {
 
     private final AgentRuntimeConfiguration configuration = new AgentRuntimeConfiguration();
@@ -65,7 +65,7 @@ class AgentProfileConsistencyTest {
                 .doesNotThrowAnyException();
     }
 
-    /** 8 个生产 Profile 必须全部通过。 */
+    /** 10 个生产 Profile 必须全部通过。 */
     @Test
     void shouldAcceptAllProductionProfiles() {
         List<AgentScenarioProfile> profiles = allProfiles();
@@ -158,7 +158,7 @@ class AgentProfileConsistencyTest {
             ToolCatalog catalog, AnswerPolicyRegistry answers,
             AgentQualityPolicyRegistry qualities, WorkflowRunner workflows) {
         return new AgentProfileConsistencyChecker(
-                new ScenarioProfileRegistry(profiles), new ActionRegistry(actions), catalog,
+                ScenarioProfileRegistry.ofProfiles(profiles), new ActionRegistry(actions), catalog,
                 new AgentApprovalProperties(), answers, qualities, workflows);
     }
 

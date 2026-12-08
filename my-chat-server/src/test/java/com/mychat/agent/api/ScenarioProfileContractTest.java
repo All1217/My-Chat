@@ -78,9 +78,4 @@ class ScenarioProfileContractTest {
     private static AgentScenarioProfile profile(AgentScenarioId scenarioId) {
         return ScenarioDeclarations.profile(scenarioId);
     }
-
-    /** 8 个既有场景的 Profile 列表。 */
-    private List<AgentScenarioProfile> allProfiles() {
-        return ScenarioDeclarations.profiles();
-    }
 }

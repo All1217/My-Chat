@@ -19,10 +19,9 @@ import com.mychat.agent.runtime.AnswerPolicyRegistry;
 import com.mychat.agent.runtime.DirectAnswerPolicy;
 import com.mychat.agent.runtime.LoopGuard;
 import com.mychat.agent.runtime.MainChatAnswerPolicy;
-import com.mychat.agent.runtime.ObservationAnswerPolicy;
-import com.mychat.agent.runtime.PaperBatchAnswerPolicy;
 import com.mychat.agent.runtime.ScenarioCompletionPolicyRegistry;
 import com.mychat.agent.runtime.StructuredDecisionEngine;
+import com.mychat.agent.scenario.ScenarioDeclarations;
 import com.mychat.agent.trace.AgentTracePublisher;
 import com.mychat.config.AgentApprovalProperties;
 import org.junit.jupiter.api.Test;
@@ -37,9 +36,9 @@ import java.util.Set;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * 装配冒烟：用生产 Profile 跑真实 AgentLoop，验证预算与白名单能走通。
+ * 装配冒烟：用生产声明 Profile 跑真实 AgentLoop，验证预算与白名单能走通。
  *
- * <p>ROLEPLAY / INTERVIEWER 的 maxToolCalls=0 会让动作后必然超预算，plan2 修复后清空 KNOWN_GAPS。
+ * <p>10 个场景全部应成功；plan1 的 ROLEPLAY / INTERVIEWER 预算缺口已在 plan2 修正。
  */
 class ScenarioAssemblySmokeTest {
 
@@ -98,24 +97,16 @@ class ScenarioAssemblySmokeTest {
         return handlers;
     }
 
-    /** 按 Profile 的 answerPolicy 装配最小策略集；PAPER 场景用生产批量策略。 */
+    /** 按声明装配策略：组件策略 + 该场景声明提供的附加策略。 */
     private static List<com.mychat.agent.runtime.AnswerPolicy> answerPolicies(
             AgentScenarioProfile profile) {
-        List<com.mychat.agent.runtime.AnswerPolicy> policies = new ArrayList<>();
-        policies.add(new MainChatAnswerPolicy());
-        policies.add(new DirectAnswerPolicy());
-        String id = profile.answerPolicy();
-        switch (profile.scenarioId()) {
-            case PAPER_RESEARCH -> policies.add(
-                    new PaperBatchAnswerPolicy(id, Set.of("paper_research")));
-            case PAPER_TRADER -> policies.add(
-                    new PaperBatchAnswerPolicy(id, Set.of("paper_trade_review")));
-            default -> {
-                if (!"main-chat".equals(id) && !"direct".equals(id)) {
-                    policies.add(new ObservationAnswerPolicy(id));
-                }
-            }
-        }
+        List<com.mychat.agent.runtime.AnswerPolicy> policies = new ArrayList<>(List.of(
+                new MainChatAnswerPolicy(), new DirectAnswerPolicy()));
+        ScenarioDeclarations.all().stream()
+                .filter(declaration -> declaration.profile().scenarioId() == profile.scenarioId())
+                .findFirst()
+                .flatMap(declaration -> declaration.additionalAnswerPolicy())
+                .ifPresent(policies::add);
         return policies;
     }
 

@@ -36,7 +36,7 @@ class AgentRegistryTest {
         AgentScenarioProfile profile = new AgentScenarioProfile(
                 AgentScenarioId.MAIN_CHAT, "test", Set.of("missing"),
                 Set.of(), 2, 0, "text", "direct");
-        ScenarioProfileRegistry profiles = new ScenarioProfileRegistry(List.of(profile));
+        ScenarioProfileRegistry profiles = ScenarioProfileRegistry.ofProfiles(List.of(profile));
 
         assertThatThrownBy(() -> new AgentProfileConsistencyChecker(
                 profiles, new ActionRegistry(List.of()),
@@ -73,7 +73,7 @@ class AgentRegistryTest {
         AgentScenarioProfile profile = new AgentScenarioProfile(
                 AgentScenarioId.MAIN_CHAT, "test", Set.of("paper_research"),
                 Set.of(), 2, 0, "text", "direct");
-        ScenarioProfileRegistry profiles = new ScenarioProfileRegistry(List.of(profile));
+        ScenarioProfileRegistry profiles = ScenarioProfileRegistry.ofProfiles(List.of(profile));
         ToolCatalog catalog = mock(ToolCatalog.class);
         when(catalog.ids()).thenReturn(Set.of("paper-note-batch"));
 
@@ -91,7 +91,7 @@ class AgentRegistryTest {
         AgentScenarioProfile profile = new AgentScenarioProfile(
                 AgentScenarioId.MAIN_CHAT, "test", Set.of("general"),
                 Set.of(), 2, 0, "text", "direct");
-        ScenarioProfileRegistry profiles = new ScenarioProfileRegistry(List.of(profile));
+        ScenarioProfileRegistry profiles = ScenarioProfileRegistry.ofProfiles(List.of(profile));
         ToolCatalog catalog = mock(ToolCatalog.class);
         when(catalog.ids()).thenReturn(Set.of("paper-note-batch"));
         com.mychat.config.AgentApprovalProperties approval =

@@ -142,7 +142,7 @@ public class StructuredDecisionEngine implements DecisionEngine {
             }
             int outputLimit = ScenarioPlanRules.finalOutputLimit(context.profile());
             if (outputLimit > 0 && decision.finalOutput().length() > outputLimit) {
-                return "PAPER 场景 finish 时 finalOutput 不得超过 "
+                return "场景 finish 时 finalOutput 不得超过 "
                         + outputLimit
                         + " 字；完整批次必须留在动作观察中，finalOutput 仅写 OK";
             }

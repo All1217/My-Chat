@@ -25,7 +25,8 @@ class ScenarioDeclarationContractTest {
         for (AgentScenarioDeclaration declaration : ScenarioDeclarations.all()) {
             AgentScenarioProfile profile = declaration.profile();
             String scenario = profile.scenarioId().name().toLowerCase();
-            if (!Files.exists(DIR.resolve(scenario + ".guidance.txt"))) {
+            if (profile.scenarioId() == com.mychat.agent.api.AgentScenarioId.WORKSPACE_AUDIT
+                    || profile.scenarioId() == com.mychat.agent.api.AgentScenarioId.CONTRACT_REVIEW) {
                 continue;
             }
             assertThat(normalize(ScenarioPlanRules.guidance(profile)))
@@ -41,6 +42,27 @@ class ScenarioDeclarationContractTest {
                     .as(scenario + " limit")
                     .isEqualTo(expectedLimit(profile));
         }
+    }
+
+    /** 两个 plan2 新场景的声明值必须与计划一致。 */
+    @Test
+    void shouldDeclareNewScenarios() {
+        AgentScenarioProfile workspace = ScenarioDeclarations.profile(
+                com.mychat.agent.api.AgentScenarioId.WORKSPACE_AUDIT);
+        assertThat(workspace.allowedActions())
+                .containsExactlyInAnyOrder("general", "file");
+        assertThat(workspace.allowedTools()).containsExactly("file");
+        assertThat(workspace.maxSteps()).isEqualTo(3);
+        assertThat(workspace.maxToolCalls()).isEqualTo(2);
+        assertThat(workspace.systemConstraint()).contains("只读审计工作区");
+
+        AgentScenarioProfile contract = ScenarioDeclarations.profile(
+                com.mychat.agent.api.AgentScenarioId.CONTRACT_REVIEW);
+        assertThat(contract.allowedActions()).containsExactly("general");
+        assertThat(contract.allowedTools()).isEmpty();
+        assertThat(contract.maxSteps()).isEqualTo(3);
+        assertThat(contract.maxToolCalls()).isEqualTo(2);
+        assertThat(contract.systemConstraint()).contains("合同条款");
     }
 
     /** PAPER 四场景 200，其余不限。 */

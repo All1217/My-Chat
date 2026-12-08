@@ -9,10 +9,13 @@ public final class ScenarioPlanRules {
     private ScenarioPlanRules() {
     }
 
-    /** 返回场景的 Planner 强制规则；未声明时为空串。 */
+    /** 返回场景的 Planner 强制规则；未声明或纯空白时为空串。 */
     public static String guidance(AgentScenarioProfile profile) {
-        return profile == null || profile.plannerGuidance() == null
-                ? "" : profile.plannerGuidance();
+        if (profile == null || profile.plannerGuidance() == null
+                || profile.plannerGuidance().isBlank()) {
+            return "";
+        }
+        return profile.plannerGuidance();
     }
 
     /** 返回 finish 时 finalOutput 的字数上限；0 表示不限制。 */

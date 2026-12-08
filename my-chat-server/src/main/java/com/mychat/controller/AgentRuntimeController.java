@@ -8,6 +8,7 @@ import com.mychat.agent.persistence.AgentRunRepository;
 import com.mychat.agent.runtime.AgentRuntime;
 import com.mychat.agent.runtime.ScenarioProfileRegistry;
 import com.mychat.agent.trace.PublicProgressQueryService;
+import com.mychat.common.result.Result;
 import com.mychat.entity.dto.AgentApprovalDecisionRequest;
 import com.mychat.entity.po.AgentApproval;
 import com.mychat.entity.po.AgentRun;
@@ -58,7 +59,7 @@ public class AgentRuntimeController {
 
     /** 场景目录：只返回 id、预算、策略 id 与 smoke 标识，不返回约束/规则正文。 */
     @GetMapping("/scenarios")
-    public List<ScenarioView> scenarios() {
+    public Result<List<ScenarioView>> scenarios() {
         Map<AgentScenarioId, String> smokeCases = new EnumMap<>(AgentScenarioId.class);
         for (AgentScenarioDeclaration declaration : profiles.declarations()) {
             smokeCases.put(declaration.profile().scenarioId(), declaration.smokeCaseId());
@@ -68,7 +69,7 @@ public class AgentRuntimeController {
             AgentScenarioProfile profile = profiles.require(scenarioId);
             views.add(ScenarioView.from(profile, smokeCases.getOrDefault(scenarioId, "")));
         }
-        return views;
+        return Result.ok(views);
     }
 
     /** 条件查询 Run 列表。 */

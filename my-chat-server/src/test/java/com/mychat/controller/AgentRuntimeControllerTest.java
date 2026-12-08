@@ -37,7 +37,7 @@ class AgentRuntimeControllerTest {
     private final PublicProgressQueryService queryService = mock(PublicProgressQueryService.class);
     private final AgentRuntime runtime = mock(AgentRuntime.class);
     private final ScenarioProfileRegistry profiles =
-            new ScenarioProfileRegistry(ScenarioDeclarations.all(), List.of());
+            new ScenarioProfileRegistry(ScenarioDeclarations.all());
     private final ObjectMapper objectMapper = new ObjectMapper();
     private final MockMvc mockMvc = MockMvcBuilders.standaloneSetup(
             new AgentRuntimeController(repository, queryService, runtime, profiles)).build();
@@ -47,12 +47,12 @@ class AgentRuntimeControllerTest {
     void shouldListScenarios() throws Exception {
         mockMvc.perform(get("/ai/agent/scenarios"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.length()").value(10))
-                .andExpect(jsonPath("$[0].id").value("MAIN_CHAT"))
-                .andExpect(jsonPath("$[0].maxSteps").value(6))
-                .andExpect(jsonPath("$[0].smokeCaseId").value("main-normal-001"))
-                .andExpect(jsonPath("$[0].hasSystemConstraint").value(false))
-                .andExpect(jsonPath("$[9].id").value("CONTRACT_REVIEW"));
+                .andExpect(jsonPath("$.data.length()").value(10))
+                .andExpect(jsonPath("$.data[0].id").value("MAIN_CHAT"))
+                .andExpect(jsonPath("$.data[0].maxSteps").value(6))
+                .andExpect(jsonPath("$.data[0].smokeCaseId").value("main-normal-001"))
+                .andExpect(jsonPath("$.data[0].hasSystemConstraint").value(false))
+                .andExpect(jsonPath("$.data[9].id").value("CONTRACT_REVIEW"));
     }
 
     /** Run 列表。 */

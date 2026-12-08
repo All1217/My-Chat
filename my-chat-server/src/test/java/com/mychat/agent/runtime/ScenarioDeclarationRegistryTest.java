@@ -11,7 +11,7 @@ import java.util.Set;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-/** 声明入口：plan1 只建立空管线，plan2 才把 8 个场景迁进来。 */
+/** 声明入口：声明单独提供 Profile，且与旧 Profile 混用时拒绝重复。 */
 class ScenarioDeclarationRegistryTest {
 
     /** 声明可以单独提供 Profile。 */
@@ -19,8 +19,7 @@ class ScenarioDeclarationRegistryTest {
     void shouldIndexDeclarations() {
         AgentScenarioDeclaration declaration = () -> profile();
 
-        ScenarioProfileRegistry registry = new ScenarioProfileRegistry(
-                List.of(declaration), List.of());
+        ScenarioProfileRegistry registry = new ScenarioProfileRegistry(List.of(declaration));
 
         assertThat(registry.require(AgentScenarioId.MAIN_CHAT).scenarioId())
                 .isEqualTo(AgentScenarioId.MAIN_CHAT);
@@ -33,7 +32,7 @@ class ScenarioDeclarationRegistryTest {
     void shouldRejectDuplicateAcrossSources() {
         AgentScenarioDeclaration declaration = () -> profile();
 
-        assertThatThrownBy(() -> new ScenarioProfileRegistry(
+        assertThatThrownBy(() -> ScenarioProfileRegistry.of(
                 List.of(declaration), List.of(profile())))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("MAIN_CHAT");

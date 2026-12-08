@@ -28,8 +28,9 @@ class ScenarioPlanDataGoldenTest {
     void shouldMatchGoldenData() throws Exception {
         for (AgentScenarioProfile profile : RealScenarioProfiles.all()) {
             String scenario = profile.scenarioId().name();
-            // plan2 新增场景没有 plan1 快照，由 ScenarioDeclarationContractTest 覆盖
-            if (!Files.exists(DIR.resolve(scenario.toLowerCase() + ".guidance.txt"))) {
+            // plan2 新增场景没有 plan1 快照；8 个既有场景缺文件必须失败
+            if (profile.scenarioId() == AgentScenarioId.WORKSPACE_AUDIT
+                    || profile.scenarioId() == AgentScenarioId.CONTRACT_REVIEW) {
                 continue;
             }
             compareOrWrite(scenario, "guidance", ScenarioPlanRules.guidance(profile));

@@ -17,7 +17,8 @@ public final class ScenarioDeclarations {
             new PaperResearchScenario(),
             new PaperTraderScenario(),
             new PaperWarehouseAnalystScenario(),
-            new PaperTradeEvaluatorScenario());
+            new PaperTradeEvaluatorScenario(),
+            new WorkspaceAuditScenario());
 
     /** 工具类不实例化。 */
     private ScenarioDeclarations() {

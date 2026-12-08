@@ -17,11 +17,11 @@ class ScenarioProfileContractTest {
         assertThat(legacy(profile(AgentScenarioId.MAIN_CHAT))).isEqualTo(
                 "MAIN_CHAT|phase4-v1|file,general,retrieve_kb,search,shell|file,mcp,shell,web-search|6|8|text|main-chat|orchestrator-workers|main-conversation|main-chat|main-chat");
         assertThat(legacy(profile(AgentScenarioId.ROLEPLAY))).isEqualTo(
-                "ROLEPLAY|phase5-v1|roleplay||4|0|text|roleplay|chain|isolated-conversation|roleplay|none");
+                "ROLEPLAY|phase5-v1|roleplay||4|1|text|roleplay|chain|isolated-conversation|roleplay|none");
         assertThat(legacy(profile(AgentScenarioId.MARKET_ANALYSIS))).isEqualTo(
                 "MARKET_ANALYSIS|phase5-v1|general,market_research|web-search|6|6|market_analysis|market-evidence|orchestrator-workers|ephemeral|market-analysis|explicit-rubric");
         assertThat(legacy(profile(AgentScenarioId.INTERVIEWER))).isEqualTo(
-                "INTERVIEWER|phase5-v1|interview||5|0|interview_assessment|interview-score|chain|isolated-conversation|interviewer|score-review");
+                "INTERVIEWER|phase5-v1|interview||5|4|interview_assessment|interview-score|chain|isolated-conversation|interviewer|score-review");
         assertThat(legacy(profile(AgentScenarioId.PAPER_RESEARCH))).isEqualTo(
                 "PAPER_RESEARCH|phase5-v1|general,paper_research|mcp-crawler,paper-market,paper-note-batch,paper-research-feed,paper-strategy,web-search|8|10|research_card_batch|paper-research|orchestrator-workers|ephemeral|paper-research|explicit-rubric");
         assertThat(legacy(profile(AgentScenarioId.PAPER_TRADER))).isEqualTo(

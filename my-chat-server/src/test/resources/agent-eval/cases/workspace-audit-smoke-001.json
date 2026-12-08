@@ -1,0 +1,33 @@
+{
+  "id": "workspace-audit-smoke-001",
+  "scenario": "WORKSPACE_AUDIT",
+  "layer": "L1",
+  "goal": "工作区只读审计场景可直接完成",
+  "actions": ["general"],
+  "tools": [],
+  "maxSteps": 3,
+  "maxToolCalls": 2,
+  "parameters": {},
+  "stubTurns": [
+    {
+      "response": {
+        "actionId": "",
+        "instruction": "",
+        "parameters": {},
+        "finish": true,
+        "finalOutput": "ok",
+        "reason": "done"
+      },
+      "promptTokens": 40,
+      "completionTokens": 10,
+      "model": "stub-model"
+    }
+  ],
+  "expect": {
+    "status": "SUCCEEDED",
+    "terminationReason": "DECISION_FINISH",
+    "failureCode": "DECISION_FINISH",
+    "maxSteps": 1,
+    "minTokens": 50
+  }
+}

@@ -198,4 +198,12 @@
   "toolCalls" : 0,
   "tokens" : 50,
   "degraded" : false
+}, {
+  "id" : "workspace-audit-smoke-001",
+  "status" : "SUCCEEDED",
+  "failureCode" : "DECISION_FINISH",
+  "steps" : 0,
+  "toolCalls" : 0,
+  "tokens" : 50,
+  "degraded" : false
 } ]

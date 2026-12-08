@@ -45,11 +45,7 @@ class ScenarioAssemblySmokeTest {
 
     private static final ObjectMapper MAPPER = new ObjectMapper();
 
-    /** plan1 已知缺口：动作预算为 0，动作路径到不了 finish。 */
-    private static final Set<AgentScenarioId> KNOWN_GAPS = Set.of(
-            AgentScenarioId.ROLEPLAY, AgentScenarioId.INTERVIEWER);
-
-    /** 8 个生产 Profile 都必须能装配并跑完一轮。 */
+    /** 10 个生产 Profile 都必须能装配并跑完一轮。 */
     @Test
     void shouldRunEveryRealProfileThroughTheLoop() {
         for (AgentScenarioProfile profile : RealScenarioProfiles.all()) {
@@ -57,16 +53,9 @@ class ScenarioAssemblySmokeTest {
             String scenario = profile.scenarioId().name();
 
             assertThat(result.metrics().get("scenario")).as(scenario).isEqualTo(scenario);
-            if (KNOWN_GAPS.contains(profile.scenarioId())) {
-                assertThat(result.status()).as(scenario + " 是已知缺口").isEqualTo(
-                        AgentRunResult.Status.BUDGET_EXHAUSTED);
-                assertThat(result.metrics().get("failureCode")).as(scenario).isEqualTo("TOOL_BUDGET");
-                assertThat(result.steps()).as(scenario).hasSize(1);
-            } else {
-                assertThat(result.status()).as(scenario).isEqualTo(AgentRunResult.Status.SUCCEEDED);
-                assertThat(result.steps()).as(scenario).hasSize(1);
-                assertThat(result.output()).as(scenario).isNotBlank();
-            }
+            assertThat(result.status()).as(scenario).isEqualTo(AgentRunResult.Status.SUCCEEDED);
+            assertThat(result.steps()).as(scenario).hasSize(1);
+            assertThat(result.output()).as(scenario).isNotBlank();
         }
     }
 

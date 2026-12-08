@@ -39,12 +39,12 @@ class ScenarioWiringSpringTest {
             .withBean(AgentProfileConsistencyChecker.class)
             .withBean(ScenarioFieldAudit.class);
 
-    /** 8 个 Profile、9 个答复策略、4 个质量策略与 2 个策略 id 能装配并通过 8 类校验。 */
+    /** 9 个 Profile、10 个答复策略、4 个质量策略与 2 个策略 id 能装配并通过 8 类校验。 */
     @Test
     void shouldWireRealProfilesAndRegistries() {
         runner.run(context -> {
             assertThat(context).hasNotFailed();
-            assertThat(context.getBean(ScenarioProfileRegistry.class).all()).hasSize(8);
+            assertThat(context.getBean(ScenarioProfileRegistry.class).all()).hasSize(9);
             assertThat(context.getBean(AnswerPolicyRegistry.class).contains("main-chat")).isTrue();
             assertThat(context.getBean(AgentQualityPolicyRegistry.class).contains("score-review"))
                     .isTrue();

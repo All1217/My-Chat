@@ -20,7 +20,8 @@ public final class RoleplayScenario implements AgentScenarioDeclaration {
             .allowedActions(Set.of("roleplay"))
             .allowedTools(Set.of())
             .maxSteps(4)
-            .maxToolCalls(0)
+            // plan2 修正：原 0 会让动作后必然超预算，动作路径到不了 finish
+            .maxToolCalls(1)
             .outputType("text")
             .answerPolicy("roleplay")
             .workflowStrategy("chain")

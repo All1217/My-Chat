@@ -20,7 +20,8 @@ public final class InterviewerScenario implements AgentScenarioDeclaration {
             .allowedActions(Set.of("interview"))
             .allowedTools(Set.of())
             .maxSteps(5)
-            .maxToolCalls(0)
+            // plan2 修正：原 0 会让动作后必然超预算，动作路径到不了 finish
+            .maxToolCalls(4)
             .outputType("interview_assessment")
             .answerPolicy("interview-score")
             .workflowStrategy("chain")

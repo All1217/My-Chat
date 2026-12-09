@@ -222,3 +222,13 @@ agent:
     ask-tools: []
     # 审批有效期（小时）；过期后即使批准也不再放行
     expires-hours: 24
+  memory:
+    # legacy | shadow | working-set；默认 legacy = 零行为变化
+    mode: legacy
+    # 允许真发工作集的场景枚举名（working-set 模式生效）
+    scenarios: []
+    # 只做影子记账、仍发 legacy 的场景枚举名
+    shadow-scenarios: []
+    max-total-chars: 4000
+    tail-steps: 2
+    first-step-full: true

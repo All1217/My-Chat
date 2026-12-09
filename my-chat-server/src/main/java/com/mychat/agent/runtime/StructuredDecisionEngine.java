@@ -3,8 +3,16 @@ package com.mychat.agent.runtime;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mychat.agent.api.AgentStepResult;
 import com.mychat.agent.api.CompletionRequest;
+import com.mychat.agent.context.ContextBudgetPolicy;
+import com.mychat.agent.memory.RunWorkingMemory;
+import com.mychat.agent.memory.WorkingMemoryAssembler;
+import com.mychat.agent.memory.WorkingMemoryStore;
+import com.mychat.agent.memory.WorkingSet;
 import com.mychat.agent.trace.AgentTraceEvent;
 import com.mychat.agent.trace.AgentTracePublisher;
+import com.mychat.config.AgentMemoryProperties;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.chat.client.ResponseEntity;
 import org.springframework.ai.chat.metadata.ChatResponseMetadata;
@@ -14,6 +22,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Component;
 
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -21,13 +30,16 @@ import java.util.Map;
 @Component
 public class StructuredDecisionEngine implements DecisionEngine {
 
+    private static final Logger log = LoggerFactory.getLogger(StructuredDecisionEngine.class);
     private static final int MAX_ATTEMPTS = 2;
-    private static final int STEP_OBS_CLIP = 600;
 
     private final ChatClient chatClient;
     private final AgentTracePublisher tracePublisher;
     private final ObjectMapper objectMapper;
     private final ScenarioCompletionPolicyRegistry completionPolicies;
+    private final AgentMemoryProperties memoryProperties;
+    private final WorkingMemoryStore memoryStore;
+    private final WorkingMemoryAssembler memoryAssembler;
 
     /** 兼容既有测试/调用方：无完成契约时保持旧行为。 */
     public StructuredDecisionEngine(
@@ -38,17 +50,33 @@ public class StructuredDecisionEngine implements DecisionEngine {
                 new ScenarioCompletionPolicyRegistry(List.of()));
     }
 
-    /** 注入无工具工作流 ChatClient 与完成契约注册表。 */
-    @Autowired
+    /** 兼容既有测试/调用方：无运行工作记忆时走 legacy。 */
     public StructuredDecisionEngine(
             @Qualifier("agentWorkflowChatClient") ChatClient chatClient,
             AgentTracePublisher tracePublisher,
             ObjectMapper objectMapper,
             ScenarioCompletionPolicyRegistry completionPolicies) {
+        this(chatClient, tracePublisher, objectMapper, completionPolicies,
+                null, null, null);
+    }
+
+    /** 生产装配：完成契约 + 运行工作记忆。 */
+    @Autowired
+    public StructuredDecisionEngine(
+            @Qualifier("agentWorkflowChatClient") ChatClient chatClient,
+            AgentTracePublisher tracePublisher,
+            ObjectMapper objectMapper,
+            ScenarioCompletionPolicyRegistry completionPolicies,
+            AgentMemoryProperties memoryProperties,
+            WorkingMemoryStore memoryStore,
+            WorkingMemoryAssembler memoryAssembler) {
         this.chatClient = chatClient;
         this.tracePublisher = tracePublisher;
         this.objectMapper = objectMapper;
         this.completionPolicies = completionPolicies;
+        this.memoryProperties = memoryProperties;
+        this.memoryStore = memoryStore;
+        this.memoryAssembler = memoryAssembler;
     }
 
     /** 生成并验证下一步动作；格式错误时补充错误信息重试一次。 */
@@ -61,15 +89,15 @@ public class StructuredDecisionEngine implements DecisionEngine {
             String traceId = context.request().context().runId() + "-model-"
                     + context.nextStepIndex() + "-" + attempt;
             publishTrace(context, traceId, AgentStepResult.Status.RUNNING,
-                    "", "", 0);
+                    "", "", 0, Map.of());
             try {
-                DecisionPayload payload = requestDecision(context, validationError);
-                AgentDecision decision = toDecision(payload);
+                PromptResult promptResult = requestDecision(context, validationError);
+                AgentDecision decision = toDecision(promptResult.payload());
                 validationError = validate(context, decision);
                 if (validationError.isBlank()) {
                     publishTrace(context, traceId, AgentStepResult.Status.SUCCEEDED,
                             decision.finish() ? "finish" : decision.actionId(), "",
-                            System.currentTimeMillis() - startedAt);
+                            System.currentTimeMillis() - startedAt, promptResult.metadata());
                     return decision;
                 }
             } catch (RuntimeException exception) {
@@ -77,13 +105,15 @@ public class StructuredDecisionEngine implements DecisionEngine {
                 validationError = "结构化输出解析失败: " + exception.getMessage();
             }
             publishTrace(context, traceId, AgentStepResult.Status.FAILED,
-                    "", validationError, System.currentTimeMillis() - startedAt);
+                    "", validationError, System.currentTimeMillis() - startedAt,
+                    Map.of("attemptStep", context.nextStepIndex()));
         }
         throw new IllegalStateException("决策输出两次校验失败: " + validationError, lastFailure);
     }
 
-    /** 调用模型生成结构化载荷。 */
-    private DecisionPayload requestDecision(AgentDecisionContext context, String validationError) {
+    /** 调用模型生成结构化载荷；返回决策载荷与本次 prompt 的账本。 */
+    private PromptResult requestDecision(AgentDecisionContext context, String validationError) {
+        MemoryView view = memoryView(context);
         String prompt = """
                 你是通用 Agent Planner。只决定下一步，不要自行调用工具。
                 可用动作：{actions}
@@ -101,15 +131,85 @@ public class StructuredDecisionEngine implements DecisionEngine {
         ResponseEntity<ChatResponse, DecisionPayload> response = chatClient.prompt()
                 .user(user -> user.text(prompt)
                         .param("actions", context.profile().allowedActions().toString())
-                        .param("context", modelContext(context))
-                        .param("steps", formatSteps(context.completedSteps()))
+                        .param("context", view.context())
+                        .param("steps", view.steps())
                         .param("stepIndex", String.valueOf(context.nextStepIndex()))
                         .param("validationError", validationError.isBlank() ? "无" : validationError)
                         .param("plannerGuidance", ScenarioPlanRules.guidance(context.profile())))
                 .call()
                 .responseEntity(DecisionPayload.class);
         recordUsage(context, response.getResponse());
-        return response.getEntity();
+        return new PromptResult(response.getEntity(), view.metadata());
+    }
+
+    /** 按配置决定本次 prompt 用 legacy、shadow 还是工作集；异常一律 fail-open。 */
+    private MemoryView memoryView(AgentDecisionContext context) {
+        String legacyContext = modelContext(context);
+        String legacySteps = LegacyStepFormatter.format(context.completedSteps());
+        int legacyChars = legacyContext.length() + legacySteps.length();
+        if (memoryProperties == null || memoryStore == null || memoryAssembler == null) {
+            return legacy(legacyContext, legacySteps, legacyChars);
+        }
+        boolean workingSet = memoryProperties.useWorkingSet(context.profile().scenarioId())
+                && (!memoryProperties.isFirstStepFull() || context.nextStepIndex() > 1);
+        boolean shadow = memoryProperties.useShadow(context.profile().scenarioId());
+        if (!workingSet && !shadow) {
+            return legacy(legacyContext, legacySteps, legacyChars);
+        }
+        String working = buildWorkingSet(context);
+        if (working == null) {
+            Map<String, Object> metadata = metadata("legacy", legacyChars, 0,
+                    legacyChars, true);
+            return new MemoryView(legacyContext, legacySteps, metadata);
+        }
+        if (workingSet) {
+            String steps = "（步骤已并入运行工作集）";
+            return new MemoryView(working, steps,
+                    metadata("working-set", working.length() + steps.length(),
+                            working.length(), legacyChars, false));
+        }
+        return new MemoryView(legacyContext, legacySteps,
+                metadata("shadow", legacyChars, working.length(), legacyChars, false));
+    }
+
+    /** 装配工作集；空记忆或装配失败返回 null，由调用方回落 legacy。 */
+    private String buildWorkingSet(AgentDecisionContext context) {
+        try {
+            String runId = context.request().context().runId();
+            RunWorkingMemory memory = memoryStore.load(runId);
+            if (memory.size() == 0 && memory.recent().isEmpty()) {
+                return null;
+            }
+            WorkingSet set = memoryAssembler.assemble(
+                    context.request().context(), context.profile(), memory,
+                    context.nextStepIndex(),
+                    ContextBudgetPolicy.workingMemory(memoryProperties.getMaxTotalChars()),
+                    memoryProperties.getTailSteps());
+            return set.text();
+        } catch (RuntimeException exception) {
+            log.warn("装配运行工作集失败，回落 legacy: {}", exception.getMessage());
+            return null;
+        }
+    }
+
+    /** 构造 legacy 视图。 */
+    private static MemoryView legacy(String context, String steps, int chars) {
+        return new MemoryView(context, steps, metadata("legacy", chars, 0, chars, false));
+    }
+
+    /** 账本只记长度与模式，不记正文。 */
+    private static Map<String, Object> metadata(String mode, int plannerChars,
+                                                int workingChars, int legacyChars,
+                                                boolean degraded) {
+        Map<String, Object> metadata = new LinkedHashMap<>();
+        metadata.put("memoryMode", mode);
+        metadata.put("plannerChars", plannerChars);
+        metadata.put("plannerWorkingChars", workingChars);
+        metadata.put("plannerLegacyChars", legacyChars);
+        if (degraded) {
+            metadata.put("memoryDegraded", true);
+        }
+        return metadata;
     }
 
     /** 把本次模型调用的 usage 与模型名回传给调用方；缺失时按 0 记录。 */
@@ -163,26 +263,6 @@ public class StructuredDecisionEngine implements DecisionEngine {
         return "";
     }
 
-    /** 压缩步骤为 Planner 可读文本；长观察截断以免挤爆后续决策。 */
-    private String formatSteps(List<AgentStepResult> steps) {
-        if (steps.isEmpty()) {
-            return "无";
-        }
-        return steps.stream()
-                .map(step -> step.index() + ". " + step.actionId() + " [" + step.status()
-                        + "] " + clip(step.observation(), STEP_OBS_CLIP)
-                        + " " + step.errorMessage())
-                .toList()
-                .toString();
-    }
-
-    private static String clip(String text, int max) {
-        if (text == null || text.isBlank()) {
-            return "";
-        }
-        return text.length() <= max ? text : text.substring(0, max) + "...(truncated)";
-    }
-
     /** 优先使用 ContextBundle 渲染文本，Demo 请求回退原始 input。 */
     private String modelContext(AgentDecisionContext context) {
         Object rendered = context.request().parameters().get("contextText");
@@ -194,7 +274,9 @@ public class StructuredDecisionEngine implements DecisionEngine {
     /** 发布不含模型 reasoning 和系统提示的模型 Span。 */
     private void publishTrace(AgentDecisionContext context, String traceId,
                               AgentStepResult.Status status, String output,
-                              String error, long elapsedMs) {
+                              String error, long elapsedMs, Map<String, Object> extra) {
+        Map<String, Object> metadata = new LinkedHashMap<>(extra);
+        metadata.put("attemptStep", context.nextStepIndex());
         tracePublisher.publish(new AgentTraceEvent(
                 context.request().context().runId(),
                 traceId,
@@ -207,7 +289,15 @@ public class StructuredDecisionEngine implements DecisionEngine {
                 List.of(),
                 elapsedMs,
                 error,
-                Map.of("attemptStep", context.nextStepIndex())));
+                metadata));
+    }
+
+    /** 一次 prompt 渲染结果：载荷 + 账本。 */
+    private record PromptResult(DecisionPayload payload, Map<String, Object> metadata) {
+    }
+
+    /** 本次发送的上下文/步骤文本。 */
+    private record MemoryView(String context, String steps, Map<String, Object> metadata) {
     }
 
     /** Structured Output 载荷。 */

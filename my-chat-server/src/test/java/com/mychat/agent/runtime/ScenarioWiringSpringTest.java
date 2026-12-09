@@ -7,10 +7,16 @@ import com.mychat.agent.api.AgentScenarioDeclaration;
 import com.mychat.agent.api.AgentScenarioId;
 import com.mychat.agent.api.AgentScenarioProfile;
 import com.mychat.agent.api.AgentStepResult;
+import com.mychat.agent.context.DefaultContextAssembler;
+import com.mychat.agent.memory.WorkingMemoryAssembler;
+import com.mychat.agent.memory.WorkingMemoryStore;
 import com.mychat.agent.quality.AgentQualityPolicyRegistry;
 import com.mychat.agent.scenario.MainChatScenario;
 import com.mychat.agent.tool.ToolCatalog;
+import com.mychat.agent.trace.AgentTracePublisher;
 import com.mychat.config.AgentApprovalProperties;
+import com.mychat.config.AgentMemoryProperties;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
@@ -37,7 +43,16 @@ class ScenarioWiringSpringTest {
             .withBean(AgentQualityPolicyRegistry.class)
             .withBean(WorkflowRunner.class)
             .withBean(AgentProfileConsistencyChecker.class)
-            .withBean(ScenarioFieldAudit.class);
+            .withBean(ScenarioFieldAudit.class)
+            .withBean(AgentTracePublisher.class, () -> new AgentTracePublisher(List.of()))
+            .withBean(ObjectMapper.class)
+            .withBean(ScenarioCompletionPolicyRegistry.class,
+                    () -> new ScenarioCompletionPolicyRegistry(List.of()))
+            .withBean(AgentMemoryProperties.class)
+            .withBean(WorkingMemoryStore.class, () -> mock(WorkingMemoryStore.class))
+            .withBean(DefaultContextAssembler.class)
+            .withBean(WorkingMemoryAssembler.class)
+            .withBean(StructuredDecisionEngine.class);
 
     /** 10 个 Profile、9 个答复策略、4 个质量策略与 2 个策略 id 能装配并通过 8 类校验。 */
     @Test
@@ -52,6 +67,7 @@ class ScenarioWiringSpringTest {
                     .isTrue();
             assertThat(context).hasSingleBean(AgentProfileConsistencyChecker.class);
             assertThat(context).hasSingleBean(ScenarioFieldAudit.class);
+            assertThat(context).hasSingleBean(StructuredDecisionEngine.class);
         });
     }
 

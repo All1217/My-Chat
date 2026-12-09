@@ -8,6 +8,7 @@ import com.mychat.agent.runtime.AgentDecision;
 import com.mychat.agent.runtime.AgentRunListener;
 import com.mychat.agent.trace.AgentTraceEvent;
 import com.mychat.agent.trace.AgentTracePublisher;
+import org.springframework.core.annotation.Order;
 import org.springframework.stereotype.Component;
 
 import java.util.ArrayList;
@@ -17,6 +18,7 @@ import java.util.concurrent.ConcurrentHashMap;
 
 /** 在每个 Action 安全边界持久化 Run、Step 与 checkpoint。 */
 @Component
+@Order(0)
 public class PersistentAgentRunListener implements AgentRunListener {
 
     private final AgentRunRepository repository;

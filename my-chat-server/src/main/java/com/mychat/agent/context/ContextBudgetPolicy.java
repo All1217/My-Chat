@@ -34,4 +34,14 @@ public record ContextBudgetPolicy(
                 "tool.observations", 8_000,
                 "workspace.dir", 500));
     }
+
+    /** 运行工作集预算：目标 pinned，事实/产物优先，旧步由 priority 自然让位。 */
+    public static ContextBudgetPolicy workingMemory(int totalChars) {
+        return new ContextBudgetPolicy(totalChars, Map.of(
+                "run.goal", 900,
+                "run.facts", 1_400,
+                "run.artifacts", 900,
+                "run.discarded", 300,
+                "run.plan", 300));
+    }
 }

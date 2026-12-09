@@ -57,6 +57,48 @@ class PersistentWorkingMemoryStoreTest {
         verify(mapper, times(2)).upsert(any());
     }
 
+    /** 稳定键冲突时旧条目标 SUPERSEDED，活跃事实只剩最新。 */
+    @Test
+    void shouldSupersedeStableKey() {
+        AgentStepResult first = new AgentStepResult(1, "quote",
+                AgentStepResult.Status.SUCCEEDED, "旧价格", null, Map.of());
+        AgentStepResult second = new AgentStepResult(2, "quote",
+                AgentStepResult.Status.SUCCEEDED, "新价格", null, Map.of());
+        MemoryItem oldFact = new MemoryItem(MemoryKind.FACT, "fact:price", 1,
+                MemoryStatus.ACTIVE, "旧价格 10", Map.of(), 4);
+        MemoryItem newFact = new MemoryItem(MemoryKind.FACT, "fact:price", 2,
+                MemoryStatus.ACTIVE, "新价格 12", Map.of(), 4);
+
+        store.record("run-1", first, new ObservationDigest(
+                List.of(oldFact), List.of(), List.of(), "k1", 4));
+        store.record("run-1", second, new ObservationDigest(
+                List.of(newFact), List.of(), List.of(), "k2", 4));
+
+        RunWorkingMemory memory = store.load("run-1");
+        assertThat(memory.active(MemoryKind.FACT)).hasSize(1);
+        assertThat(memory.active(MemoryKind.FACT).get(0).stepIndex()).isEqualTo(2);
+        assertThat(memory.items(MemoryKind.FACT))
+                .anyMatch(item -> item.status() == MemoryStatus.SUPERSEDED);
+        verify(mapper, times(3)).upsert(any());
+    }
+
+    /** 同一步重放幂等：同 key 覆盖，不产生重复事实。 */
+    @Test
+    void shouldBeIdempotentOnReplay() {
+        AgentStepResult step = new AgentStepResult(2, "search",
+                AgentStepResult.Status.SUCCEEDED, "观察正文", null, Map.of());
+        ObservationDigest digest = new ObservationDigest(
+                List.of(new MemoryItem(MemoryKind.FACT, "obs:s2", 2, MemoryStatus.ACTIVE,
+                        "事实", Map.of(), 4)),
+                List.of(), List.of(), "abc", 4);
+
+        store.record("run-1", step, digest);
+        store.record("run-1", step, digest);
+
+        assertThat(store.load("run-1").active(MemoryKind.FACT)).hasSize(1);
+        verify(mapper, times(2)).upsert(any());
+    }
+
     /** 缓存没有时从 DB 行重建。 */
     @Test
     void shouldLoadFromDatabaseWhenCacheMiss() {

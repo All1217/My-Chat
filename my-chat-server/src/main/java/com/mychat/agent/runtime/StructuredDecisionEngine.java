@@ -156,39 +156,63 @@ public class StructuredDecisionEngine implements DecisionEngine {
         if (!workingSet && !shadow) {
             return legacy(legacyContext, legacySteps, legacyChars);
         }
-        String working = buildWorkingSet(context);
-        if (working == null) {
+        BuildResult built = buildWorkingSet(context);
+        if (built.set() == null) {
             Map<String, Object> metadata = metadata("legacy", legacyChars, 0,
-                    legacyChars, true);
+                    legacyChars, built.degraded());
+            if (!built.degraded()) {
+                metadata.put("memoryEmpty", true);
+            }
             return new MemoryView(legacyContext, legacySteps, metadata);
         }
+        WorkingSet working = built.set();
         if (workingSet) {
             String steps = "（步骤已并入运行工作集）";
-            return new MemoryView(working, steps,
-                    metadata("working-set", working.length() + steps.length(),
-                            working.length(), legacyChars, false));
+            return new MemoryView(working.text(), steps,
+                    metadata("working-set", working.text().length() + steps.length(),
+                            working.text().length(), legacyChars, false, working));
         }
         return new MemoryView(legacyContext, legacySteps,
-                metadata("shadow", legacyChars, working.length(), legacyChars, false));
+                metadata("shadow", legacyChars, working.text().length(), legacyChars,
+                        false, working));
     }
 
-    /** 装配工作集；空记忆或装配失败返回 null，由调用方回落 legacy。 */
-    private String buildWorkingSet(AgentDecisionContext context) {
+    /** 装配工作集；空记忆返回空结果（非降级），装配失败返回 degraded。 */
+    private BuildResult buildWorkingSet(AgentDecisionContext context) {
         try {
             String runId = context.request().context().runId();
             RunWorkingMemory memory = memoryStore.load(runId);
             if (memory.size() == 0 && memory.recent().isEmpty()) {
-                return null;
+                return new BuildResult(null, false);
+            }
+            if (memory.recent().isEmpty()) {
+                rebuildRecent(memory, context.completedSteps(),
+                        memoryProperties.getTailSteps());
             }
             WorkingSet set = memoryAssembler.assemble(
                     context.request().context(), context.profile(), memory,
                     context.nextStepIndex(),
                     ContextBudgetPolicy.workingMemory(memoryProperties.getMaxTotalChars()),
                     memoryProperties.getTailSteps());
-            return set.text();
+            return new BuildResult(set, false);
         } catch (RuntimeException exception) {
             log.warn("装配运行工作集失败，回落 legacy: {}", exception.getMessage());
-            return null;
+            return new BuildResult(null, true);
+        }
+    }
+
+    /** 恢复/驱逐后用 completedSteps 重建最近窗口，避免 resume 后少一截。 */
+    private static void rebuildRecent(RunWorkingMemory memory,
+                                      List<AgentStepResult> completedSteps, int tailSteps) {
+        if (completedSteps == null || completedSteps.isEmpty()) {
+            return;
+        }
+        int limit = Math.max(1, tailSteps);
+        int from = Math.max(0, completedSteps.size() - limit);
+        for (int index = from; index < completedSteps.size(); index++) {
+            AgentStepResult step = completedSteps.get(index);
+            memory.addRecent(new RunWorkingMemory.RecentStep(step.index(), step.actionId(),
+                    step.status().name(), step.observation()));
         }
     }
 
@@ -197,15 +221,35 @@ public class StructuredDecisionEngine implements DecisionEngine {
         return new MemoryView(context, steps, metadata("legacy", chars, 0, chars, false));
     }
 
-    /** 账本只记长度与模式，不记正文。 */
+    /** 账本只记长度、裁剪原因与指纹，不记正文。 */
     private static Map<String, Object> metadata(String mode, int plannerChars,
                                                 int workingChars, int legacyChars,
                                                 boolean degraded) {
+        return metadata(mode, plannerChars, workingChars, legacyChars, degraded, null);
+    }
+
+    /** 带工作集诊断的账本。 */
+    private static Map<String, Object> metadata(String mode, int plannerChars,
+                                                int workingChars, int legacyChars,
+                                                boolean degraded, WorkingSet working) {
         Map<String, Object> metadata = new LinkedHashMap<>();
         metadata.put("memoryMode", mode);
         metadata.put("plannerChars", plannerChars);
         metadata.put("plannerWorkingChars", workingChars);
         metadata.put("plannerLegacyChars", legacyChars);
+        if (working != null) {
+            metadata.put("memoryFingerprint", working.fingerprint());
+            metadata.put("memoryOriginalChars", working.budgetReport().originalChars());
+            metadata.put("memoryRetainedChars", working.budgetReport().retainedChars());
+            String truncated = working.budgetReport().entries().stream()
+                    .filter(entry -> entry.truncated())
+                    .map(entry -> entry.slot())
+                    .distinct()
+                    .collect(java.util.stream.Collectors.joining(","));
+            if (!truncated.isBlank()) {
+                metadata.put("memoryTruncatedSlots", truncated);
+            }
+        }
         if (degraded) {
             metadata.put("memoryDegraded", true);
         }
@@ -294,6 +338,10 @@ public class StructuredDecisionEngine implements DecisionEngine {
 
     /** 一次 prompt 渲染结果：载荷 + 账本。 */
     private record PromptResult(DecisionPayload payload, Map<String, Object> metadata) {
+    }
+
+    /** 装配结果：工作集或空/降级。 */
+    private record BuildResult(WorkingSet set, boolean degraded) {
     }
 
     /** 本次发送的上下文/步骤文本。 */

@@ -232,3 +232,5 @@ agent:
     max-total-chars: 4000
     tail-steps: 2
     first-step-full: true
+    # legacy 默认不记账，避免默认配置新增每次 Run 的 DB 写放大
+    record-in-legacy: false

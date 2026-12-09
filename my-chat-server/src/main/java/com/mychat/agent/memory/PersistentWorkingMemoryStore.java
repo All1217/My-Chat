@@ -73,10 +73,12 @@ public class PersistentWorkingMemoryStore implements WorkingMemoryStore {
         }
         RunWorkingMemory memory = load(runId);
         for (MemoryItem item : digest.facts()) {
+            supersede(runId, memory, item);
             memory.add(item);
             upsert(runId, item);
         }
         for (MemoryItem item : digest.artifacts()) {
+            supersede(runId, memory, item);
             memory.add(item);
             upsert(runId, item);
         }
@@ -86,6 +88,21 @@ public class PersistentWorkingMemoryStore implements WorkingMemoryStore {
         }
         memory.addRecent(new RunWorkingMemory.RecentStep(step.index(), step.actionId(),
                 step.status().name(), step.observation()));
+    }
+
+    /** 稳定键冲突时把旧条目标记为 SUPERSEDED 并存档，新条目继续用稳定键。 */
+    private void supersede(String runId, RunWorkingMemory memory, MemoryItem item) {
+        MemoryItem existing = memory.find(item.kind(), item.memKey());
+        if (existing == null || !existing.active()
+                || existing.stepIndex() == item.stepIndex()) {
+            return;
+        }
+        MemoryItem archived = new MemoryItem(existing.kind(),
+                existing.memKey() + "@superseded", existing.stepIndex(),
+                MemoryStatus.SUPERSEDED, existing.text(), existing.detail(),
+                existing.originalChars());
+        memory.add(archived);
+        upsert(runId, archived);
     }
 
     /** 清理进程内缓存。 */

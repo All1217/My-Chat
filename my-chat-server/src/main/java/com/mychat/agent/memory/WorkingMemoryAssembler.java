@@ -39,18 +39,18 @@ public class WorkingMemoryAssembler {
                                ContextBudgetPolicy policy, int tailSteps) {
         List<ContextBlock> blocks = new ArrayList<>();
         add(blocks, "run.goal", 100, 900, goal(profile, memory));
-        add(blocks, "run.facts", 90, 1_400, join(memory.active(MemoryKind.FACT), "事实："));
+        add(blocks, "run.facts", 90, 1_400, join(memory.activeNewest(MemoryKind.FACT)));
         add(blocks, "run.artifacts", 85, 900, artifacts(memory));
         add(blocks, "run.plan", 80, 300, plan(memory));
-        add(blocks, "run.discarded", 60, 300,
-                join(memory.items(MemoryKind.DISCARDED), "废弃："));
+        add(blocks, "run.discarded", 70, 300,
+                join(memory.itemsNewest(MemoryKind.DISCARDED)));
         List<RunWorkingMemory.RecentStep> recent = memory.recent();
         if (tailSteps > 0 && recent.size() > tailSteps) {
             recent = recent.subList(recent.size() - tailSteps, recent.size());
         }
         for (RunWorkingMemory.RecentStep step : recent) {
             int age = Math.max(0, nextStepIndex - step.index());
-            int priority = Math.max(1, 96 - age);
+            int priority = Math.max(1, 75 - age);
             add(blocks, "run.recent." + step.index(), priority, RECENT_MAX_CHARS,
                     "s" + step.index() + " [" + step.actionId() + "/" + step.status() + "] "
                             + clip(step.observation(), RECENT_MAX_CHARS));
@@ -69,18 +69,18 @@ public class WorkingMemoryAssembler {
         return (goal + (constraint.isBlank() ? "" : "\n【系统约束】" + constraint)).strip();
     }
 
-    /** 事实区：每条一行，带来源步号。 */
-    private static String join(List<MemoryItem> items, String prefix) {
+    /** 事实/废弃区：每条一行，带来源步号。 */
+    private static String join(List<MemoryItem> items) {
         return items.stream()
                 .map(item -> "[s" + item.stepIndex() + "] " + item.text())
                 .collect(Collectors.joining("\n"));
     }
 
-    /** 产物区：句柄 + 摘录。 */
+    /** 产物区：只给句柄与原始长度，不重复事实区的前缀。 */
     private static String artifacts(RunWorkingMemory memory) {
-        return memory.active(MemoryKind.ARTIFACT).stream()
+        return memory.activeNewest(MemoryKind.ARTIFACT).stream()
                 .map(item -> "[s" + item.stepIndex() + "] " + item.memKey()
-                        + "（原 " + item.originalChars() + " 字）" + item.text())
+                        + "（原 " + item.originalChars() + " 字，正文见 agent_run_step）")
                 .collect(Collectors.joining("\n"));
     }
 
@@ -104,9 +104,14 @@ public class WorkingMemoryAssembler {
     private static String render(ContextBundle bundle, ContextBudgetPolicy policy) {
         StringBuilder text = new StringBuilder("【运行工作集｜预算 ")
                 .append(policy.maxTotalChars()).append(" 字符】\n");
+        String lastTitle = "";
         for (ContextBlock block : bundle.blocks()) {
-            text.append("── ").append(title(block.slot())).append('\n')
-                    .append(block.content()).append('\n');
+            String title = title(block.slot());
+            if (!title.equals(lastTitle)) {
+                text.append("── ").append(title).append('\n');
+                lastTitle = title;
+            }
+            text.append(block.content()).append('\n');
         }
         return text.toString();
     }

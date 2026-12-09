@@ -47,11 +47,32 @@ public final class RunWorkingMemory {
                 .toList();
     }
 
+    /** 按 kind + memKey 查找。 */
+    public MemoryItem find(MemoryKind kind, String memKey) {
+        return items.get(kind.name() + ":" + memKey);
+    }
+
     /** 某分区的活跃条目，按步骤号升序。 */
     public List<MemoryItem> active(MemoryKind kind) {
         return items.values().stream()
                 .filter(item -> item.kind() == kind && item.active())
                 .sorted(java.util.Comparator.comparingInt(MemoryItem::stepIndex))
+                .toList();
+    }
+
+    /** 某分区的活跃条目，最新优先（供保头裁剪保留最新事实）。 */
+    public List<MemoryItem> activeNewest(MemoryKind kind) {
+        return items.values().stream()
+                .filter(item -> item.kind() == kind && item.active())
+                .sorted(java.util.Comparator.comparingInt(MemoryItem::stepIndex).reversed())
+                .toList();
+    }
+
+    /** 某分区的全部条目，最新优先。 */
+    public List<MemoryItem> itemsNewest(MemoryKind kind) {
+        return items.values().stream()
+                .filter(item -> item.kind() == kind)
+                .sorted(java.util.Comparator.comparingInt(MemoryItem::stepIndex).reversed())
                 .toList();
     }
 

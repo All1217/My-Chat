@@ -6,6 +6,7 @@ import com.mychat.agent.api.AgentScenarioId;
 import com.mychat.agent.api.AgentScenarioProfile;
 import com.mychat.agent.api.AgentStepResult;
 import com.mychat.agent.runtime.AgentDecision;
+import com.mychat.config.AgentMemoryProperties;
 import org.junit.jupiter.api.Test;
 
 import java.util.Map;
@@ -67,6 +68,32 @@ class WorkingMemoryRecorderTest {
         recorder.onStepCompleted(request("run-1"), step);
 
         verify(store).load("run-1");
+    }
+
+    /** legacy 默认关闭记账，避免默认配置新增 DB 写放大。 */
+    @Test
+    void shouldSkipLegacyWhenDisabled() {
+        AgentMemoryProperties properties = new AgentMemoryProperties();
+        properties.setMode("legacy");
+        WorkingMemoryRecorder disabled =
+                new WorkingMemoryRecorder(store, new ObservationGovernor(), properties);
+
+        disabled.onRunStarted(request("run-1"), profile());
+
+        org.mockito.Mockito.verifyNoInteractions(store);
+    }
+
+    /** working-set 模式必须记账。 */
+    @Test
+    void shouldRecordWhenWorkingSet() {
+        AgentMemoryProperties properties = new AgentMemoryProperties();
+        properties.setMode("working-set");
+        WorkingMemoryRecorder enabled =
+                new WorkingMemoryRecorder(store, new ObservationGovernor(), properties);
+
+        enabled.onRunStarted(request("run-1"), profile());
+
+        verify(store).recordGoal("run-1", "目标");
     }
 
     /** 构造请求。 */

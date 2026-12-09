@@ -1,6 +1,6 @@
 # 运行中上下文治理（工作记忆）
 
-> 对应方案：`.brainstorm/2026-12-08-run-context-governance/plan-c.md`。默认 `legacy`，不配置即零行为变化。
+> 对应方案：`.brainstorm/2026-12-08-run-context-governance/plan-c.md`。默认 `legacy` 且 legacy 不记账，prompt 层零行为变化。
 
 ## 1. 解决什么
 
@@ -19,11 +19,12 @@ agent:
     max-total-chars: 4000
     tail-steps: 2
     first-step-full: true
+    record-in-legacy: false   # legacy 默认不记账，避免默认配置新增 DB 写放大
 ```
 
 | 模式 | 行为 |
 | --- | --- |
-| `legacy` | 完全走旧 `formatSteps()`；Recorder 仍写记忆账本 |
+| `legacy` | 完全走旧 `formatSteps()`；默认不写记忆账本（`record-in-legacy=true` 才写） |
 | `shadow` | 仍发 legacy，但同时装配工作集并把长度写进 MODEL span metadata（`memoryMode=shadow`） |
 | `working-set` | 白名单场景从第 2 步起发工作集；第 1 步按 `first-step-full` 决定是否仍发全量 |
 
@@ -44,7 +45,13 @@ agent:
 - `agent/memory/WorkingMemoryAssembler`：复用 `ContextAssembler` 的预算/报告/fingerprint；目标 pinned，事实/产物优先，旧步按 priority 自然让位。
 - `agent/memory/WorkingMemoryRecorder`：`AgentRunListener` 写时钩子，`@Order(100)` 晚于持久化监听器；异常全部 fail-open。
 - `agent/memory/PersistentWorkingMemoryStore`：进程内缓存 + `agent_run_memory`（V18）幂等 upsert；DB 异常只告警。
-- `StructuredDecisionEngine`：按模式选择 legacy / shadow / working-set；装配失败回落 legacy，并在 MODEL span 写 `memoryMode/plannerChars/plannerLegacyChars/plannerWorkingChars/memoryDegraded`。
+- `StructuredDecisionEngine`：按模式选择 legacy / shadow / working-set；装配失败回落 legacy，并在 MODEL span 写 `memoryMode/plannerChars/plannerLegacyChars/plannerWorkingChars/memoryFingerprint/memoryOriginalChars/memoryRetainedChars/memoryTruncatedSlots`；空记忆写 `memoryEmpty=true`，真降级写 `memoryDegraded=true`。
+
+### 稳定键与 SUPERSEDE
+
+动作可以在 `AgentStepResult.metadata` 里放 `memoryKey`（例如 `price` / `report`）。有稳定键时，事实与产物分别写成
+`fact:<key>` / `art:<key>`；下一步同键写入会把旧条目标成 `SUPERSEDED` 并存档为 `<key>@superseded`，新条目继续使用稳定键。
+没有 `memoryKey` 时按步号生成键，只保证"同一步重放幂等"，不会跨步覆盖。
 
 ## 4. 测量
 
@@ -58,11 +65,11 @@ Get-Content target\agent-prompt-size\report.md
 
 | 场景 | legacy | working-set | 降幅 |
 | --- | ---: | ---: | ---: |
-| PAPER_RESEARCH（3 步、C≈700） | 3,980 | 3,448 | 13.4% |
-| MAIN_CHAT（3 步、C≈16k） | 19,076 | 3,238 | 83.0% |
-| WORKSPACE_AUDIT（3 步、C≈500） | 3,206 | 2,885 | 10.0% |
+| PAPER_RESEARCH（3 步、C≈700） | 3,980 | 3,300 | 17.1% |
+| MAIN_CHAT（3 步、C≈16k） | 19,076 | 3,048 | 84.0% |
+| WORKSPACE_AUDIT（3 步、C≈500） | 3,206 | 2,695 | 15.9% |
 
-结论：收益由 `contextText` 大小决定，不由 600 决定；短上下文场景收益小，不应全局开。
+结论：收益由 `contextText` 大小决定，不由 600 决定；短上下文场景收益小，不应全局开。以上是构造夹具，不是线上统计；token/char 系数未实测。
 
 影子账本 SQL：
 
@@ -87,5 +94,9 @@ ORDER BY sequence_no DESC LIMIT 40;
 
 - `ContextBlock` 只支持保头裁剪，最近步骤块内顺序由 Governor 约定，不是类型保证。
 - 工作集**没有回读**：Planner 看不到被折成句柄的完整正文；`MAIN_CHAT` 因此只建议 shadow。要真开需要 `context.recall` 动作（下一期）。
-- `agent_run_memory` 每步写 1–3 行；默认 legacy 也会记账，若不需要可后续加 `record-in-legacy` 开关。
-- 真实流量分布与 chars/token 系数未实测；上面数字是构造夹具，不是线上统计。
+- `PAPER_RESEARCH` 目前没有注册 `ActionOutputContract`，其事实是通用分支的"前 300 字 + 产物句柄"，不是结构化卡片结论；要拿到契约级事实需为 `paper_research` 补契约。
+- 恢复/驱逐后 `recent` 为空时，引擎会用 `completedSteps` 重建最近 `tail-steps` 窗口；更早的窗口不重建。
+- `agent_run_memory` 没有 retention/清理策略；默认 legacy 不记账，只有 shadow/working-set 才写。
+- V18 / mapper 的 `ON CONFLICT` 与 JSONB 绑定没有真实 PostgreSQL 集成测试（本仓测试无 DB）；上线前需在试用环境跑一次 `flyway_status` 与一条真实 Run。
+- 治理器异常只 WARN，Planner 看到的是"事实为空"而不是显式降级行；排障看 MODEL span 的 `memoryEmpty` / `memoryDegraded`。
+- legacy 模式下 prompt 不变，但 MODEL span metadata 会新增 `memoryMode/plannerChars/...` 字段；如果有外部按 metadata 全量对比，需要知悉。

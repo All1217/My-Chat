@@ -66,6 +66,30 @@ class StructuredDecisionEngineMemoryTest {
         assertThat(prompt).contains(longContext);
     }
 
+    /** 恢复/驱逐后 recent 为空，必须用 completedSteps 重建最近窗口。 */
+    @Test
+    void shouldRebuildRecentOnResume() {
+        WorkingMemoryStore store = mock(WorkingMemoryStore.class);
+        RunWorkingMemory memory = new RunWorkingMemory("run-memory");
+        memory.add(new MemoryItem(MemoryKind.GOAL, "goal", 0, MemoryStatus.ACTIVE,
+                "整理周报", Map.of(), 10));
+        when(store.load("run-memory")).thenReturn(memory);
+
+        PromptCaptureChatModel model = new PromptCaptureChatModel();
+        AgentMemoryProperties properties = properties("working-set",
+                Set.of("PAPER_RESEARCH"), Set.of());
+        StructuredDecisionEngine engine = new StructuredDecisionEngine(
+                ChatClient.builder(model).build(), new AgentTracePublisher(List.of()),
+                new ObjectMapper(), new ScenarioCompletionPolicyRegistry(List.of()),
+                properties, store, new WorkingMemoryAssembler(new DefaultContextAssembler()));
+
+        engine.decide(context());
+
+        assertThat(model.lastPrompt())
+                .contains("最近步骤")
+                .contains("s2 [file/SUCCEEDED]");
+    }
+
     /** 执行一次决策并返回实际发送的 prompt。 */
     private String decide(AgentMemoryProperties properties, boolean brokenStore) {
         PromptCaptureChatModel model = new PromptCaptureChatModel();

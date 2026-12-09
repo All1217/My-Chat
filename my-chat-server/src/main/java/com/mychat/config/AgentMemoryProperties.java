@@ -32,6 +32,9 @@ public class AgentMemoryProperties {
     /** 第 1 步是否仍发全量回合上下文。 */
     private boolean firstStepFull = true;
 
+    /** legacy 模式是否仍记账；默认 false，避免默认配置新增 DB 写放大。 */
+    private boolean recordInLegacy = false;
+
     /** 该场景是否真发工作集。 */
     public boolean useWorkingSet(AgentScenarioId scenarioId) {
         return scenarioId != null && "working-set".equalsIgnoreCase(mode)
@@ -49,9 +52,13 @@ public class AgentMemoryProperties {
         return "shadow".equalsIgnoreCase(mode) && !useWorkingSet(scenarioId);
     }
 
-    /** 启动期校验场景名，写错直接启动失败。 */
+    /** 启动期校验场景名与模式，写错直接启动失败。 */
     @PostConstruct
     public void validate() {
+        if (mode == null || !Set.of("legacy", "shadow", "working-set")
+                .contains(mode.toLowerCase())) {
+            throw new IllegalStateException("agent.memory.mode 非法: " + mode);
+        }
         validateNames(scenarios);
         validateNames(shadowScenarios);
     }

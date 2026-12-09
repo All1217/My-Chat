@@ -50,6 +50,37 @@ class WorkingMemoryAssemblerTest {
                 .anyMatch(entry -> entry.truncated());
     }
 
+    /** 预算小、事实多时，保头裁剪必须保住最新事实。 */
+    @Test
+    void shouldKeepNewestFactsWhenTruncated() {
+        RunWorkingMemory memory = new RunWorkingMemory("run-1");
+        for (int index = 1; index <= 10; index++) {
+            memory.add(new MemoryItem(MemoryKind.FACT, "obs:s" + index, index,
+                    MemoryStatus.ACTIVE, "事实" + index + "x".repeat(280), Map.of(), 300));
+        }
+
+        WorkingSet set = assembler.assemble(context(), profile(), memory, 11,
+                ContextBudgetPolicy.workingMemory(900));
+
+        assertThat(set.text()).contains("[s10]").doesNotContain("[s1]");
+    }
+
+    /** tailSteps 只保留最近窗口，旧步不进入文本。 */
+    @Test
+    void shouldRespectTailSteps() {
+        RunWorkingMemory memory = new RunWorkingMemory("run-1");
+        for (int index = 1; index <= 4; index++) {
+            memory.addRecent(new RunWorkingMemory.RecentStep(index, "general",
+                    "SUCCEEDED", "步骤" + index));
+        }
+
+        WorkingSet set = assembler.assemble(context(), profile(), memory, 5,
+                ContextBudgetPolicy.workingMemory(4_000), 2);
+
+        assertThat(set.text()).contains("步骤4").contains("步骤3")
+                .doesNotContain("步骤1").doesNotContain("步骤2");
+    }
+
     /** 空记忆仍输出目标与约束。 */
     @Test
     void shouldKeepGoalWhenMemoryEmpty() {

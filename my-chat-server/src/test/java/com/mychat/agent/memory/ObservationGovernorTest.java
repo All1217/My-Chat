@@ -67,6 +67,17 @@ class ObservationGovernorTest {
         assertThat(digest.discarded().get(0).text()).contains("第 2 步");
     }
 
+    /** 声明 memoryKey 时使用稳定键，供跨步 SUPERSEDE。 */
+    @Test
+    void shouldUseStableMemoryKey() {
+        AgentStepResult step = step(1, "quote", "价格 10 元", Map.of("memoryKey", "price"));
+
+        ObservationDigest digest = governor.govern(step, Map.of());
+
+        assertThat(digest.facts().get(0).memKey()).isEqualTo("fact:price");
+        assertThat(digest.artifacts().get(0).memKey()).isEqualTo("art:price");
+    }
+
     /** 失败步骤只留短原因，不进事实区。 */
     @Test
     void shouldDiscardFailedStep() {

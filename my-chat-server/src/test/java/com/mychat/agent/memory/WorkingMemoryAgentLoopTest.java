@@ -90,6 +90,7 @@ class WorkingMemoryAgentLoopTest {
         AgentRunResult result = loop.run(request, profile, engine, List.of());
 
         assertThat(result.status()).isEqualTo(AgentRunResult.Status.SUCCEEDED);
+        assertThat(result.output()).isEqualTo("观察内容".repeat(400));
         assertThat(rows).as("持久化行").isNotEmpty();
         assertThat(rows).extracting(com.mychat.entity.po.AgentRunMemory::getKind)
                 .as("持久化分区").contains("FACT");

@@ -32,7 +32,8 @@ public class ObservationGovernor {
                     "dup:s" + step.index(), step.index(), MemoryStatus.DUPLICATE,
                     "与第 " + seen.get(dedupeKey) + " 步观察相同（sha "
                             + dedupeKey.substring(0, 8) + "）",
-                    Map.of("dupOf", seen.get(dedupeKey)), originalChars);
+                    Map.of("dupOf", seen.get(dedupeKey), "dedupeKey", dedupeKey),
+                    originalChars);
             return new ObservationDigest(List.of(), List.of(), List.of(duplicate),
                     dedupeKey, originalChars);
         }
@@ -42,16 +43,21 @@ public class ObservationGovernor {
             MemoryItem failed = new MemoryItem(MemoryKind.DISCARDED,
                     "failed:s" + step.index(), step.index(), MemoryStatus.REFUTED,
                     "动作失败：" + clip(reason, FACT_CHARS),
-                    Map.of("actionId", step.actionId()), originalChars);
+                    Map.of("actionId", step.actionId(), "dedupeKey", dedupeKey),
+                    originalChars);
             return new ObservationDigest(List.of(), List.of(), List.of(failed),
                     dedupeKey, originalChars);
         }
 
         List<MemoryItem> facts = new ArrayList<>();
         List<MemoryItem> artifacts = new ArrayList<>();
+        String stableKey = text(step.metadata().get("memoryKey"));
+        String factKey = stableKey.isBlank()
+                ? null : "fact:" + stableKey;
         String contract = text(step.metadata().get("outputContract"));
         if (!contract.isBlank()) {
-            facts.add(new MemoryItem(MemoryKind.FACT, "contract:s" + step.index(),
+            facts.add(new MemoryItem(MemoryKind.FACT,
+                    factKey == null ? "contract:s" + step.index() : factKey,
                     step.index(), MemoryStatus.ACTIVE,
                     "输出契约 " + contract + "，决策 " + text(step.metadata().get("decisionCount"))
                             + " 条",
@@ -59,7 +65,8 @@ public class ObservationGovernor {
         } else {
             List<?> citations = citations(step.metadata().get("citations"));
             if (!citations.isEmpty()) {
-                facts.add(new MemoryItem(MemoryKind.FACT, "citations:s" + step.index(),
+                facts.add(new MemoryItem(MemoryKind.FACT,
+                        factKey == null ? "citations:s" + step.index() : factKey,
                         step.index(), MemoryStatus.ACTIVE,
                         "检索命中 " + citations.size() + " 条："
                                 + citations.stream().limit(3)
@@ -67,7 +74,8 @@ public class ObservationGovernor {
                                 .collect(Collectors.joining("；")),
                         Map.of("citationCount", citations.size()), originalChars));
             } else {
-                facts.add(new MemoryItem(MemoryKind.FACT, "obs:s" + step.index(),
+                facts.add(new MemoryItem(MemoryKind.FACT,
+                        factKey == null ? "obs:s" + step.index() : factKey,
                         step.index(), MemoryStatus.ACTIVE,
                         observation.isBlank() ? "（空观察）" : clip(observation, FACT_CHARS),
                         Map.of("actionId", step.actionId()), originalChars));
@@ -75,8 +83,10 @@ public class ObservationGovernor {
         }
         if (!observation.isBlank()) {
             artifacts.add(new MemoryItem(MemoryKind.ARTIFACT,
-                    "art:s" + step.index() + "#" + step.actionId(), step.index(),
-                    MemoryStatus.ACTIVE, clip(observation, ARTIFACT_CHARS),
+                    stableKey.isBlank()
+                            ? "art:s" + step.index() + "#" + step.actionId()
+                            : "art:" + stableKey,
+                    step.index(), MemoryStatus.ACTIVE, clip(observation, ARTIFACT_CHARS),
                     detail(step, dedupeKey, originalChars), originalChars));
         }
         return new ObservationDigest(facts, artifacts, List.of(), dedupeKey, originalChars);

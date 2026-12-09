@@ -22,6 +22,17 @@ class AgentMemoryPropertiesTest {
                 .hasMessageContaining("NOT_A_SCENARIO");
     }
 
+    /** 非法 mode 启动失败。 */
+    @Test
+    void shouldRejectUnknownMode() {
+        AgentMemoryProperties properties = new AgentMemoryProperties();
+        properties.setMode("turbo");
+
+        assertThatThrownBy(properties::validate)
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("turbo");
+    }
+
     /** 合法配置通过。 */
     @Test
     void shouldAcceptKnownScenario() {

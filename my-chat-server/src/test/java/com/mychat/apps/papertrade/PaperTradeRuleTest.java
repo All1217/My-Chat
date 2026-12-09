@@ -47,6 +47,29 @@ class PaperTradeRuleTest {
                 10, 10));
     }
 
+    /** 回退源没有成交额时，按收盘价×成交量补算，避免闸门全拒。 */
+    @Test
+    void fallbackWithoutAmountEstimatesTurnover() {
+        MarketQuoteVO quote = new MarketQuoteVO();
+        quote.setSymbol("600519");
+        quote.setName("贵州茅台");
+        quote.setVolumeMultiplier(100);
+        List<KlinePointVO> bars = new ArrayList<>();
+        for (int i = 0; i < 20; i++) {
+            KlinePointVO bar = new KlinePointVO();
+            bar.setDate("2026-02-" + (i + 1));
+            bar.setOpen(10.0);
+            bar.setClose(10.0);
+            bar.setVolume(100_000L);
+            bars.add(bar);
+        }
+        quote.setHistory(bars);
+
+        PaperSymbolFacts facts = new PaperSymbolGate().analyze(quote);
+
+        assertEquals(100_000_000d, facts.avgAmount20());
+    }
+
     @Test
     void limitUpAndAmount() {
         MarketQuoteVO quote = new MarketQuoteVO();

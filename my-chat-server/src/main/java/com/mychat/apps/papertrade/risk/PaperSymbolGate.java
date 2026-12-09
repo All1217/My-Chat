@@ -33,7 +33,7 @@ public class PaperSymbolGate {
                 change != null && change <= -(limitPct(symbol, name) - LIMIT_BUFFER),
                 stabilized(bars),
                 bars.size(),
-                avgAmount(bars)
+                avgAmount(bars, quote == null ? 1 : quote.getVolumeMultiplier())
         );
     }
 
@@ -100,8 +100,8 @@ public class PaperSymbolGate {
         return (last - prev) / prev * 100.0;
     }
 
-    /** 最近 20 根里有成交额的均值；一根都没有则返回 null。 */
-    static Double avgAmount(List<KlinePointVO> bars) {
+    /** 最近 20 根成交额均值；缺成交额时按收盘价×成交量补算（腾讯量单位为手）。 */
+    static Double avgAmount(List<KlinePointVO> bars, int volumeMultiplier) {
         if (bars.isEmpty()) {
             return null;
         }
@@ -109,7 +109,11 @@ public class PaperSymbolGate {
         double sum = 0;
         int n = 0;
         for (int i = from; i < bars.size(); i++) {
-            Double amount = bars.get(i).getAmount();
+            KlinePointVO bar = bars.get(i);
+            Double amount = bar.getAmount();
+            if (amount == null || !Double.isFinite(amount)) {
+                amount = estimatedAmount(bar, volumeMultiplier);
+            }
             if (amount == null || !Double.isFinite(amount)) {
                 continue;
             }
@@ -117,5 +121,14 @@ public class PaperSymbolGate {
             n++;
         }
         return n == 0 ? null : sum / n;
+    }
+
+    /** 回退源没有成交额时，用收盘价×成交量估算。 */
+    private static Double estimatedAmount(KlinePointVO bar, int volumeMultiplier) {
+        if (bar.getClose() == null || !Double.isFinite(bar.getClose())
+                || bar.getVolume() == null || bar.getVolume() <= 0) {
+            return null;
+        }
+        return bar.getClose() * bar.getVolume() * Math.max(1, volumeMultiplier);
     }
 }

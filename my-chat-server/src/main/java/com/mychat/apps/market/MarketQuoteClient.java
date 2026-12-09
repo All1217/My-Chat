@@ -288,7 +288,8 @@ public class MarketQuoteClient {
         if (bars.isEmpty()) {
             throw new IllegalArgumentException("无法识别或暂无行情");
         }
-        return fromBars(symbol, range, tencentName(root, prefixed, symbol.symbol()), bars);
+        // 腾讯日 K 的成交量单位是“手”，补算成交额时需要 ×100。
+        return fromBars(symbol, range, tencentName(root, prefixed, symbol.symbol()), bars, 100);
     }
 
     /** 新浪不复权日 K，只作最后退路。分红送转后价格与前复权不一致。 */
@@ -302,11 +303,18 @@ public class MarketQuoteClient {
         if (bars.isEmpty()) {
             throw new IllegalArgumentException("无法识别或暂无行情");
         }
-        return fromBars(symbol, range, symbol.symbol(), bars);
+        // 新浪日 K 的成交量单位是“股”。
+        return fromBars(symbol, range, symbol.symbol(), bars, 1);
     }
 
     /** 按时间段丢掉过早的点，拼成行情视图。 */
     private MarketQuoteVO fromBars(ResolvedSymbol symbol, String range, String name, List<KlinePointVO> bars) {
+        return fromBars(symbol, range, name, bars, 1);
+    }
+
+    /** 按时间段丢掉过早的点，并记录成交量单位。 */
+    private MarketQuoteVO fromBars(ResolvedSymbol symbol, String range, String name,
+                                   List<KlinePointVO> bars, int volumeMultiplier) {
         LocalDate cutoff = MarketCalendar.cutoffDate(range);
         List<KlinePointVO> history = new ArrayList<>();
         for (KlinePointVO point : bars) {
@@ -319,6 +327,7 @@ public class MarketQuoteClient {
         quote.setMarket(symbol.market());
         quote.setName(name);
         quote.setRangeKey(range);
+        quote.setVolumeMultiplier(volumeMultiplier);
         quote.setHistory(history);
         return quote;
     }

@@ -1,5 +1,6 @@
 package com.mychat.apps.market.entity.vo;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import lombok.Data;
 
 import java.util.List;
@@ -21,5 +22,8 @@ public class MarketQuoteVO {
     private Double amount;
     /** 最新一根换手率（%）。 */
     private Double turnoverRate;
+    /** 回退源成交量单位：1=股，100=手；仅用于补算成交额，不对外暴露。 */
+    @JsonIgnore
+    private Integer volumeMultiplier = 1;
     private List<KlinePointVO> history;
 }

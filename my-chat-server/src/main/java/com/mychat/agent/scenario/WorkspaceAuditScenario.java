@@ -14,7 +14,7 @@ public final class WorkspaceAuditScenario implements AgentScenarioDeclaration {
     private static final AgentScenarioProfile PROFILE = AgentScenarioProfile
             .builder(AgentScenarioId.WORKSPACE_AUDIT)
             .version("phase5-v1")
-            .allowedActions(Set.of("general", "file"))
+            .allowedActions(Set.of("general", "file", "recall"))
             .allowedTools(Set.of("file"))
             .maxSteps(3)
             .maxToolCalls(2)

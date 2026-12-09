@@ -42,6 +42,7 @@ public class WorkingMemoryAssembler {
         add(blocks, "run.facts", 90, 1_400, join(memory.activeNewest(MemoryKind.FACT)));
         add(blocks, "run.artifacts", 85, 900, artifacts(memory));
         add(blocks, "run.plan", 80, 300, plan(memory));
+        add(blocks, "run.progress", 78, 260, progress(memory));
         add(blocks, "run.discarded", 70, 300,
                 join(memory.itemsNewest(MemoryKind.DISCARDED)));
         List<RunWorkingMemory.RecentStep> recent = memory.recent();
@@ -80,7 +81,8 @@ public class WorkingMemoryAssembler {
     private static String artifacts(RunWorkingMemory memory) {
         return memory.activeNewest(MemoryKind.ARTIFACT).stream()
                 .map(item -> "[s" + item.stepIndex() + "] " + item.memKey()
-                        + "（原 " + item.originalChars() + " 字，正文见 agent_run_step）")
+                        + "（原 " + item.originalChars()
+                        + " 字，正文见 agent_run_step；可用 recall 动作按句柄回读）")
                 .collect(Collectors.joining("\n"));
     }
 
@@ -88,6 +90,30 @@ public class WorkingMemoryAssembler {
     private static String plan(RunWorkingMemory memory) {
         List<MemoryItem> plans = memory.active(MemoryKind.HYPOTHESIS);
         return plans.isEmpty() ? "" : plans.get(plans.size() - 1).text();
+    }
+
+    /** 进度与重复动作提示，降低工作集下“看不到全量步骤”导致的空转。 */
+    private static String progress(RunWorkingMemory memory) {
+        List<RunWorkingMemory.RecentStep> recent = memory.recent();
+        if (recent.isEmpty()) {
+            return "";
+        }
+        RunWorkingMemory.RecentStep last = recent.get(recent.size() - 1);
+        int same = 0;
+        for (int index = recent.size() - 1; index >= 0; index--) {
+            if (!recent.get(index).actionId().equals(last.actionId())) {
+                break;
+            }
+            same++;
+        }
+        StringBuilder text = new StringBuilder()
+                .append("已完成 ").append(last.index()).append(" 步；最近动作 ")
+                .append(last.actionId()).append(" ×").append(same).append("。");
+        if (same >= 2) {
+            text.append("\n注意：同一动作已连续成功 ").append(same)
+                    .append(" 次；若终态已满足请直接 finish=true，不要重复调用。");
+        }
+        return text.toString();
     }
 
     /** 只添加非空块。 */

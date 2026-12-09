@@ -39,6 +39,20 @@ public class LoopGuard {
                 return new Detection(Rule.REPEAT_ACTION, "检测到重复动作与指令");
             }
         }
+        if (steps.size() >= 3) {
+            int size = steps.size();
+            AgentStepResult last = steps.get(size - 1);
+            AgentStepResult second = steps.get(size - 2);
+            AgentStepResult third = steps.get(size - 3);
+            if (last.status() == AgentStepResult.Status.SUCCEEDED
+                    && second.status() == AgentStepResult.Status.SUCCEEDED
+                    && third.status() == AgentStepResult.Status.SUCCEEDED
+                    && last.actionId().equals(second.actionId())
+                    && second.actionId().equals(third.actionId())) {
+                return new Detection(Rule.REPEAT_ACTION,
+                        "同一动作已连续成功 3 次，疑似空转");
+            }
+        }
         if (steps.size() >= 2) {
             String latest = steps.get(steps.size() - 1).observation();
             String previous = steps.get(steps.size() - 2).observation();

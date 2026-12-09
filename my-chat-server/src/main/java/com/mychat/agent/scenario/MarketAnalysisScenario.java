@@ -17,7 +17,7 @@ public final class MarketAnalysisScenario implements AgentScenarioDeclaration {
     private static final AgentScenarioProfile PROFILE = AgentScenarioProfile
             .builder(AgentScenarioId.MARKET_ANALYSIS)
             .version("phase5-v1")
-            .allowedActions(Set.of("market_research", "general"))
+            .allowedActions(Set.of("market_research", "general", "recall"))
             .allowedTools(Set.of("web-search"))
             .maxSteps(6)
             .maxToolCalls(6)

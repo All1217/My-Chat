@@ -17,7 +17,7 @@ public final class PaperTraderScenario implements AgentScenarioDeclaration {
     private static final AgentScenarioProfile PROFILE = AgentScenarioProfile
             .builder(AgentScenarioId.PAPER_TRADER)
             .version("phase5-v1")
-            .allowedActions(Set.of("paper_trade_review", "general"))
+            .allowedActions(Set.of("paper_trade_review", "general", "recall"))
             .allowedTools(Set.of("paper-decision", "paper-decision-write", "paper-trade-exec",
                     "paper-run", "paper-market", "paper-strategy"))
             .maxSteps(5)

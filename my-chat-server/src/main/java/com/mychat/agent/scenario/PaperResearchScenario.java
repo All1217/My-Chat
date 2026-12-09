@@ -17,7 +17,7 @@ public final class PaperResearchScenario implements AgentScenarioDeclaration {
     private static final AgentScenarioProfile PROFILE = AgentScenarioProfile
             .builder(AgentScenarioId.PAPER_RESEARCH)
             .version("phase5-v1")
-            .allowedActions(Set.of("paper_research", "general"))
+            .allowedActions(Set.of("paper_research", "general", "recall"))
             .allowedTools(Set.of("paper-market", "paper-research-feed", "paper-strategy",
                     "paper-note-batch", "web-search", "mcp-crawler"))
             .maxSteps(8)

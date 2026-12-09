@@ -14,7 +14,7 @@ public final class MainChatScenario implements AgentScenarioDeclaration {
     private static final AgentScenarioProfile PROFILE = AgentScenarioProfile
             .builder(AgentScenarioId.MAIN_CHAT)
             .version("phase4-v1")
-            .allowedActions(Set.of("general", "file", "search", "retrieve_kb", "shell"))
+            .allowedActions(Set.of("general", "file", "search", "retrieve_kb", "shell", "recall"))
             .allowedTools(Set.of("file", "web-search", "mcp", "shell"))
             .maxSteps(6)
             .maxToolCalls(8)

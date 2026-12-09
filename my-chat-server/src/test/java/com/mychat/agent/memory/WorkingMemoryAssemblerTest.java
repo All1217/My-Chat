@@ -81,6 +81,22 @@ class WorkingMemoryAssemblerTest {
                 .doesNotContain("步骤1").doesNotContain("步骤2");
     }
 
+    /** 连续同动作时给出 finish 提示，抑制工作集下的重复空转。 */
+    @Test
+    void shouldWarnRepeatedAction() {
+        RunWorkingMemory memory = new RunWorkingMemory("run-1");
+        for (int index = 1; index <= 3; index++) {
+            memory.addRecent(new RunWorkingMemory.RecentStep(index,
+                    "paper_warehouse_analyze", "SUCCEEDED", "观察" + index));
+        }
+
+        WorkingSet set = assembler.assemble(context(), profile(), memory, 4,
+                ContextBudgetPolicy.workingMemory(4_000), 3);
+
+        assertThat(set.text()).contains("同一动作已连续成功 3 次")
+                .contains("finish=true");
+    }
+
     /** 空记忆仍输出目标与约束。 */
     @Test
     void shouldKeepGoalWhenMemoryEmpty() {

@@ -10,8 +10,18 @@ public final class ActionPromptSupport {
     private ActionPromptSupport() {
     }
 
-    /** 使用唯一 contextText，并追加当前动作任务。 */
+    /** 优先使用工作集摘要，避免 Worker 再吃一遍完整回合上下文。 */
     public static String message(AgentRunRequest request, AgentDecision decision) {
+        Object workerBrief = decision.parameters().get("workerBrief");
+        if (workerBrief != null && StringUtils.hasText(String.valueOf(workerBrief))) {
+            return """
+                    【运行工作集摘要】
+                    %s
+
+                    【当前动作任务】
+                    %s
+                    """.formatted(workerBrief, decision.instruction());
+        }
         Object contextText = request.parameters().get("contextText");
         if (contextText != null && StringUtils.hasText(String.valueOf(contextText))) {
             return """

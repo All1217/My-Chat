@@ -90,6 +90,25 @@ class StructuredDecisionEngineMemoryTest {
                 .contains("s2 [file/SUCCEEDED]");
     }
 
+    /** 工作集模式下动作决策附带 Worker 摘要，供 Worker 替代完整 contextText。 */
+    @Test
+    void shouldAttachWorkerBriefToActionDecision() {
+        PromptCaptureChatModel model = new PromptCaptureChatModel(
+                "{\"actionId\":\"paper_research\",\"instruction\":\"继续\",\"parameters\":{},"
+                        + "\"finish\":false,\"finalOutput\":\"\",\"reason\":\"需要材料\"}");
+        StructuredDecisionEngine engine = new StructuredDecisionEngine(
+                ChatClient.builder(model).build(), new AgentTracePublisher(List.of()),
+                new ObjectMapper(), new ScenarioCompletionPolicyRegistry(List.of()),
+                properties("working-set", Set.of("PAPER_RESEARCH"), Set.of()),
+                store(false), new WorkingMemoryAssembler(new DefaultContextAssembler()));
+
+        AgentDecision decision = engine.decide(context());
+
+        assertThat(decision.parameters().get("workerBrief")).isNotNull();
+        assertThat(String.valueOf(decision.parameters().get("workerBrief")))
+                .contains("运行工作集");
+    }
+
     /** 执行一次决策并返回实际发送的 prompt。 */
     private String decide(AgentMemoryProperties properties, boolean brokenStore) {
         PromptCaptureChatModel model = new PromptCaptureChatModel();

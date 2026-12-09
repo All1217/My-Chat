@@ -50,7 +50,7 @@ class ScenarioDeclarationContractTest {
         AgentScenarioProfile workspace = ScenarioDeclarations.profile(
                 com.mychat.agent.api.AgentScenarioId.WORKSPACE_AUDIT);
         assertThat(workspace.allowedActions())
-                .containsExactlyInAnyOrder("general", "file");
+                .containsExactlyInAnyOrder("general", "file", "recall");
         assertThat(workspace.allowedTools()).containsExactly("file");
         assertThat(workspace.maxSteps()).isEqualTo(3);
         assertThat(workspace.maxToolCalls()).isEqualTo(2);

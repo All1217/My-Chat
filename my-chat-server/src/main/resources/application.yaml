@@ -223,14 +223,19 @@ agent:
     # 审批有效期（小时）；过期后即使批准也不再放行
     expires-hours: 24
   memory:
-    # legacy | shadow | working-set；默认 legacy = 零行为变化
-    mode: legacy
-    # 允许真发工作集的场景枚举名（working-set 模式生效）
-    scenarios: []
-    # 只做影子记账、仍发 legacy 的场景枚举名
+    mode: working-set
+    scenarios:
+      - PAPER_RESEARCH
+      - PAPER_WAREHOUSE_ANALYST
+      - PAPER_TRADER
+      - PAPER_TRADE_EVALUATOR
+      - MARKET_ANALYSIS
+      - WORKSPACE_AUDIT
+      - MAIN_CHAT
     shadow-scenarios: []
     max-total-chars: 4000
     tail-steps: 2
     first-step-full: true
-    # legacy 默认不记账，避免默认配置新增每次 Run 的 DB 写放大
     record-in-legacy: false
+    # 可选手工覆盖；留空时用影子账本 p50×0.6 派生值，再回落 max-total-chars
+    scenario-budgets: {}

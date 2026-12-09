@@ -97,9 +97,14 @@ public class AgentRuntimeMetricsListener implements AgentRunListener, AgentTrace
                 .increment();
     }
 
-    /** GUARDRAIL Span 计数；只关心守卫规则与场景，不记录指令原文。 */
+    /** GUARDRAIL 计数 + 工作集字符/节省指标。 */
     @Override
     public void onTrace(AgentTraceEvent event) {
+        if (event.type() == AgentTraceEvent.Type.MODEL
+                && event.metadata().get("memoryMode") != null) {
+            recordMemory(event);
+            return;
+        }
         if (event.type() != AgentTraceEvent.Type.GUARDRAIL) {
             return;
         }
@@ -110,6 +115,27 @@ public class AgentRuntimeMetricsListener implements AgentRunListener, AgentTrace
                 .tag("rule", rule.isBlank() ? "UNKNOWN" : rule)
                 .register(meterRegistry)
                 .increment();
+    }
+
+    /** 一次 MODEL span 记 prompt 字符与节省量；shadow 也会记，便于反事实对比。 */
+    private void recordMemory(AgentTraceEvent event) {
+        String scenario = text(event.metadata().get("scenario"));
+        String mode = text(event.metadata().get("memoryMode"));
+        double chars = number(event.metadata().get("plannerChars"));
+        DistributionSummary.builder("agent.runtime.context.chars")
+                .tag("scenario", scenario.isBlank() ? "UNKNOWN" : scenario)
+                .tag("mode", mode.isBlank() ? "UNKNOWN" : mode)
+                .register(meterRegistry)
+                .record(chars);
+        double saved = number(event.metadata().get("plannerLegacyChars"))
+                - number(event.metadata().get("plannerWorkingChars"));
+        if (saved > 0) {
+            Counter.builder("agent.runtime.context.saved")
+                    .tag("scenario", scenario.isBlank() ? "UNKNOWN" : scenario)
+                    .tag("mode", mode.isBlank() ? "UNKNOWN" : mode)
+                    .register(meterRegistry)
+                    .increment(saved);
+        }
     }
 
     /** 安全读取指标数值。 */

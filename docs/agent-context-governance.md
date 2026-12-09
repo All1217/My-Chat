@@ -1,6 +1,6 @@
 # 运行中上下文治理（工作记忆）
 
-> 对应方案：`.brainstorm/2026-12-08-run-context-governance/plan-c.md`。默认 `legacy` 且 legacy 不记账，prompt 层零行为变化。
+> 对应方案：`.brainstorm/2026-12-08-run-context-governance/plan-c.md`。默认 `legacy` 且 legacy 不记账，prompt 层零行为变化；本文档同时覆盖 Plan C 的进阶项（recall / Worker brief / 6 场景 / 预算派生 / 指标）。
 
 ## 1. 解决什么
 
@@ -20,7 +20,23 @@ agent:
     tail-steps: 2
     first-step-full: true
     record-in-legacy: false   # legacy 默认不记账，避免默认配置新增 DB 写放大
+    scenario-budgets: {}      # 每场景覆盖；留空用影子账本 p50×0.6
 ```
+当前灰度（`application.yaml`）：
+
+```yaml
+scenarios:
+  - PAPER_RESEARCH
+  - PAPER_WAREHOUSE_ANALYST
+  - PAPER_TRADER
+  - PAPER_TRADE_EVALUATOR
+  - MARKET_ANALYSIS
+  - WORKSPACE_AUDIT
+  - MAIN_CHAT
+shadow-scenarios: []
+```
+
+`MAIN_CHAT` 已随 recall 动作切到 working-set：第 1 步保真，后续步骤用工作集；Planner 需要完整正文时调用 `recall`。如果 recall 命中率或最终答复质量不达标，把 `MAIN_CHAT` 从 `scenarios` 挪回 `shadow-scenarios` 即可。
 
 | 模式 | 行为 |
 | --- | --- |
@@ -46,6 +62,11 @@ agent:
 - `agent/memory/WorkingMemoryRecorder`：`AgentRunListener` 写时钩子，`@Order(100)` 晚于持久化监听器；异常全部 fail-open。
 - `agent/memory/PersistentWorkingMemoryStore`：进程内缓存 + `agent_run_memory`（V18）幂等 upsert；DB 异常只告警。
 - `StructuredDecisionEngine`：按模式选择 legacy / shadow / working-set；装配失败回落 legacy，并在 MODEL span 写 `memoryMode/plannerChars/plannerLegacyChars/plannerWorkingChars/memoryFingerprint/memoryOriginalChars/memoryRetainedChars/memoryTruncatedSlots`；空记忆写 `memoryEmpty=true`，真降级写 `memoryDegraded=true`。
+- `agent/action/RecallActionHandler`：新增只读 `recall` 动作。Planner 用 `art:s3#batch` 句柄回读该 ACTION 步骤的完整 `output_summary`（上限 2000 字符），命中失败返回可见失败观察而不是抛错。
+- `ActionPromptSupport`：工作集模式下 `AgentDecision.parameters.workerBrief` 携带工作集摘要，Worker 侧不再重复吃完整 `contextText`；legacy 无 brief 时行为不变。
+- `agent/memory/MemoryBudgetDeriver`：启动后及每日 04:00 从 MODEL span 的 shadow/working-set 账本算每场景 `plannerLegacyChars` 的 p50×0.6，夹在 1200–8000，写进程内派生预算；显式 `scenario-budgets` 优先。
+- `AgentRuntimeMetricsListener`：新增 `agent.runtime.context.chars{scenario,mode}` DistributionSummary 与 `agent.runtime.context.saved` Counter。
+- `WorkingMemoryAssembler` 增加 `run.progress` 块：连续同动作 ≥2 次时提示“若终态已满足请 finish”，抑制工作集下重复空转。
 
 ### 稳定键与 SUPERSEDE
 
@@ -67,9 +88,9 @@ Get-Content target\agent-prompt-size\report.md
 
 | 场景 | legacy | working-set | 降幅 |
 | --- | ---: | ---: | ---: |
-| PAPER_RESEARCH（3 步、C≈700） | 3,980 | 3,300 | 17.1% |
-| MAIN_CHAT（3 步、C≈16k） | 19,076 | 3,048 | 84.0% |
-| WORKSPACE_AUDIT（3 步、C≈500） | 3,206 | 2,695 | 15.9% |
+| PAPER_RESEARCH（3 步、C≈700） | 3,988 | 3,409 | 14.5% |
+| MAIN_CHAT（3 步、C≈16k） | 19,084 | 3,157 | 83.5% |
+| WORKSPACE_AUDIT（3 步、C≈500） | 3,214 | 2,804 | 12.8% |
 
 结论：收益由 `contextText` 大小决定，不由 600 决定；短上下文场景收益小，不应全局开。以上是构造夹具，不是线上统计；token/char 系数未实测。
 
@@ -95,10 +116,12 @@ ORDER BY sequence_no DESC LIMIT 40;
 ## 6. 已知限制
 
 - `ContextBlock` 只支持保头裁剪，最近步骤块内顺序由 Governor 约定，不是类型保证。
-- 工作集**没有回读**：Planner 看不到被折成句柄的完整正文；`MAIN_CHAT` 因此只建议 shadow。要真开需要 `context.recall` 动作（下一期）。
+- `recall` 只能回读 `agent_run_step.output_summary`（本身上限 4096）且要求 `art:sN` 形式的句柄；不重建完整无损正文，也不支持跨 Run 回读。
 - `PAPER_RESEARCH` 已注册 `PaperResearchOutputContract`：observation 必须含可解析的 `ResearchCardBatch`，story ≤80 字、`risks/signalTags/evidenceRefs` 必须是字符串数组；契约结论与卡片数会进入事实区。真实模型若只调用工具、不写批次 JSON，会得到 `outputContract=VIOLATED`（不阻断动作，只影响记忆事实与看板）。
 - 恢复/驱逐后 `recent` 为空时，引擎会用 `completedSteps` 重建最近 `tail-steps` 窗口；更早的窗口不重建。
 - `agent_run_memory` 没有 retention/清理策略；默认 legacy 不记账，只有 shadow/working-set 才写。
-- V18 / mapper 的 `ON CONFLICT` 与 JSONB 绑定没有真实 PostgreSQL 集成测试（本仓测试无 DB）；上线前需在试用环境跑一次 `flyway_status` 与一条真实 Run。
+- V18 / mapper 的 `ON CONFLICT`、JSONB 与 FK 已在本地真实 PostgreSQL 验证；仓库内仍没有自动化 Testcontainers 集成测试。
 - 治理器异常只 WARN，Planner 看到的是"事实为空"而不是显式降级行；排障看 MODEL span 的 `memoryEmpty` / `memoryDegraded`。
+- 连续同动作有 `run.progress` 提示 + `LoopGuard` 三次硬暂停（`REPEAT_ACTION`），不再滑到 `STEP_BUDGET`；暂停仍是异常终态，需要看 trace 决定是否调 prompt/策略。
+- `MAIN_CHAT` 已切 working-set 并具备 recall；但仍需观察 finalOutput 质量，异常时回退 shadow。
 - legacy 模式下 prompt 不变，但 MODEL span metadata 会新增 `memoryMode/plannerChars/...` 字段；如果有外部按 metadata 全量对比，需要知悉。

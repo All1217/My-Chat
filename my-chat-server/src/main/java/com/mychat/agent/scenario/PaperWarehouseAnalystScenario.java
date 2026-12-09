@@ -17,7 +17,7 @@ public final class PaperWarehouseAnalystScenario implements AgentScenarioDeclara
     private static final AgentScenarioProfile PROFILE = AgentScenarioProfile
             .builder(AgentScenarioId.PAPER_WAREHOUSE_ANALYST)
             .version("phase5-v1")
-            .allowedActions(Set.of("paper_warehouse_analyze", "general"))
+            .allowedActions(Set.of("paper_warehouse_analyze", "general", "recall"))
             .allowedTools(Set.of("paper-market", "paper-research-feed", "paper-strategy",
                     "paper-note", "web-search"))
             .maxSteps(4)

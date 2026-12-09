@@ -42,6 +42,24 @@ class LoopGuardTest {
         assertThat(detection.message()).contains("新增信息");
     }
 
+    /** 连续三次同动作成功命中硬空转，避免滑到步预算耗尽。 */
+    @Test
+    void shouldDetectThreeSuccessfulSameActions() {
+        AgentStepResult first = new AgentStepResult(
+                1, "paper_warehouse_analyze", AgentStepResult.Status.SUCCEEDED, "a", null, Map.of());
+        AgentStepResult second = new AgentStepResult(
+                2, "paper_warehouse_analyze", AgentStepResult.Status.SUCCEEDED, "b", null, Map.of());
+        AgentStepResult third = new AgentStepResult(
+                3, "paper_warehouse_analyze", AgentStepResult.Status.SUCCEEDED, "c", null, Map.of());
+
+        LoopGuard.Detection detection = guard.detect(
+                AgentDecision.action("paper_warehouse_analyze", "again", Map.of()),
+                List.of(), List.of(first, second, third));
+
+        assertThat(detection.hit()).isTrue();
+        assertThat(detection.rule()).isEqualTo(LoopGuard.Rule.REPEAT_ACTION);
+    }
+
     /** 正常推进时不应误判。 */
     @Test
     void shouldNotTriggerOnProgress() {

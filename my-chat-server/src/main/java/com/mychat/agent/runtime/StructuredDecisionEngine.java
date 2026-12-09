@@ -92,7 +92,8 @@ public class StructuredDecisionEngine implements DecisionEngine {
                     "", "", 0, Map.of());
             try {
                 PromptResult promptResult = requestDecision(context, validationError);
-                AgentDecision decision = toDecision(promptResult.payload());
+                AgentDecision decision = withWorkerBrief(
+                        toDecision(promptResult.payload()), promptResult.workerBrief());
                 validationError = validate(context, decision);
                 if (validationError.isBlank()) {
                     publishTrace(context, traceId, AgentStepResult.Status.SUCCEEDED,
@@ -139,7 +140,18 @@ public class StructuredDecisionEngine implements DecisionEngine {
                 .call()
                 .responseEntity(DecisionPayload.class);
         recordUsage(context, response.getResponse());
-        return new PromptResult(response.getEntity(), view.metadata());
+        return new PromptResult(response.getEntity(), view.metadata(), view.workerBrief());
+    }
+
+    /** 把工作集摘要挂到动作参数，供 Worker 侧替代完整 contextText。 */
+    private static AgentDecision withWorkerBrief(AgentDecision decision, String workerBrief) {
+        if (decision.finish() || workerBrief == null || workerBrief.isBlank()) {
+            return decision;
+        }
+        Map<String, Object> parameters = new LinkedHashMap<>(decision.parameters());
+        parameters.put("workerBrief", workerBrief);
+        return new AgentDecision(decision.actionId(), decision.instruction(),
+                parameters, false, decision.finalOutput(), decision.reason());
     }
 
     /** 按配置决定本次 prompt 用 legacy、shadow 还是工作集；异常一律 fail-open。 */
@@ -163,18 +175,19 @@ public class StructuredDecisionEngine implements DecisionEngine {
             if (!built.degraded()) {
                 metadata.put("memoryEmpty", true);
             }
-            return new MemoryView(legacyContext, legacySteps, metadata);
+            return new MemoryView(legacyContext, legacySteps, metadata, null);
         }
         WorkingSet working = built.set();
         if (workingSet) {
             String steps = "（步骤已并入运行工作集）";
             return new MemoryView(working.text(), steps,
                     metadata("working-set", working.text().length() + steps.length(),
-                            working.text().length(), legacyChars, false, working));
+                            working.text().length(), legacyChars, false, working),
+                    working.text());
         }
         return new MemoryView(legacyContext, legacySteps,
                 metadata("shadow", legacyChars, working.text().length(), legacyChars,
-                        false, working));
+                        false, working), null);
     }
 
     /** 装配工作集；空记忆返回空结果（非降级），装配失败返回 degraded。 */
@@ -192,7 +205,8 @@ public class StructuredDecisionEngine implements DecisionEngine {
             WorkingSet set = memoryAssembler.assemble(
                     context.request().context(), context.profile(), memory,
                     context.nextStepIndex(),
-                    ContextBudgetPolicy.workingMemory(memoryProperties.getMaxTotalChars()),
+                    ContextBudgetPolicy.workingMemory(
+                            memoryProperties.budgetFor(context.profile().scenarioId())),
                     memoryProperties.getTailSteps());
             return new BuildResult(set, false);
         } catch (RuntimeException exception) {
@@ -218,7 +232,8 @@ public class StructuredDecisionEngine implements DecisionEngine {
 
     /** 构造 legacy 视图。 */
     private static MemoryView legacy(String context, String steps, int chars) {
-        return new MemoryView(context, steps, metadata("legacy", chars, 0, chars, false));
+        return new MemoryView(context, steps,
+                metadata("legacy", chars, 0, chars, false), null);
     }
 
     /** 账本只记长度、裁剪原因与指纹，不记正文。 */
@@ -336,16 +351,18 @@ public class StructuredDecisionEngine implements DecisionEngine {
                 metadata));
     }
 
-    /** 一次 prompt 渲染结果：载荷 + 账本。 */
-    private record PromptResult(DecisionPayload payload, Map<String, Object> metadata) {
+    /** 一次 prompt 渲染结果：载荷 + 账本 + Worker 摘要。 */
+    private record PromptResult(DecisionPayload payload, Map<String, Object> metadata,
+                                String workerBrief) {
     }
 
     /** 装配结果：工作集或空/降级。 */
     private record BuildResult(WorkingSet set, boolean degraded) {
     }
 
-    /** 本次发送的上下文/步骤文本。 */
-    private record MemoryView(String context, String steps, Map<String, Object> metadata) {
+    /** 本次发送的上下文/步骤文本；workerBrief 仅工作集模式非空。 */
+    private record MemoryView(String context, String steps, Map<String, Object> metadata,
+                              String workerBrief) {
     }
 
     /** Structured Output 载荷。 */

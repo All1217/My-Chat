@@ -234,11 +234,12 @@ public class PaperResearchService {
             trace.ok(PaperWorkflowStep.START_RUN, "jobId=" + run.getJobId());
 
             // DISCOVER：整轮翻页筛选；单票只抓这一张已有卡片
-            List<Material> batch = StringUtils.hasText(symbol)
-                    ? List.of(qualifyRefresh(symbol))
+            ScreenResult screened = StringUtils.hasText(symbol)
+                    ? new ScreenResult(1, List.of(qualifyRefresh(symbol)))
                     : screen();
-            run.setScreenedCount(batch.size());
-            trace.ok(PaperWorkflowStep.DISCOVER_CANDIDATES, "picked=" + batch.size());
+            List<Material> batch = screened.qualified();
+            run.setScreenedCount(screened.picked());
+            trace.ok(PaperWorkflowStep.DISCOVER_CANDIDATES, "picked=" + screened.picked());
             trace.ok(PaperWorkflowStep.VALIDATE_MARKET_DATA, "qualified=" + batch.size());
             if (batch.isEmpty()) {
                 run.setFrameworkTrace(trace.toJson(objectMapper));
@@ -380,7 +381,7 @@ public class PaperResearchService {
     }
 
     /** 翻页直到凑够一批，或翻完上限。 */
-    private List<Material> screen() {
+    private ScreenResult screen() {
         int batchSize = Math.max(1, properties.getResearchBatchSize());
         BigDecimal cash = tradeService.requireAccount().getCash();
         Set<String> recent = recentSymbols();
@@ -405,7 +406,16 @@ public class PaperResearchService {
                 picked.add(row);
             }
         }
-        return qualify(picked);
+        return new ScreenResult(picked.size(), qualify(picked));
+    }
+
+    /** 一轮筛选结果：picked 为进入闸门的候选数，qualified 为通过闸门与相对低点的候选。 */
+    private record ScreenResult(int picked, List<Material> qualified) {
+
+        /** 固化列表。 */
+        private ScreenResult {
+            qualified = qualified == null ? List.of() : List.copyOf(qualified);
+        }
     }
 
     private Set<String> recentSymbols() {
@@ -478,8 +488,8 @@ public class PaperResearchService {
             }
         }
         long qualifyMs = (System.nanoTime() - started) / 1_000_000L;
-        log.info("qualify 完成 qualifyMs={} picked={} qualified={} crawlUsed={}",
-                qualifyMs, picked.size(), out.size(), crawlUsed.get());
+        log.info("qualify 完成 qualifyMs={} picked={} qualified={} crawlUsed={} quoteFailures={}",
+                qualifyMs, picked.size(), out.size(), crawlUsed.get(), quoteFailures.get());
         return out;
     }
 
@@ -490,10 +500,16 @@ public class PaperResearchService {
         MarketQuoteVO quote = quoteClient.fetch(row.code(), "1Y");
         PaperSymbolFacts facts = symbolGate.analyze(quote);
         if (!passesGate(facts)) {
+            log.debug("搜集剔除 {}: gate st={} suspended={} limitUp={} limitDown={} "
+                            + "bars={} avgAmount20={}", row.code(), facts.st(), facts.suspended(),
+                    facts.limitUp(), facts.limitDown(), facts.barCount(), facts.avgAmount20());
             return null;
         }
         MarketDipIndicators.Snapshot snap = MarketDipIndicators.from(quote);
         if (!relativelyLow(snap)) {
+            log.debug("搜集剔除 {}: not-low vsMa20={} drawdown60={}", row.code(),
+                    snap == null ? null : snap.vsMa20Pct(),
+                    snap == null ? null : snap.drawdown60Pct());
             return null;
         }
         return composeMaterial(row.code(), row.name(), facts, snap, crawlBudget, crawlUsed);

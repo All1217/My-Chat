@@ -49,9 +49,11 @@ agent:
 
 ### 稳定键与 SUPERSEDE
 
-动作可以在 `AgentStepResult.metadata` 里放 `memoryKey`（例如 `price` / `report`）。有稳定键时，事实与产物分别写成
-`fact:<key>` / `art:<key>`；下一步同键写入会把旧条目标成 `SUPERSEDED` 并存档为 `<key>@superseded`，新条目继续使用稳定键。
-没有 `memoryKey` 时按步号生成键，只保证"同一步重放幂等"，不会跨步覆盖。
+paper 动作已内置稳定键：`paper_research`→`paper-research`、`paper_warehouse_analyze`→`paper-warehouse`、
+`paper_trade_evaluate`→`paper-evaluate`、`paper_trade_review`→`paper-trader`。同动作跨步写入时，旧条目标成
+`SUPERSEDED` 并存档为 `<key>@superseded`，新条目继续使用稳定键；不同动作之间不会互相覆盖。
+
+自定义动作也可以在自己的 `AgentStepResult.metadata` 里放 `memoryKey` 来加入同一机制。没有 `memoryKey` 时按步号生成键，只保证"同一步重放幂等"。
 
 ## 4. 测量
 
@@ -94,7 +96,7 @@ ORDER BY sequence_no DESC LIMIT 40;
 
 - `ContextBlock` 只支持保头裁剪，最近步骤块内顺序由 Governor 约定，不是类型保证。
 - 工作集**没有回读**：Planner 看不到被折成句柄的完整正文；`MAIN_CHAT` 因此只建议 shadow。要真开需要 `context.recall` 动作（下一期）。
-- `PAPER_RESEARCH` 目前没有注册 `ActionOutputContract`，其事实是通用分支的"前 300 字 + 产物句柄"，不是结构化卡片结论；要拿到契约级事实需为 `paper_research` 补契约。
+- `PAPER_RESEARCH` 已注册 `PaperResearchOutputContract`：observation 必须含可解析的 `ResearchCardBatch`，story ≤80 字、`risks/signalTags/evidenceRefs` 必须是字符串数组；契约结论与卡片数会进入事实区。真实模型若只调用工具、不写批次 JSON，会得到 `outputContract=VIOLATED`（不阻断动作，只影响记忆事实与看板）。
 - 恢复/驱逐后 `recent` 为空时，引擎会用 `completedSteps` 重建最近 `tail-steps` 窗口；更早的窗口不重建。
 - `agent_run_memory` 没有 retention/清理策略；默认 legacy 不记账，只有 shadow/working-set 才写。
 - V18 / mapper 的 `ON CONFLICT` 与 JSONB 绑定没有真实 PostgreSQL 集成测试（本仓测试无 DB）；上线前需在试用环境跑一次 `flyway_status` 与一条真实 Run。

@@ -57,6 +57,7 @@ public class PaperWarehouseAnalyzeActionHandler implements AgentActionHandler {
         return new AgentStepResult(
                 stepIndex, action().id(), AgentStepResult.Status.SUCCEEDED,
                 reply.content(), null,
-                reply.metadata("paper-warehouse-analyze"));
+                ActionMetadata.withMemoryKey(
+                        reply.metadata("paper-warehouse-analyze"), "paper-warehouse"));
     }
 }

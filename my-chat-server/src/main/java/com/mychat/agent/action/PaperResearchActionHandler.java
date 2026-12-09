@@ -59,6 +59,7 @@ public class PaperResearchActionHandler implements AgentActionHandler {
         return new AgentStepResult(
                 stepIndex, action().id(), AgentStepResult.Status.SUCCEEDED,
                 reply.content(), null,
-                reply.metadata("paper-research"));
+                ActionMetadata.withMemoryKey(
+                        reply.metadata("paper-research"), "paper-research"));
     }
 }

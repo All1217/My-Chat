@@ -112,6 +112,7 @@ public class PaperTraderActionHandler implements AgentActionHandler {
         metadata.put("completionTokens", completionTokens);
         metadata.put("tokenUsage", promptTokens + completionTokens);
         metadata.put("modelName", modelName);
+        metadata.put("memoryKey", "paper-trader");
         return new AgentStepResult(
                 stepIndex, action().id(), AgentStepResult.Status.SUCCEEDED,
                 canonical.json(), null, metadata);

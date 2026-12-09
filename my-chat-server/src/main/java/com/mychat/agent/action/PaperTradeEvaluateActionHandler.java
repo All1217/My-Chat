@@ -59,6 +59,7 @@ public class PaperTradeEvaluateActionHandler implements AgentActionHandler {
         return new AgentStepResult(
                 stepIndex, action().id(), AgentStepResult.Status.SUCCEEDED,
                 reply.content(), null,
-                reply.metadata("paper-trade-evaluate"));
+                ActionMetadata.withMemoryKey(
+                        reply.metadata("paper-trade-evaluate"), "paper-evaluate"));
     }
 }

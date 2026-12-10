@@ -647,12 +647,28 @@ public class PaperAiTraderService {
         return d;
     }
 
-    /** hold 在无持仓时不成立：落库前归一为 flat（空仓观望），避免前端显示成「持有」。 */
+    /** 模型常见的「不操作」同义词：统一按 flat 处理，避免落库成 SKIP 后闸门报 UNSUPPORTED_ACTION。 */
+    private static final java.util.Set<String> FLAT_ALIASES = java.util.Set.of(
+            "SKIP", "PASS", "WAIT", "OBSERVE", "NOOP", "NO_OP", "NONE");
+    /** 合法动作白名单。 */
+    private static final java.util.Set<String> KNOWN_ACTIONS = java.util.Set.of(
+            PaperAiDecision.ACTION_BUY, PaperAiDecision.ACTION_SELL,
+            PaperAiDecision.ACTION_HOLD, PaperAiDecision.ACTION_FLAT);
+
+    /**
+     * 动作归一：
+     * 1. hold 在无持仓时不成立，改为 flat（空仓观望），避免前端显示成「持有」；
+     * 2. skip/pass/wait 这类同义词与未知动作一律按 flat 处理，避免出现「SKIP + 不支持的动作」。
+     */
     static String normalizeAction(String action, boolean hasPosition) {
-        if (PaperAiDecision.ACTION_HOLD.equals(action) && !hasPosition) {
+        String a = action == null ? "" : action.trim().toUpperCase(Locale.ROOT);
+        if (a.isEmpty() || FLAT_ALIASES.contains(a) || !KNOWN_ACTIONS.contains(a)) {
             return PaperAiDecision.ACTION_FLAT;
         }
-        return action;
+        if (PaperAiDecision.ACTION_HOLD.equals(a) && !hasPosition) {
+            return PaperAiDecision.ACTION_FLAT;
+        }
+        return a;
     }
 
     /** 该标的是否已有持仓（qty > 0）。 */

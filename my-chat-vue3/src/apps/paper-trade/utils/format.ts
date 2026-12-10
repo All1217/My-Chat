@@ -48,6 +48,43 @@ const ORDER_STATUS_LABELS: Record<string, string> = {
   REJECTED: '已拒绝',
 }
 
+/** 跳过原因：让「已跳过」说得清为什么没成交。 */
+const SKIP_REASON_LABELS: Record<string, string> = {
+  NO_ORDER: '不产生委托（hold/flat）',
+  LOT_BELOW_MIN: '按风险预算缩量后不足 1 手',
+  UNSUPPORTED_ACTION: '动作不支持',
+  MAX_POSITIONS: '持仓数量已满',
+  SAME_TYPE_ETF: '同类 ETF 已持有',
+  ADD_ON_FORBIDDEN: '已持有，禁止加仓',
+  MISSING_STOP: '缺少止损',
+  MISSING_PRICE: '缺少参考价',
+  MISSING_SYMBOL: '缺少代码',
+  MISSING_TAKE_PROFIT: '缺少止盈',
+  NO_POSITION: '无持仓',
+  IN_COOLDOWN: '冷却期内',
+  BUY_PAUSED: '连亏暂停买入',
+  DRAWDOWN_ETF_ONLY: '回撤期仅允许 ETF',
+  COMMISSION_RATIO: '佣金占比过高',
+  LIQUIDITY: '流动性不足',
+  LIQUIDITY_UNKNOWN: '流动性未知',
+  SUSPENDED: '停牌',
+  LIMIT_UP: '涨停无法买入',
+  LIMIT_DOWN: '跌停无法卖出',
+  MAX_HOLD: '持有超期',
+  STOP_LOSS: '触发止损',
+  TAKE_PROFIT: '触发止盈',
+  VALUE_TIER_NOT_BUY: '未达买入价值等级',
+  LISTED_TOO_SHORT: '上市时间过短',
+  PREMIUM_TOO_HIGH: '溢价过高',
+  PREMIUM_UNAVAILABLE: '溢价未知',
+  INVALID_QTY: '数量不合法',
+}
+
+/** 跳过原因文案；未知原因回退原始码，便于排查。 */
+export function formatSkipReason(v: unknown): string {
+  return labelOf(SKIP_REASON_LABELS, v)
+}
+
 function labelOf(map: Record<string, string>, v: unknown): string {
   if (v === null || v === undefined || v === '') return '—'
   const key = String(v).trim().toUpperCase()

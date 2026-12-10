@@ -129,7 +129,9 @@
             <EnumTag kind="execStatus" :value="row.execStatus" />
           </template>
         </el-table-column>
-        <el-table-column prop="rationale" label="理由" min-width="140" show-overflow-tooltip />
+        <el-table-column label="理由" min-width="140" show-overflow-tooltip>
+          <template #default="{ row }">{{ reasonText(row) }}</template>
+        </el-table-column>
         <el-table-column label="操作" width="150" fixed="right">
           <template #default="{ row }">
             <template
@@ -184,7 +186,7 @@ import type {
   PaperPosition,
 } from '@/apps/paper-trade/types'
 import EnumTag from '@/apps/paper-trade/components/EnumTag.vue'
-import { formatMoney, formatPct } from '@/apps/paper-trade/utils/format'
+import { formatMoney, formatPct, formatSkipReason } from '@/apps/paper-trade/utils/format'
 
 const account = ref<PaperAccount | null>(null)
 const positions = ref<PaperPosition[]>([])
@@ -200,6 +202,12 @@ const form = reactive({
   side: 'BUY' as 'BUY' | 'SELL',
   qty: 100,
 })
+
+/** 决策理由：附上跳过原因，说明「为什么没成交」。 */
+function reasonText(row: PaperAiDecision) {
+  const base = row.rationale || ''
+  return row.skipReason ? `${base}（未成交：${formatSkipReason(row.skipReason)}）` : base
+}
 
 /** 打开看板标的。 */
 function openBoard(symbol: string) {

@@ -110,6 +110,7 @@
         <h2>待确认 / 近期决策</h2>
         <el-button size="small" link @click="loadDecisions">刷新</el-button>
       </div>
+      <p v-if="runSummary" class="hint decisions-summary">{{ runSummary }}</p>
       <el-table :data="decisions" stripe empty-text="暂无决策" size="small" max-height="260">
         <el-table-column prop="createdAt" label="时间" width="150" />
         <el-table-column label="动作" width="108">
@@ -175,7 +176,7 @@
 </template>
 
 <script setup lang="ts">
-import { onMounted, reactive, ref, watch } from 'vue'
+import { onMounted, reactive, ref, watch, computed } from 'vue'
 import { ElMessage } from 'element-plus'
 import StockBoardPanel from '@/apps/paper-trade/components/StockBoardPanel.vue'
 import { paperTradeApi } from '@/apps/paper-trade/api'
@@ -208,6 +209,34 @@ function reasonText(row: PaperAiDecision) {
   const base = row.rationale || ''
   return row.skipReason ? `${base}（未成交：${formatSkipReason(row.skipReason)}）` : base
 }
+
+/** 最近一轮决策：按最新 runId 归组，用于给出一句「最终结果」。 */
+const latestRunDecisions = computed(() => {
+  const list = decisions.value
+  if (!list.length) return []
+  const latest = list.reduce((a, b) => ((a.createdAt || '') >= (b.createdAt || '') ? a : b))
+  return list.filter((d) => d.runId === latest.runId)
+})
+
+/** 一句话结果：成交/未成交/待确认 + 未成交原因分布。 */
+const runSummary = computed(() => {
+  const rows = latestRunDecisions.value
+  if (!rows.length) return ''
+  const filled = rows.filter((r) => r.execStatus === 'EXECUTED').length
+  const skipped = rows.filter((r) => r.execStatus === 'SKIPPED').length
+  const pending = rows.filter((r) => r.execStatus === 'PENDING').length
+  const reasons = new Map<string, number>()
+  rows
+    .filter((r) => r.execStatus === 'SKIPPED' && r.skipReason)
+    .forEach((r) => {
+      const label = formatSkipReason(r.skipReason)
+      reasons.set(label, (reasons.get(label) || 0) + 1)
+    })
+  const reasonText = [...reasons.entries()].map(([k, v]) => `${k}×${v}`).join('、')
+  const parts = [`最近一轮：${rows.length} 条决策`, `成交 ${filled}`, `未成交 ${skipped}`]
+  if (pending) parts.push(`待确认 ${pending}`)
+  return `${parts.join(' · ')}${reasonText ? `（${reasonText}）` : ''}`
+})
 
 /** 打开看板标的。 */
 function openBoard(symbol: string) {
@@ -433,5 +462,12 @@ onMounted(() => {
   margin: 4px 0 0;
   font-size: 12px;
   color: #94a3b8;
+}
+
+/* 最近一轮决策的最终结果 */
+.decisions-summary {
+  margin: 0 0 8px;
+  font-size: 12px;
+  color: #475569;
 }
 </style>

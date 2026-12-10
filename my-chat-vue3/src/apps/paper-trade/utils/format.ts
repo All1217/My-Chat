@@ -26,12 +26,17 @@ const ACTION_LABELS: Record<string, string> = {
   SELL: '卖出',
   HOLD: '持有',
   FLAT: '空仓观望',
+  // 历史数据里可能残留模型输出的同义词，展示层统一按「不操作」解释
+  SKIP: '空仓观望',
+  PASS: '空仓观望',
+  WAIT: '空仓观望',
+  NONE: '空仓观望',
 }
 
 const EXEC_STATUS_LABELS: Record<string, string> = {
   PENDING: '待确认',
-  EXECUTED: '已执行',
-  SKIPPED: '已跳过',
+  EXECUTED: '已成交',
+  SKIPPED: '未成交',
   REJECTED: '已拒绝',
   DISMISSED: '已忽略',
 }
@@ -52,7 +57,7 @@ const ORDER_STATUS_LABELS: Record<string, string> = {
 const SKIP_REASON_LABELS: Record<string, string> = {
   NO_ORDER: '不产生委托（hold/flat）',
   LOT_BELOW_MIN: '按风险预算缩量后不足 1 手',
-  UNSUPPORTED_ACTION: '动作不支持',
+  UNSUPPORTED_ACTION: '模型给的动作不在允许范围（已按不操作处理）',
   MAX_POSITIONS: '持仓数量已满',
   SAME_TYPE_ETF: '同类 ETF 已持有',
   ADD_ON_FORBIDDEN: '已持有，禁止加仓',

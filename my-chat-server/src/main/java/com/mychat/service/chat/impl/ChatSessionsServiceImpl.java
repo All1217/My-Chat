@@ -5,14 +5,13 @@ import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import com.mychat.common.result.Result;
 import com.mychat.entity.dto.ChatSessionsDTO;
 import com.mychat.entity.po.ChatSessions;
-import com.mychat.entity.po.SpringAiChatMemory;
 import com.mychat.vo.ChatSessionVO;
 import com.mychat.mapper.ChatSessionsMapper;
-import com.mychat.mapper.SpringAiChatMemoryMapper;
 import com.mychat.service.chat.ChatAssistantTurnService;
 import com.mychat.service.chat.ChatSessionSummaryService;
 import com.mychat.service.chat.ChatSessionsService;
 import lombok.AllArgsConstructor;
+import org.springframework.ai.session.SessionService;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -25,7 +24,7 @@ import static com.mychat.common.result.ResultCodeEnum.NORMAL_PARAM_ERROR;
 @AllArgsConstructor
 public class ChatSessionsServiceImpl extends ServiceImpl<ChatSessionsMapper, ChatSessions> implements ChatSessionsService {
     private final ChatSessionsMapper chatSessionsMapper;
-    private final SpringAiChatMemoryMapper springAiChatMemoryMapper;
+    private final SessionService sessionService;
     private final ChatAssistantTurnService chatAssistantTurnService;
     private final ChatSessionSummaryService chatSessionSummaryService;
 
@@ -85,9 +84,10 @@ public class ChatSessionsServiceImpl extends ServiceImpl<ChatSessionsMapper, Cha
     @Transactional(rollbackFor = Exception.class)
     public void deleteChatSessionById(String id) {
         chatSessionsMapper.deleteById(id);
-        LambdaQueryWrapper<SpringAiChatMemory> wrapper = new LambdaQueryWrapper<>();
-        wrapper.eq(SpringAiChatMemory::getConversationId, id);
-        springAiChatMemoryMapper.delete(wrapper);
+        // 级联清理 Session Memory（会话 + 事件日志）
+        if (sessionService.findById(id) != null) {
+            sessionService.delete(id);
+        }
         // 级联清理助手回合 UI 轨迹（逻辑外键 → chat_sessions）
         chatAssistantTurnService.deleteByConversation(id);
         // 级联清理编排读路径滚动摘要

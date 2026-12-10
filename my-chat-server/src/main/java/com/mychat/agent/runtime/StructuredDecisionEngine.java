@@ -1,6 +1,7 @@
 package com.mychat.agent.runtime;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.mychat.agent.api.AgentScenarioProfile;
 import com.mychat.agent.api.AgentStepResult;
 import com.mychat.agent.api.CompletionRequest;
 import com.mychat.agent.context.ContextBudgetPolicy;
@@ -32,6 +33,19 @@ public class StructuredDecisionEngine implements DecisionEngine {
 
     private static final Logger log = LoggerFactory.getLogger(StructuredDecisionEngine.class);
     private static final int MAX_ATTEMPTS = 2;
+    /** recall 动作 id：只在场景开放该动作时才把回读参数说明写进提示。 */
+    private static final String RECALL_ACTION = "recall";
+    /**
+     * recall 参数说明：与可用动作一起渲染给 Planner，讲清 handle/offset 语义，
+     * 避免模型猜 offset 越界或对已读全文反复回读。文案不放 JSON 花括号，避免模板占位符冲突。
+     */
+    private static final String RECALL_GUIDANCE = """
+            回读动作 recall 的用法：
+            - handle：工作集产物区给出的句柄（如 art:s3#batch），指向某一步的完整观察；
+            - offset：可选起始字符下标，默认 0，单次最多返回 8000 字；
+            - 观察超过 8000 字时按 offset 分页，返回头部会写明本次字符区间与「后续用 offset=N」；
+            - 头部写明「本次已返回全文」表示该观察已读完，不要再用同一 offset 重试 recall。
+            """;
 
     private final ChatClient chatClient;
     private final AgentTracePublisher tracePublisher;
@@ -118,6 +132,7 @@ public class StructuredDecisionEngine implements DecisionEngine {
         String prompt = """
                 你是通用 Agent Planner。只决定下一步，不要自行调用工具。
                 可用动作：{actions}
+                {recallGuidance}
                 唯一上下文输入：
                 {context}
                 已完成步骤：{steps}
@@ -132,6 +147,7 @@ public class StructuredDecisionEngine implements DecisionEngine {
         ResponseEntity<ChatResponse, DecisionPayload> response = chatClient.prompt()
                 .user(user -> user.text(prompt)
                         .param("actions", context.profile().allowedActions().toString())
+                        .param("recallGuidance", recallGuidance(context.profile()))
                         .param("context", view.context())
                         .param("steps", view.steps())
                         .param("stepIndex", String.valueOf(context.nextStepIndex()))
@@ -141,6 +157,12 @@ public class StructuredDecisionEngine implements DecisionEngine {
                 .responseEntity(DecisionPayload.class);
         recordUsage(context, response.getResponse());
         return new PromptResult(response.getEntity(), view.metadata(), view.workerBrief());
+    }
+
+    /** 场景开放了 recall 时才注入回读参数说明，避免把未注册动作写进提示。 */
+    private static String recallGuidance(AgentScenarioProfile profile) {
+        return profile != null && profile.allowedActions().contains(RECALL_ACTION)
+                ? RECALL_GUIDANCE : "";
     }
 
     /** 把工作集摘要挂到动作参数，供 Worker 侧替代完整 contextText。 */

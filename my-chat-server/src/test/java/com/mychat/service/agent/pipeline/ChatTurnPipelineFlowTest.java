@@ -19,7 +19,8 @@ import com.mychat.service.chat.ChatAssistantTurnService;
 import com.mychat.utils.ChatStreamEventWriter;
 import com.mychat.utils.WorkspaceUtil;
 import org.junit.jupiter.api.Test;
-import org.springframework.ai.chat.memory.ChatMemory;
+import org.springframework.ai.chat.messages.Message;
+import org.springframework.ai.session.SessionService;
 
 import java.util.List;
 import java.util.Map;
@@ -34,6 +35,7 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.timeout;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -48,7 +50,7 @@ class ChatTurnPipelineFlowTest {
     void qualityLoopOffEmitsRouteStepTextDoneAndPersists() throws Exception {
         OrchestrateDialogueContextService dialogue = mock(OrchestrateDialogueContextService.class);
         MainChatRuntimeService runtime = mock(MainChatRuntimeService.class);
-        ChatMemory chatMemory = mock(ChatMemory.class);
+        SessionService sessions = mock(SessionService.class);
         ChatAssistantTurnService turns = mock(ChatAssistantTurnService.class);
 
         when(dialogue.buildForOrchestrate("chat-1")).thenReturn(null);
@@ -68,7 +70,7 @@ class ChatTurnPipelineFlowTest {
                         new MainChatQualityPolicy(),
                         mock(com.mychat.agent.tool.ChatClientProfileFactory.class),
                         mock(com.mychat.agent.runtime.ScenarioProfileRegistry.class)),
-                new ChatTurnFinalizer(new OrchestrateTurnPersistence(chatMemory), turns),
+                new ChatTurnFinalizer(new OrchestrateTurnPersistence(sessions), turns),
                 new ChatStreamEventWriter());
 
         List<String> lines = pipeline
@@ -80,7 +82,8 @@ class ChatTurnPipelineFlowTest {
         assertEquals(List.of("route", "text_delta", "done"), types);
         assertFalse(lines.stream().anyMatch(l -> l.contains("evaluate_optimize")));
 
-        verify(chatMemory).add(eq("chat-1"), anyList());
+        verify(sessions).findOrCreate(any());
+        verify(sessions, times(2)).appendMessage(eq("chat-1"), any(Message.class));
         verify(turns, timeout(1000)).saveTurnFromEvents(
                 eq("chat-1"), anyString(), anyList(), eq(false));
     }
@@ -90,7 +93,7 @@ class ChatTurnPipelineFlowTest {
     void degradedRunEmitsTextAndPersistsMemory() throws Exception {
         OrchestrateDialogueContextService dialogue = mock(OrchestrateDialogueContextService.class);
         MainChatRuntimeService runtime = mock(MainChatRuntimeService.class);
-        ChatMemory chatMemory = mock(ChatMemory.class);
+        SessionService sessions = mock(SessionService.class);
         ChatAssistantTurnService turns = mock(ChatAssistantTurnService.class);
 
         when(dialogue.buildForOrchestrate("chat-1")).thenReturn(null);
@@ -114,7 +117,7 @@ class ChatTurnPipelineFlowTest {
                         new MainChatQualityPolicy(),
                         mock(com.mychat.agent.tool.ChatClientProfileFactory.class),
                         mock(com.mychat.agent.runtime.ScenarioProfileRegistry.class)),
-                new ChatTurnFinalizer(new OrchestrateTurnPersistence(chatMemory), turns),
+                new ChatTurnFinalizer(new OrchestrateTurnPersistence(sessions), turns),
                 new ChatStreamEventWriter());
 
         List<String> lines = pipeline
@@ -125,7 +128,8 @@ class ChatTurnPipelineFlowTest {
         List<String> types = lines.stream().map(this::eventType).toList();
         assertEquals(List.of("route", "text_delta", "done"), types);
         assertTrue(lines.stream().anyMatch(line -> line.contains("[未完成]")));
-        verify(chatMemory).add(eq("chat-1"), anyList());
+        verify(sessions).findOrCreate(any());
+        verify(sessions, times(2)).appendMessage(eq("chat-1"), any(Message.class));
     }
 
     private String eventType(String line) {

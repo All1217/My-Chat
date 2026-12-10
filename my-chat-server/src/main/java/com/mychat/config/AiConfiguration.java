@@ -1,29 +1,19 @@
 package com.mychat.config;
 
 import org.springframework.ai.chat.client.ChatClient;
-import org.springframework.ai.chat.memory.ChatMemory;
-import org.springframework.ai.chat.memory.MessageWindowChatMemory;
-import org.springframework.ai.chat.memory.repository.jdbc.JdbcChatMemoryRepository;
 import org.springframework.ai.tool.execution.DefaultToolExecutionExceptionProcessor;
 import org.springframework.ai.tool.execution.ToolExecutionExceptionProcessor;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
-/** 装配会话记忆、工具失败回灌，以及三个按默认模型热切换的 ChatClient。 */
+/**
+ * 装配工具失败回灌，以及三个按默认模型热切换的 ChatClient。
+ * <p>
+ * 会话记忆改由 Spring AI 2.1 的 Session Memory 提供：{@code spring-ai-starter-model-session-jdbc}
+ * 自动配置 {@code JdbcSessionRepository} 与 {@code SessionService}，表结构由 Flyway V19 创建。
+ */
 @Configuration
 public class AiConfiguration {
-    @Autowired
-    JdbcChatMemoryRepository jdbcChatMemoryRepository;
-
-    /** JDBC 窗口记忆，供 tool / rag ChatClient 共用。 */
-    @Bean
-    public ChatMemory chatMemory() {
-        return MessageWindowChatMemory.builder()
-                .chatMemoryRepository(jdbcChatMemoryRepository)
-                .maxMessages(64)
-                .build();
-    }
 
     /**
      * MCP / 工具失败时把错误作为 tool result 回灌模型，而不是中断整次 {@code ChatClient.call()}。

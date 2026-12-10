@@ -1,0 +1,69 @@
+Spring AI 2.0.0 / Spring Boot 4.1.0 升级前测试基线
+=====================================================
+
+采集时间：2026-12-10 21:04–21:05（Asia/Shanghai）
+采集环境：
+  - 工作目录：E:\Program files\projects\My-Chat\my-chat-server
+  - JAVA_HOME：C:\Users\Morton\.jdks\ms-25.0.4.1（OpenJDK 25）
+  - 代码状态：git HEAD = ed7930a（工作区无已跟踪文件改动；仅 docs/requirements/spring-ai-2-1-upgrade/ 未跟踪）
+  - pom.xml：spring-boot-starter-parent 4.1.0，spring-ai-bom 2.0.0
+
+执行命令：
+  $env:JAVA_HOME='C:\Users\Morton\.jdks\ms-25.0.4.1'; .\mvnw.cmd test
+
+总结果（Maven 输出原文）：
+  [INFO] Tests run: 427, Failures: 0, Errors: 0, Skipped: 1
+  [INFO] BUILD SUCCESS
+  [INFO] Total time:  01:01 min
+  [INFO] Finished at: 2026-12-10T21:05:13+08:00
+
+按 target/surefire-reports/*.xml 聚合复核：
+  suites=122  tests=427  failures=0  errors=0  skipped=1
+
+失败用例清单：
+  （无）
+
+跳过用例清单：
+  1. com.mychat.config.OpenAiApiKeyResolverTest :: blankPrefersEnvOverYaml
+     （该用例标注 @EnabledIfEnvironmentVariable(named="OPENAI_API_KEY", matches=".+")，
+      因执行环境未设置非空 OPENAI_API_KEY 而跳过，与依赖版本无关）
+
+备注：
+  - 测试前置的编译阶段日志为 "Nothing to compile - all classes are up to date"，
+    即本次复用了工作区已有的 target/classes，但测试本身完整执行了全部 122 个测试类。
+  - 标准错误流仅有 Mockito self-attach / Boot 4 byte-buddy agent 的警告，非测试失败。
+  - 升级后对照要求：Tests run ≥ 427 且 Failures = 0、Errors = 0；跳过集合可保持该 1 条。
+
+=====================================================================
+升级后（Spring AI 2.1.0 / Spring Boot 4.2.0）测试结果对照
+=====================================================================
+
+采集时间：2026-12-10 21:16（Asia/Shanghai）
+pom 变更：parent 4.2.0、spring-ai.version=2.1.0、spring-ai-bom 引用 ${spring-ai.version}
+Java 源码：无改动（clean compile 直接通过，未做任何适配）
+
+编译：
+  .\mvnw.cmd clean compile  →  BUILD SUCCESS，Total time: 15.482 s
+  警告 60 条，全部为 Spring AI 2.1 的 deprecation 警告（ChatMemory / MessageChatMemoryAdvisor /
+  JdbcChatMemoryRepository / MessageWindowChatMemory / ChatClient.Builder.defaultToolCallbacks），
+  按 plan.md 允许保留。
+
+执行命令：
+  .\mvnw.cmd test
+
+总结果（Maven 输出原文）：
+  [INFO] Tests run: 427, Failures: 0, Errors: 0, Skipped: 1
+  [INFO] BUILD SUCCESS
+  [INFO] Total time:  47.293 s
+
+按 target/surefire-reports/*.xml 聚合复核：
+  suites=122  tests=427  failures=0  errors=0  skipped=1
+
+与基线对比：
+  - Tests run ： 427 → 427（一致）
+  - Failures  ： 0 → 0
+  - Errors    ： 0 → 0
+  - Skipped   ： 1 → 1（同一用例 com.mychat.config.OpenAiApiKeyResolverTest :: blankPrefersEnvOverYaml）
+  - 新增失败：无
+
+结论：升级后测试结果与基线完全一致，无退化。

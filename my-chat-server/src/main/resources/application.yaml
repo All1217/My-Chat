@@ -72,14 +72,19 @@ spring:
         options:
           model: text-embedding-v4
           dimensions: 1536
-      client:
-        connect-timeout: 10s
-        read-timeout: 600s
+      # 2.1 起 OpenAI 客户端只暴露统一的请求超时；旧的 spring.ai.openai.client.connect-timeout/read-timeout
+      # 从来没有绑定成功（/actuator/configprops 已核实），这里改用实际生效的属性。
+      timeout: 600s
       pgvector:
         index-type: HNSW
         distance-type: COSINE_DISTANCE
         dimensions: 1536
         max-document-batch-size: 10000
+    # Session Memory：2.1 取代 ChatMemory。建表由 Flyway V19 负责，框架不得再动 DDL
+    session:
+      repository:
+        jdbc:
+          initialize-schema: never
     mcp:
       client:
         # 与 app.mcp.enabled / APP_MCP_ENABLED 对齐；关闭后不创建任何 McpSyncClient
@@ -234,8 +239,11 @@ agent:
       - MAIN_CHAT
     shadow-scenarios: []
     max-total-chars: 4000
+    # 主聊天要能容纳「最新一步 3000 字」+ goal/facts/artifacts；给不到就会裁掉证据包，
+    # 编排器只能靠 recall 反复回读（实测耗尽 6 步预算后整轮失败）。只放大主聊天，不动 paper 链路。
+    scenario-budgets:
+      MAIN_CHAT: 8000
     tail-steps: 2
     first-step-full: true
     record-in-legacy: false
     # 可选手工覆盖；留空时用影子账本 p50×0.6 派生值，再回落 max-total-chars
-    scenario-budgets: {}

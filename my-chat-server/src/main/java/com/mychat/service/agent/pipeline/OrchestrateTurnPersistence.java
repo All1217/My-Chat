@@ -2,16 +2,18 @@ package com.mychat.service.agent.pipeline;
 
 import com.mychat.common.ChatStreamEvent;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.ai.chat.memory.ChatMemory;
 import org.springframework.ai.chat.messages.AssistantMessage;
 import org.springframework.ai.chat.messages.UserMessage;
+import org.springframework.ai.session.CreateSessionRequest;
+import org.springframework.ai.session.SessionService;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
 
 import java.util.List;
 
+
 /**
- * 编排回合写路径：短 USER + 拼接后的 ASSISTANT 正文写入 spring_ai_chat_memory。
+ * 编排回合写路径：短 USER + 拼接后的 ASSISTANT 正文写入 Session Memory 事件日志。
  * <p>
  * 怎么读：仅 {@link ChatTurnFinalizer} 在 {@code ON_COMPLETE} 时调用；不写附件正文。
  */
@@ -19,10 +21,10 @@ import java.util.List;
 @Component
 public class OrchestrateTurnPersistence {
 
-    private final ChatMemory chatMemory;
+    private final SessionService sessionService;
 
-    public OrchestrateTurnPersistence(ChatMemory chatMemory) {
-        this.chatMemory = chatMemory;
+    public OrchestrateTurnPersistence(SessionService sessionService) {
+        this.sessionService = sessionService;
     }
 
     /**
@@ -33,7 +35,7 @@ public class OrchestrateTurnPersistence {
     }
 
     /**
-     * 拼 text_delta → chatMemory.add；空正文或缺参则跳过。
+     * 拼 text_delta → Session Memory 追加 USER / ASSISTANT 两条消息事件；空正文或缺参则跳过。
      *
      * @param chatId     会话 ID
      * @param userPrompt 短 USER（文件名+原问）
@@ -57,11 +59,12 @@ public class OrchestrateTurnPersistence {
             return;
         }
         try {
-            chatMemory.add(chatId, List.of(
-                    new UserMessage(userPrompt),
-                    new AssistantMessage(assistant.toString())));
+            // 会话不存在时先建（findOrCreate 对并发首用安全，已存在则直接复用）
+            sessionService.findOrCreate(CreateSessionRequest.builder().id(chatId).build());
+            sessionService.appendMessage(chatId, new UserMessage(userPrompt));
+            sessionService.appendMessage(chatId, new AssistantMessage(assistant.toString()));
         } catch (Exception e) {
-            log.error("编排回合写入会话 Memory 失败 chatId={}: {}", chatId, e.getMessage(), e);
+            log.error("编排回合写入 Session Memory 失败 chatId={}: {}", chatId, e.getMessage(), e);
         }
     }
 }

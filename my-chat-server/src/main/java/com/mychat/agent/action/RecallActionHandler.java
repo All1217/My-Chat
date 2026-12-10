@@ -20,7 +20,8 @@ import java.util.regex.Pattern;
 public class RecallActionHandler implements AgentActionHandler {
 
     private static final Pattern HANDLE = Pattern.compile("art:s(\\d+)(?:#[^\\s，。；;]*)?");
-    private static final int RECALL_MAX_CHARS = 2_000;
+    /** 单次回读返回的最大字符数；超过用 offset 分页，避免长观察永远读不全。 */
+    public static final int MAX_OBSERVATION_CHARS = 8_000;
 
     private final AgentRunStepMapper stepMapper;
 
@@ -29,18 +30,23 @@ public class RecallActionHandler implements AgentActionHandler {
         this.stepMapper = stepMapper;
     }
 
-    /** 动作声明：只读、无工具组。 */
+    /** 动作声明：只读、无工具组；inputSchema 里同时给出 handle 与 offset。 */
     @Override
     public AgentAction action() {
         return new AgentAction(
                 "recall",
-                "按工作集产物句柄回读某一步的完整观察",
-                "{\"handle\":\"art:s3#batch\"}",
+                "回读工作集产物句柄对应步骤的观察：handle 指明步骤（如 art:s3#batch），"
+                        + "offset 为可选起始字符下标（默认 0），单次最多返回 "
+                        + MAX_OBSERVATION_CHARS + " 字",
+                "{\"handle\":\"art:s3#batch\",\"offset\":0}",
                 "artifact",
                 AgentAction.SideEffectLevel.READ_ONLY);
     }
 
-    /** 从 handle 取 step，返回截断后的完整观察。 */
+    /**
+     * 从 handle 取 step，返回观察正文；成功返回一律先给一行头部，说明本次是全文还是哪一段，
+     * 模型据此判断是否已读完，不必反复用同一参数重试。
+     */
     @Override
     public AgentStepResult handle(AgentRunRequest request, AgentDecision decision, int stepIndex) {
         String handle = handle(decision);
@@ -64,9 +70,49 @@ public class RecallActionHandler implements AgentActionHandler {
         if (body.isBlank()) {
             return result(stepIndex, handle, "", "该步骤没有可回读的观察", false);
         }
-        String text = body.length() <= RECALL_MAX_CHARS ? body
-                : body.substring(0, RECALL_MAX_CHARS) + "\n…（已截断，原 " + body.length() + " 字符）";
-        return result(stepIndex, handle, text, "", true);
+        int total = body.length();
+        int offset = offset(decision);
+        if (offset >= total) {
+            return result(stepIndex, handle, "",
+                    "offset 超出观察长度（共 " + total + " 字符）；合法 offset 范围 0-" + total,
+                    false);
+        }
+        int end = Math.min(offset + MAX_OBSERVATION_CHARS, total);
+        // 头部之后空一行再给正文：一句话说清本次覆盖区间与是否已读完
+        String observation = header(handle, offset, end, total)
+                + "\n\n" + body.substring(offset, end);
+        return result(stepIndex, handle, observation, "", true);
+    }
+
+    /**
+     * 构造回读头部：全文说明总字数与「已返回全文」，分页说明本次区间与下一段 offset。
+     */
+    private static String header(String handle, int offset, int end, int total) {
+        StringBuilder head = new StringBuilder("【回读 ").append(handle);
+        if (offset == 0 && end == total) {
+            return head.append("｜共 ").append(total).append(" 字｜本次已返回全文】").toString();
+        }
+        head.append("｜字符 ").append(offset).append('-').append(end)
+                .append(" / 共 ").append(total);
+        if (end < total) {
+            head.append("｜后续用 offset=").append(end);
+        } else {
+            head.append("｜本次已返回末段");
+        }
+        return head.append("】").toString();
+    }
+
+    /** 解析 offset 参数；缺省或非法值按 0 处理。 */
+    private static int offset(AgentDecision decision) {
+        Object raw = decision.parameters().get("offset");
+        if (raw == null) {
+            return 0;
+        }
+        try {
+            return Math.max(0, Integer.parseInt(String.valueOf(raw).trim()));
+        } catch (NumberFormatException ignored) {
+            return 0;
+        }
     }
 
     /** 从 parameters.handle 或 instruction 中提取句柄。 */

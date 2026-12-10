@@ -8,7 +8,7 @@ import com.mychat.agent.runtime.AgentDecision;
 import com.mychat.service.knowledge.KbScope;
 import com.mychat.service.knowledge.KnowledgeRetrievalService;
 import org.springframework.ai.chat.client.ChatClient;
-import org.springframework.ai.chat.memory.ChatMemory;
+import org.springframework.ai.chat.client.advisor.api.MemoryAdvisor;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
@@ -52,7 +52,7 @@ public class RetrieveKbActionHandler implements AgentActionHandler {
         String content = ragChatClient.prompt()
                 .user(message + "\n\n【知识库材料】\n" + rag.promptBlock())
                 .advisors(advisor -> advisor.param(
-                        ChatMemory.CONVERSATION_ID,
+                        MemoryAdvisor.CONVERSATION_ID,
                         "agent:" + request.context().runId() + ":" + stepIndex))
                 .call()
                 .content();

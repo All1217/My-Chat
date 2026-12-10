@@ -68,7 +68,7 @@ flowchart TB
   end
 
   subgraph DATA["存储 · PostgreSQL + pgvector"]
-    D1[("会话 / Memory / 回合<br/>chat_sessions · spring_ai_chat_memory<br/>chat_assistant_turns · chat_session_summary")]
+    D1[("会话 / Memory / 回合<br/>chat_sessions · AI_SESSION · AI_SESSION_EVENT<br/>chat_assistant_turns · chat_session_summary")]
     D2[("知识库 / 向量<br/>knowledge_base · document_meta<br/>document_chunk · vector_store")]
     D3[("任务 / 模型 / 连接<br/>async_job · llm_model<br/>mcp_connection_settings")]
     D4[("Agent Runtime<br/>agent_run · agent_run_step · agent_approval")]
@@ -634,11 +634,11 @@ async function deleteConversation(id: string) {
 
 ## 3.1 Orchestrate 长对话上下文（滚动摘要 + 近期原文）
 
-主聊天编排**不**给 Worker 挂 `MessageChatMemoryAdvisor(chatId)`（避免与 `orch-*` 临时会话双写）。读路径由 `OrchestrateDialogueContextService` 拼上下文注入 decideNext / Worker / 最终流式：
+主聊天编排**不**给 Worker 挂会话记忆 advisor（2.1 起由 `SessionAdvisors` 承担，旧的 `MessageChatMemoryAdvisor` 已随 `ChatMemory` 弃用；避免与 `orch-*` 临时会话双写）。读路径由 `OrchestrateDialogueContextService` 从 Session Memory 的活动视图拼上下文，注入 decideNext / Worker / 最终流式：
 
 1. **近期原文窗口**：最近约 10 条 USER/ASSISTANT（单条约 800 字、合计约 4000 字）。
-2. **滚动摘要**：旧消息攒够约 6 条时，用无工具 Client 压成中文摘要写入 `chat_session_summary`（按 `covered_until_sequence_id` 增量覆盖）；再与近期原文一起注入。
-3. **写路径不变**：回合末仍手动 persist 短 USER + 最终 ASSISTANT；摘要只在读路径惰性更新。
+2. **滚动摘要**：旧消息攒够约 6 条时，用无工具 Client 压成中文摘要写入 `chat_session_summary`（按 `covered_until_event_id` 增量覆盖，边界是 `AI_SESSION_EVENT.id`）；再与近期原文一起注入。
+3. **写路径不变**：回合末仍手动 persist 短 USER + 最终 ASSISTANT 到 `AI_SESSION_EVENT`；摘要只在读路径惰性更新。
 
 实测：Memory ≤10 条时摘要表可为空（全在窗口内）；超过窗口后会 `INSERT` 并出现非空「会话摘要」段。摘要调用会拖长该轮首包延迟，属有损压缩。
 
@@ -1013,7 +1013,7 @@ public void init() {
       ├─ enrichPromptWithUploadedDocuments(docs)
       │   └─ 文件列表 + PDF/TXT 正文 → 拼进本轮 agentInput（只进本轮编排，不落 Memory）
       ├─ buildMemoryUserText(docs)
-      │   └─ 文件列表 + 用户问题 → 回合末由 ChatTurnFinalizer 写入 spring_ai_chat_memory
+      │   └─ 文件列表 + 用户问题 → 回合末由 ChatTurnFinalizer 写入 Session Memory（AI_SESSION_EVENT）
       └─ ChatTurnPipeline → Agent Runtime（文件正文不进入 chat_memory）
 
 刷新页面
@@ -1045,7 +1045,7 @@ public void init() {
 
 #### 数据库
 
-无需改表。`spring_ai_chat_memory.content` 存储已包含文件列表的 user prompt。
+无需改表。`AI_SESSION_EVENT.message_content` 存储已包含文件列表的 user prompt。
 
 ---
 
@@ -1263,7 +1263,7 @@ CREATE TABLE message_attachments (
 
 ### 数据库依赖
 
-主聊天附件功能不涉及数据库结构变更。消息存储依赖 `spring_ai_chat_memory` 表（Spring AI 框架自动维护），回合轨迹另存 `chat_assistant_turns`：
+主聊天附件功能不涉及数据库结构变更。**Spring AI 2.1 起**消息存储改为 Session Memory（`AI_SESSION` / `AI_SESSION_EVENT`，由 `spring-ai-starter-model-session-jdbc` 读写、Flyway `V19` 建表），回合轨迹另存 `chat_assistant_turns`。下图为已下线的旧 `spring_ai_chat_memory` 结构，仅作历史对照：
 
 ```sql
 CREATE TABLE IF NOT EXISTS spring_ai_chat_memory (
@@ -1501,7 +1501,7 @@ Profile 白名单与动作工具子集取交集。模拟炒股 Agent 不注册�
 | 表   | `chat_assistant_turns`（一轮一行：`parts` JSONB + `thinking` + `assistant_ordinal`） |
 | 写入 | 流结束异步归约落库；闲聊无轨迹可跳过                         |
 | 读取 | `getMessages` → `ChatMessageVO`，按 ordinal（文本兜底）挂 `parts` |
-| 约束 | **不改** `spring_ai_chat_memory`；删会话级联清回合表         |
+| 约束 | **不改** `chat_assistant_turns`；记忆已迁到 `AI_SESSION*`，删会话级联清事件日志与回合表 |
 | 踩坑 | PG `jsonb` 不能用默认 `JacksonTypeHandler`（varchar）；需 `PGobject` TypeHandler；`postgresql` 依赖须 compile |
 
 详细设计见 [docs/迭代规划.md](./迭代规划.md) 与 [docs/Agent Runtime运维与Profile规范.md](./Agent%20Runtime运维与Profile规范.md)；本文件只做索引级总结。

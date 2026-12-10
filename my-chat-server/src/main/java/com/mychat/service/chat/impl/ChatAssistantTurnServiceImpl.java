@@ -11,9 +11,9 @@ import com.mychat.mapper.ChatAssistantTurnMapper;
 import com.mychat.service.chat.ChatAssistantTurnService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.ai.chat.memory.ChatMemory;
 import org.springframework.ai.chat.messages.Message;
 import org.springframework.ai.chat.messages.MessageType;
+import org.springframework.ai.session.SessionService;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 
@@ -32,7 +32,7 @@ public class ChatAssistantTurnServiceImpl
         extends ServiceImpl<ChatAssistantTurnMapper, ChatAssistantTurn>
         implements ChatAssistantTurnService {
 
-    private final ChatMemory chatMemory;
+    private final SessionService sessionService;
 
     @Override
     public void saveTurnFromEvents(String conversationId, String turnId,
@@ -124,7 +124,10 @@ public class ChatAssistantTurnServiceImpl
 
     private int countAssistantsInMemory(String conversationId) {
         try {
-            List<Message> msgs = chatMemory.get(conversationId);
+            if (sessionService.findById(conversationId) == null) {
+                return 0;
+            }
+            List<Message> msgs = sessionService.getActiveMessages(conversationId);
             if (msgs == null) {
                 return 0;
             }
@@ -136,7 +139,7 @@ public class ChatAssistantTurnServiceImpl
             }
             return n;
         } catch (Exception e) {
-            log.warn("读取 ChatMemory 失败 conversationId={}: {}", conversationId, e.getMessage());
+            log.warn("读取 Session Memory 失败 conversationId={}: {}", conversationId, e.getMessage());
             return 0;
         }
     }

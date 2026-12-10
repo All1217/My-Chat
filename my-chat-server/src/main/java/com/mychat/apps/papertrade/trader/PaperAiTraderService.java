@@ -452,6 +452,8 @@ public class PaperAiTraderService {
                 7. 已持有的标的不要再买。连续止损暂停、回撤收紧时遵守上下文里的限制。
                 8. 只能买卖 candidates 与 positions 里出现的代码。不要搜索新标的，不要使用知识库。
                 9. 买入仅考虑 valueTier=1（应该买入）的候选；valueTier=0 为已持仓只可卖出。
+                10. 动作语义：buy=买入，sell=卖出，hold=已持有该标的且继续持有，flat=不买入/空仓观望；
+                    没有持仓且本轮决定不买时必须用 flat，不要用 hold。
                 """;
         String user = """
                 当前账户与行情上下文（JSON）：
@@ -620,9 +622,12 @@ public class PaperAiTraderService {
         PaperAiDecision d = new PaperAiDecision();
         d.setId(UUID.randomUUID().toString().replace("-", ""));
         d.setRunId(runId);
+        String symbol = rd.symbol == null ? null : rd.symbol.trim().toUpperCase(Locale.ROOT);
+        d.setSymbol(symbol);
+        // 模型常把「没有持仓、这轮不买」写成 hold；无持仓时归一为 flat（空仓观望），
+        // 否则前端动作列会显示成「持有」，与 AI 说的「不买入」自相矛盾。
         String action = rd.action == null ? "HOLD" : rd.action.trim().toUpperCase(Locale.ROOT);
-        d.setAction(action);
-        d.setSymbol(rd.symbol == null ? null : rd.symbol.trim().toUpperCase(Locale.ROOT));
+        d.setAction(normalizeAction(action, hasPosition(symbol)));
         d.setName(rd.name);
         d.setQty(resolveQty(rd));
         d.setRefPrice(rd.referencePrice == null ? null : BigDecimal.valueOf(rd.referencePrice).setScale(4, RoundingMode.HALF_UP));
@@ -640,6 +645,30 @@ public class PaperAiTraderService {
         d.setNeedsHumanReview(Boolean.TRUE.equals(rd.manualReview));
         d.setExecStatus(PaperAiDecision.EXEC_PENDING);
         return d;
+    }
+
+    /** hold 在无持仓时不成立：落库前归一为 flat（空仓观望），避免前端显示成「持有」。 */
+    static String normalizeAction(String action, boolean hasPosition) {
+        if (PaperAiDecision.ACTION_HOLD.equals(action) && !hasPosition) {
+            return PaperAiDecision.ACTION_FLAT;
+        }
+        return action;
+    }
+
+    /** 该标的是否已有持仓（qty > 0）。 */
+    private boolean hasPosition(String symbol) {
+        if (!StringUtils.hasText(symbol)) {
+            return false;
+        }
+        try {
+            List<PaperPosition> positions = tradeService.listPositionEntities();
+            return positions != null && positions.stream()
+                    .anyMatch(p -> symbol.equalsIgnoreCase(p.getSymbol())
+                            && p.getQty() != null && p.getQty() > 0);
+        } catch (RuntimeException e) {
+            log.warn("读取持仓失败，按无持仓处理 symbol={}: {}", symbol, e.getMessage());
+            return false;
+        }
     }
 
     private Integer resolveQty(RawDecision rd) {

@@ -1,0 +1,302 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>需求文档 · Spring AI 升级至 2.1.0（my-chat-server）</title>
+<style>
+  :root {
+    --fg: #1f2328; --muted: #59636e; --line: #d1d9e0; --bg: #ffffff;
+    --bg-soft: #f6f8fa; --accent: #0969da; --warn: #9a6700; --warn-bg: #fff8c5;
+    --ok: #1a7f37; --ok-bg: #dafbe1; --bad: #cf222e; --bad-bg: #ffebe9;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 40px 24px 80px; background: var(--bg); color: var(--fg);
+    font: 15px/1.7 -apple-system, "Segoe UI", "Microsoft YaHei", "PingFang SC", sans-serif;
+  }
+  main { max-width: 920px; margin: 0 auto; }
+  header { border-bottom: 2px solid var(--line); padding-bottom: 20px; margin-bottom: 32px; }
+  h1 { font-size: 28px; margin: 0 0 12px; line-height: 1.3; }
+  h2 { font-size: 20px; margin: 40px 0 12px; padding-bottom: 6px; border-bottom: 1px solid var(--line); }
+  h3 { font-size: 16px; margin: 24px 0 8px; }
+  p { margin: 8px 0; }
+  .meta { display: flex; flex-wrap: wrap; gap: 8px 20px; color: var(--muted); font-size: 13px; }
+  .badge { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 12px; font-weight: 600; }
+  .badge.bug { color: var(--bad); background: var(--bad-bg); }
+  .badge.change { color: var(--warn); background: var(--warn-bg); }
+  .badge.feature { color: var(--ok); background: var(--ok-bg); }
+  .badge.research { color: var(--accent); background: #ddf4ff; }
+  .badge.draft { color: var(--warn); background: var(--warn-bg); }
+  .badge.done { color: var(--ok); background: var(--ok-bg); }
+  table { width: 100%; border-collapse: collapse; margin: 12px 0; font-size: 14px; }
+  th, td { border: 1px solid var(--line); padding: 8px 10px; text-align: left; vertical-align: top; }
+  th { background: var(--bg-soft); font-weight: 600; }
+  ul, ol { margin: 8px 0; padding-left: 24px; }
+  li { margin: 4px 0; }
+  code { background: var(--bg-soft); padding: 1px 5px; border-radius: 4px; font-size: 13px; }
+  pre { background: var(--bg-soft); border: 1px solid var(--line); border-radius: 6px; padding: 12px 14px; overflow-x: auto; font-size: 13px; line-height: 1.5; }
+  pre code { background: none; padding: 0; }
+  .callout { border-left: 4px solid var(--accent); background: #ddf4ff; padding: 10px 14px; margin: 16px 0; border-radius: 0 6px 6px 0; }
+  .callout.warn { border-color: var(--warn); background: var(--warn-bg); }
+  .story { border: 1px solid var(--line); border-radius: 8px; padding: 14px 16px; margin: 12px 0; }
+  .story h3 { margin-top: 0; }
+  footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line); color: var(--muted); font-size: 12px; }
+  @media print {
+    body { padding: 0; font-size: 12px; }
+    h2 { page-break-after: avoid; }
+    table, .story { page-break-inside: avoid; }
+    .callout { break-inside: avoid; }
+  }
+</style>
+</head>
+<body>
+<main>
+
+<header>
+  <h1>my-chat-server：Spring AI 2.0.0 升级至 2.1.0</h1>
+  <div class="meta">
+    <span>分类：<span class="badge change">业务调整</span></span>
+    <span>状态：<span class="badge done">已确认</span></span>
+    <span>版本：v1.0</span>
+    <span>日期：2026-12-10</span>
+    <span>作者：AI 代理 + 用户确认</span>
+  </div>
+</header>
+
+<section>
+  <h2>一、背景与目标</h2>
+
+  <h3>问题陈述</h3>
+  <p>后端主服务 <code>my-chat-server</code> 仍固定在 Spring AI <strong>2.0.0</strong> 与 Spring Boot <strong>4.1.0</strong>。Spring AI 2.1.0 已于 2026-11-20 GA，官方升级文档明确写着「2.1 构建于 Spring Boot 4.2，请与 4.2 一起升级」。2.1.0 除了修复一批 CVE，还调整了消息模型（Message Parts）、OpenAI <code>reasoning_content</code> 回传、PgVector <code>distance</code> 元数据语义等行为。</p>
+  <p>作者要的是：把这个个人实验平台的后端依赖升到 2.1.0，同时主聊天链路的行为保持原样，不因为升级引入新的响应差异。</p>
+
+  <h3>目标与成功判据</h3>
+  <table>
+    <thead><tr><th style="width:30%">目标</th><th>成功判据（可观察）</th></tr></thead>
+    <tbody>
+      <tr>
+        <td>依赖真正升到 2.1.0</td>
+        <td>依赖树中所有 <code>org.springframework.ai</code> 构件为 <code>2.1.0</code>，parent 为 <code>4.2.0</code></td>
+      </tr>
+      <tr>
+        <td>代码在 2.1 API 下可编译</td>
+        <td><code>.\mvnw.cmd clean compile</code> BUILD SUCCESS，无编译错误</td>
+      </tr>
+      <tr>
+        <td>现有测试不退化</td>
+        <td><code>.\mvnw.cmd test</code> 的失败集合不劣于升级前基线</td>
+      </tr>
+      <tr>
+        <td>应用照常启动</td>
+        <td>日志出现 <code>Started Application</code>，<code>GET http://localhost:8100/actuator/health</code> 返回 <code>{"status":"UP"}</code>，Flyway 无校验失败、无新增迁移</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <div class="callout">
+    <strong>分类依据：</strong>Gate 1 无「已商定的预期行为」被违背（不是线上故障）；Gate 2 要的是系统真实变样，而不是一份「要不要升级」的报告；Gate 3 属「改进已有」——依赖本来就在、只是换版本，所以是<strong>业务调整</strong>。
+  </div>
+</section>
+
+<section>
+  <h2>二、现状与变更</h2>
+
+  <h3>变更前 / 变更后</h3>
+  <table>
+    <thead><tr><th style="width:50%">变更前（现状）</th><th style="width:50%">变更后（目标）</th></tr></thead>
+    <tbody>
+      <tr>
+        <td>parent：<code>spring-boot-starter-parent 4.1.0</code></td>
+        <td>parent：<code>4.2.0</code>（Spring AI 2.1 的前置条件）</td>
+      </tr>
+      <tr>
+        <td><code>spring-ai-bom</code> 在 <code>dependencyManagement</code> 里写死 <code>2.0.0</code>；<code>&lt;spring-ai.version&gt;</code> 属性虽写成 2.0.0，但没有任何地方引用它</td>
+        <td>BOM 改用 <code>${spring-ai.version}</code>，属性值 <code>2.1.0</code>；下次升级只改一处</td>
+      </tr>
+      <tr>
+        <td>记忆层用 <code>ChatMemory</code> + <code>MessageWindowChatMemory</code> + <code>MessageChatMemoryAdvisor</code>，读写自建表 <code>spring_ai_chat_memory</code></td>
+        <td><strong>保持不变</strong>。2.1 只是把这些 API 标记为 deprecated（3.0.0 才移除），本次不迁移</td>
+      </tr>
+      <tr>
+        <td>流式推理字段从 metadata 的 <code>reasoningContent</code> / <code>thinking</code> 取</td>
+        <td>2.1 提供 <code>AssistantMessage.getReasoning()</code>；但项目里这个提取工具<strong>目前无人调用</strong>，本次不动</td>
+      </tr>
+      <tr>
+        <td>检索打分：优先 <code>Document.getScore()</code>，兜底读 metadata 的 <code>distance</code></td>
+        <td>2.1 下 <code>getScore()</code> 始终有值，逻辑天然兼容；不改代码</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <h3>触发条件与兼容</h3>
+  <ul>
+    <li><strong>生效条件</strong>：全部生效，不做开关、不做灰度（个人自用、单实例）。</li>
+    <li><strong>旧行为是否保留</strong>：主聊天链路的对外行为必须保持——NDJSON 的 <code>route</code> / <code>step</code> / <code>text_delta</code> / 引用结构不变，历史消息接口 <code>/ai/history/getMessages</code> 返回结构不变，记忆表读写路径不变。</li>
+    <li><strong>回滚方式</strong>：本次不动数据库结构，<code>git revert</code> 升级提交 + <code>.\mvnw.cmd clean</code> 重新构建即可；无数据回滚。</li>
+  </ul>
+</section>
+
+<section>
+  <h2>三、范围</h2>
+
+  <h3>包含</h3>
+  <ul>
+    <li><code>my-chat-server/pom.xml</code>：parent 升 4.2.0，Spring AI 统一到 2.1.0（含 BOM 引用方式修正）。</li>
+    <li>编译或运行期确实需要的<strong>最小适配</strong>：优先 <code>com.mychat.mcp.*</code>（MCP 客户端 API 风险最高），其次记忆与轨迹相关类。</li>
+    <li>四处已知行为变化的核对：PgVector <code>distance</code>、流式 reasoning、<code>replay-reasoning-content</code>、PgVector 启动探测顺序。</li>
+    <li>文档同步：<code>AGENTS.md</code> 技术栈行、<code>docs/问题日志/问题日志.md</code> 新增第 13 条、<code>docs/my-chat项目介绍.md</code> 中与版本强相关的表述。</li>
+  </ul>
+
+  <h3>明确不包含</h3>
+  <ul>
+    <li><strong>Session Memory 迁移</strong>：用户已确认分两期。原因见下——它不是换依赖，是记忆子系统重构。</li>
+    <li>不升级 <code>mcp-server-database</code>（它也用 <code>spring-ai-bom</code>，但不在本次范围）。</li>
+    <li>不改 <code>spring_ai_chat_memory</code> / <code>vector_store</code> 表结构，不新增或修改 Flyway 脚本。</li>
+    <li>不升级 MyBatis-Plus、PG 驱动、PDFBox、POI、OkHttp 等非必要依赖；若 Boot 4.2 强制要求，先停下确认。</li>
+    <li>不做真实模型对话回归、不改前端、不清理历史数据。</li>
+  </ul>
+
+  <div class="callout warn">
+    <strong>为什么 Session Memory 顺延：</strong><code>spring_ai_chat_memory</code> 不是纯框架表——<code>OrchestrateDialogueContextService</code>（自研摘要折叠）、<code>ChatHistoryController</code>、<code>ChatAssistantTurnServiceImpl</code>、<code>OrchestrateTurnPersistence</code>、<code>ChatSessionsServiceImpl</code> 五处直接读写它。官方文档明确「两套存储不共享表」。迁移等于新增事件日志表、重写这五处、重做摘要逻辑，并让旧会话彻底断档。那是独立一次变更，不能塞进版本升级里。
+  </div>
+
+  <h3>涉及模块</h3>
+  <table>
+    <thead><tr><th>模块 / 文件</th><th>改动性质</th><th>说明</th></tr></thead>
+    <tbody>
+      <tr><td><code>my-chat-server/pom.xml</code></td><td>修改</td><td>parent、<code>spring-ai.version</code>、BOM 引用</td></tr>
+      <tr><td><code>com/mychat/mcp/*.java</code></td><td>条件修改</td><td>仅当 MCP 客户端 API 变化导致编译失败</td></tr>
+      <tr><td><code>com/mychat/config/*.java</code></td><td>条件修改</td><td>仅当记忆 / ChatClient 相关 API 签名变化</td></tr>
+      <tr><td><code>src/main/resources/application.yaml</code></td><td>条件修改</td><td>仅在实测证明 2.1 必需时</td></tr>
+      <tr><td><code>AGENTS.md</code>、<code>docs/问题日志/问题日志.md</code>、<code>docs/my-chat项目介绍.md</code></td><td>修改</td><td>版本号与踩坑记录</td></tr>
+      <tr><td><code>docs/requirements/spring-ai-2-1-upgrade/</code></td><td>新增</td><td>本文件与 <code>plan.md</code>、基线测试记录</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section>
+  <h2>四、验收标准</h2>
+
+  <div class="story">
+    <h3>故事：把后端依赖升到 2.1.0，且服务照常跑起来</h3>
+    <p><strong>作为</strong>平台作者，<strong>我想要</strong>后端依赖升到 Spring AI 2.1.0 / Boot 4.2.0，<strong>以便</strong>拿到 2.1 的修复与新能力，同时不破坏现有的对话、检索、MCP 工具链路。</p>
+    <p><strong>核心路径</strong>：改 pom → 编译 → 跑单测 → 启动 → 看 health。</p>
+    <p><strong>异常路径</strong>：MCP API 签名变化导致编译失败；MyBatis-Plus 与 Boot 4.2 不兼容导致启动失败；记忆表结构校验失败；测试基线本身就不绿。</p>
+    <table>
+      <thead><tr><th style="width:62%">验收标准（给定…当…则…）</th><th>判定方式</th></tr></thead>
+      <tbody>
+        <tr><td>给定升级后的 pom，当解析依赖，则 parent 为 <code>4.2.0</code> 且所有 <code>org.springframework.ai</code> 构件为 <code>2.1.0</code></td><td><code>mvnw help:evaluate</code> + <code>dependency:tree</code></td></tr>
+        <tr><td>给定升级后的代码，当执行 <code>clean compile</code>，则 BUILD SUCCESS 且无编译错误</td><td>命令退出码为 0</td></tr>
+        <tr><td>给定升级前基线，当执行 <code>mvnw test</code>，则失败用例集合不扩大</td><td>与 <code>baseline-test.txt</code> 逐条对比</td></tr>
+        <tr><td>给定本机 PostgreSQL 与 <code>PGSQL_PASS</code>，当启动应用，则日志出现 <code>Started Application</code> 且 health 为 <code>UP</code></td><td>观察日志 + <code>Invoke-RestMethod</code></td></tr>
+        <tr><td>给定已有数据库，当启动应用，则 Flyway 不新增迁移、无校验失败</td><td>启动日志 + <code>flyway_schema_history</code> 最近记录不变</td></tr>
+        <tr><td>给定升级后的仓库，当搜索 <code>AGENTS.md</code>，则技术栈版本与 <code>pom.xml</code> 一致</td><td><code>grep</code></td></tr>
+        <tr><td>给定最终 diff，当审阅，则不含 Session Memory 迁移、表结构变更、无关依赖升级</td><td><code>git diff</code></td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section>
+  <h2>五、风险与依赖</h2>
+  <table>
+    <thead><tr><th style="width:18%">项</th><th>说明</th><th style="width:32%">应对</th></tr></thead>
+    <tbody>
+      <tr>
+        <td>风险：Boot 4.2 生态</td>
+        <td><code>mybatis-plus-spring-boot4-starter</code> 当前 3.5.15，未必适配 Boot 4.2（同类 starter 最新 3.5.19）</td>
+        <td>先用 3.5.15 试；若启动失败定位到 MyBatis 自动配置，停下确认是否升级依赖</td>
+      </tr>
+      <tr>
+        <td>风险：MCP 客户端 API</td>
+        <td>2.1 改动了 modern MCP 传输与 SDK 头处理，<code>SyncMcpToolCallbackProvider</code> / <code>McpToolNamePrefixGenerator</code> 可能变签名</td>
+        <td>编译期即暴露；按 2.1 Javadoc 最小适配，不动自研容错发现逻辑</td>
+      </tr>
+      <tr>
+        <td>风险：记忆仓储表</td>
+        <td>项目用 Flyway 自建 <code>spring_ai_chat_memory</code>；2.1 的 JDBC 记忆仓储若结构校验更严会启动失败</td>
+        <td>报结构不符时先停，核对 2.1 DDL 与 V1 差异；不擅自改已发布迁移</td>
+      </tr>
+      <tr>
+        <td>风险：流式 reasoning</td>
+        <td>2.1 默认把 assistant 消息里的 <code>ReasoningPart</code> 回传成 <code>reasoning_content</code>，个别 OpenAI 兼容服务拒收该字段（历史问题日志第 4 条踩过 400）</td>
+        <td>当前思考默认 <code>disabled</code>，预期不产生 reasoning；若真实调用报 400，设 <code>spring.ai.openai.chat.replay-reasoning-content: false</code></td>
+      </tr>
+      <tr>
+        <td>依赖：Spring Boot 4.2.0</td>
+        <td>2026-11-19 发布，距今约 3 周，生态适配窗口短</td>
+        <td>只升到 4.2.0（当前唯一 GA 版本），不追 RC</td>
+      </tr>
+      <tr>
+        <td>依赖：Maven 中央仓库</td>
+        <td>需能拉取 <code>spring-ai-bom:2.1.0</code>、<code>spring-boot-starter-parent:4.2.0</code></td>
+        <td>已在 Maven Central 核实存在</td>
+      </tr>
+      <tr>
+        <td>环境</td>
+        <td>当前 DSH 沙箱执行命令报 <code>windows-acl workspace grant failed</code>，无法跑 Maven</td>
+        <td>验证命令改在 IntelliJ 终端或具备 workspace 写权限的 shell 执行</td>
+      </tr>
+    </tbody>
+  </table>
+</section>
+
+<section>
+  <h2>六、未确认假设</h2>
+  <div class="callout warn">
+    <strong>说明：</strong>需求边界（范围、深度、验收方式）均已由用户确认，不存在「需求层假设」。以下为<strong>实现层的未验证项</strong>，由步骤 0 与步骤 5 的实测消除。
+  </div>
+  <table>
+    <thead><tr><th>字段</th><th>当前假设 / 未知</th><th>影响面</th></tr></thead>
+    <tbody>
+      <tr><td>测试基线</td><td>未知当前 <code>mvnw test</code> 是否全绿</td><td>决定「失败集合不扩大」这条验收怎么判</td></tr>
+      <tr><td>超时配置</td><td><code>spring.ai.openai.client.connect-timeout/read-timeout</code> 在 2.0/2.1 文档中均未出现，可能从未生效</td><td>长流式回答可能仍受 60s 默认超时约束；属既有问题，本次只记录</td></tr>
+      <tr><td>MyBatis-Plus 兼容</td><td>3.5.15 与 Boot 4.2 是否兼容未验证</td><td>不兼容则启动失败，需要用户决定是否升级依赖</td></tr>
+      <tr><td>MCP API 签名</td><td>2.1 是否改了客户端类签名未验证</td><td>决定步骤 2 是否需要改 <code>com.mychat.mcp</code></td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section>
+  <h2>附录：澄清记录</h2>
+  <table>
+    <thead><tr><th style="width:8%">轮次</th><th>问题</th><th style="width:34%">用户回答</th></tr></thead>
+    <tbody>
+      <tr>
+        <td>1</td>
+        <td>升级范围：Spring AI 2.1 要求 Boot 4.2，当前是 4.1.0，覆盖到哪？</td>
+        <td>只升 <code>my-chat-server</code>：Boot 4.1.0→4.2.0 + Spring AI 2.0.0→2.1.0</td>
+      </tr>
+      <tr>
+        <td>1</td>
+        <td>适配深度：最小迁移、只修行为风险，还是彻底迁移到 Session Memory？</td>
+        <td>选「彻底迁移」（后续据调查证据重新确认）</td>
+      </tr>
+      <tr>
+        <td>1</td>
+        <td>「升级完成」用什么证明？</td>
+        <td>编译 + <code>mvnw test</code> 全绿 + 启动冒烟（不调真实模型）</td>
+      </tr>
+      <tr>
+        <td>2</td>
+        <td>调查发现 <code>spring_ai_chat_memory</code> 被 5 处业务代码直接读写，Session Memory 换表会让历史断档并重写摘要折叠——是否仍本次一并做？</td>
+        <td>分两期：本次升 2.1.0 + 修行为风险 + 保留 deprecated <code>ChatMemory</code>；Session Memory 下期做</td>
+      </tr>
+      <tr>
+        <td>2</td>
+        <td>下期 Session Memory 的旧数据怎么处置？</td>
+        <td>放弃历史数据——全是实验数据，非生产数据</td>
+      </tr>
+    </tbody>
+  </table>
+</section>
+
+<footer>
+  <p><strong>后续变更（2026-12-10）：</strong>本文件把 Session Memory 迁移列为「明确不做」，但用户当天改为要求一并完成；该迁移已实施（Flyway V19 + 记忆层代码替换），最新事实见 <code>docs/问题日志/问题日志.md</code> 第 14 条。本文件其余范围与验收标准仍然有效。</p>
+  本文档由需求规范化流程产出，与 <code>plan.md</code> 同源；两者范围不一致时以本文件为准并回改 plan.md。
+</footer>
+
+</main>
+</body>
+</html>

@@ -10,7 +10,7 @@ import reactor.core.scheduler.Schedulers;
 /**
  * 读路径：滚动摘要 + 近期原文，写入 {@link ChatTurnContext#setDialogueHistory}。
  * <p>
- * 怎么读：不经 {@code MessageChatMemoryAdvisor(chatId)}；摘要惰性更新见
+ * 怎么读：不经会话记忆 advisor（2.1 起为 {@code SessionAdvisors}）；摘要惰性更新见
  * {@link OrchestrateDialogueContextService}。
  */
 @Component

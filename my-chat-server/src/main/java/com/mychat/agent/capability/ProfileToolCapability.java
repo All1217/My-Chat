@@ -6,7 +6,7 @@ import com.mychat.agent.runtime.ScenarioProfileRegistry;
 import com.mychat.agent.tool.ChatClientProfileFactory;
 import com.mychat.agent.tool.ToolInvocationContext;
 import com.mychat.apps.papertrade.audit.AgentToolAuditContext;
-import org.springframework.ai.chat.memory.ChatMemory;
+import org.springframework.ai.chat.client.advisor.api.MemoryAdvisor;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.chat.metadata.Usage;
 import org.springframework.ai.chat.model.ChatResponse;
@@ -20,6 +20,12 @@ import java.util.Set;
 /** 使用 Profile 与动作工具交集执行受限模型调用。 */
 @Component
 public class ProfileToolCapability {
+
+    /**
+     * worker 答复上限：必须落在编排器「最新一步」预算（3000 字）内，
+     * 否则编排器只能靠 recall 反复回读，实测会耗光步预算。
+     */
+    static final int MAX_WORKER_REPLY_CHARS = 3_000;
 
     private final ChatClientProfileFactory clientFactory;
     private final ScenarioProfileRegistry profileRegistry;
@@ -48,7 +54,7 @@ public class ProfileToolCapability {
                     .prompt()
                     .user(message)
                     .advisors(advisor -> advisor.param(
-                            ChatMemory.CONVERSATION_ID,
+                            MemoryAdvisor.CONVERSATION_ID,
                             "agent:" + request.context().runId()));
             if (StringUtils.hasText(request.context().workDir())) {
                 prompt.toolContext(Map.of("workDir", request.context().workDir()));
@@ -66,13 +72,32 @@ public class ProfileToolCapability {
             String modelName = response == null || response.getMetadata() == null
                     || response.getMetadata().getModel() == null
                     ? "" : response.getMetadata().getModel();
-            return new WorkerReply(content == null ? "" : content,
+            // 仅主聊天编排受工作集预算约束；paper 链路的 worker 答复可能被结构化解析，不能截断
+            String reply = scenarioId == AgentScenarioId.MAIN_CHAT ? capReply(content) : content;
+            return new WorkerReply(reply,
                     promptTokens, completionTokens, modelName,
                     ToolInvocationContext.count(), ToolInvocationContext.names());
         } finally {
             ToolInvocationContext.clear();
             AgentToolAuditContext.clear();
         }
+    }
+
+    /**
+     * 截断超长 worker 答复，让观察能完整进编排器工作集。
+     * 标记里明确「可再发起一次更聚焦检索」，避免模型把截断误当成数据不存在。
+     */
+    static String capReply(String content) {
+        if (content == null) {
+            return "";
+        }
+        if (content.length() <= MAX_WORKER_REPLY_CHARS) {
+            return content;
+        }
+        String marker = "\n…（答复超过 " + MAX_WORKER_REPLY_CHARS
+                + " 字已截断；如需更多细节，请发起一次更聚焦的检索）";
+        int keep = Math.max(0, MAX_WORKER_REPLY_CHARS - marker.length());
+        return content.substring(0, keep) + marker;
     }
 
     /** Worker 调用结果：正文 + usage + 工具调用摘要。 */

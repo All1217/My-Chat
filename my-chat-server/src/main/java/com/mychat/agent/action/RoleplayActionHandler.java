@@ -6,7 +6,7 @@ import com.mychat.agent.api.AgentStepResult;
 import com.mychat.agent.runtime.AgentActionHandler;
 import com.mychat.agent.runtime.AgentDecision;
 import org.springframework.ai.chat.client.ChatClient;
-import org.springframework.ai.chat.memory.ChatMemory;
+import org.springframework.ai.chat.client.advisor.api.MemoryAdvisor;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
@@ -49,7 +49,7 @@ public class RoleplayActionHandler implements AgentActionHandler {
                 .system(roleSystem)
                 .user(message)
                 .advisors(advisor -> advisor.param(
-                        ChatMemory.CONVERSATION_ID, conversationId))
+                        MemoryAdvisor.CONVERSATION_ID, conversationId))
                 .call()
                 .content();
         return new AgentStepResult(

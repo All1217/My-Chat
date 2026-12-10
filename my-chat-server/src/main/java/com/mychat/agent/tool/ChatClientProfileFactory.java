@@ -55,7 +55,7 @@ public class ChatClientProfileFactory {
                             "mcp-crawler-server", "mcp-server-crawler", "crawler"));
                 }
             } else if (descriptor.toolObject() != null) {
-                builder.defaultToolCallbacks(wrap(profile, descriptor));
+                builder.defaultTools((Object[]) wrap(profile, descriptor));
             }
         }
         return builder.build();

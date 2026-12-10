@@ -9,20 +9,34 @@ import com.mychat.tools.FileTools;
 import com.mychat.tools.ShellTool;
 import com.mychat.tools.WebSearchTools;
 import org.springframework.ai.chat.client.ChatClient;
-import org.springframework.ai.chat.client.advisor.MessageChatMemoryAdvisor;
 import org.springframework.ai.chat.client.advisor.SimpleLoggerAdvisor;
-import org.springframework.ai.chat.memory.ChatMemory;
+import org.springframework.ai.chat.client.advisor.api.Advisor;
+import org.springframework.ai.chat.client.advisor.api.MemoryAdvisor;
 import org.springframework.ai.chat.model.ChatModel;
+import org.springframework.ai.session.EventFilter;
+import org.springframework.ai.session.SessionService;
+import org.springframework.ai.session.advisor.SessionAdvisors;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Component;
 
+import java.util.List;
+
 /**
  * 按能力层给 ChatModel 挂 system / 工具 / 记忆，与原先 AiConfiguration 三个 Bean 一致。
+ * <p>
+ * 记忆从 2.1 的 {@code ChatMemory} 换成 Session Memory：{@link SessionAdvisors} 负责读写会话事件，
+ * 读取窗口压到最近 {@value #SESSION_WINDOW_MESSAGES} 条，与旧 {@code MessageWindowChatMemory(maxMessages=64)} 对齐。
  */
 @Component
 public class ChatClientAssembler {
 
-    private final ChatMemory chatMemory;
+    /** 注入模型的会话窗口条数（旧 MessageWindowChatMemory 的 maxMessages）。 */
+    static final int SESSION_WINDOW_MESSAGES = 64;
+
+    /** 未显式传会话 id 的调用沿用旧 ChatMemory 的 default 桶，避免 SessionAdvisor 直接抛异常。 */
+    static final String DEFAULT_CONVERSATION_ID = "default";
+
+    private final List<Advisor> sessionAdvisors;
     private final FileTools fileTools;
     private final ShellTool shellTool;
     private final WebSearchTools webSearchTools;
@@ -32,8 +46,8 @@ public class ChatClientAssembler {
     private final PaperResearchNoteTools researchNoteTools;
     private final ObjectProvider<McpToolBridge> mcpToolBridge;
 
-    /** 注入记忆与工具，装配时按角色取用；MCP 经可选桥接入。 */
-    public ChatClientAssembler(ChatMemory chatMemory,
+    /** 注入会话服务与工具，装配时按角色取用；MCP 经可选桥接入。 */
+    public ChatClientAssembler(SessionService sessionService,
                                FileTools fileTools,
                                ShellTool shellTool,
                                WebSearchTools webSearchTools,
@@ -42,7 +56,9 @@ public class ChatClientAssembler {
                                PaperResearchRunTools researchRunTools,
                                PaperResearchNoteTools researchNoteTools,
                                ObjectProvider<McpToolBridge> mcpToolBridge) {
-        this.chatMemory = chatMemory;
+        this.sessionAdvisors = SessionAdvisors.builder(sessionService)
+                .memory(m -> m.eventFilter(EventFilter.lastN(SESSION_WINDOW_MESSAGES)))
+                .build();
         this.fileTools = fileTools;
         this.shellTool = shellTool;
         this.webSearchTools = webSearchTools;
@@ -63,10 +79,9 @@ public class ChatClientAssembler {
                         模拟炒股的阶段总结、AI 决策、搜集轮次、研究卡片，调用已挂载的 papertrade 工具，不要编造记录。
                         天气等其它外部能力，调用当前已挂载的 MCP 工具。
                         """)
-                .defaultAdvisors(
-                        new SimpleLoggerAdvisor(),
-                        MessageChatMemoryAdvisor.builder(chatMemory).build()
-                )
+                .defaultAdvisors(new SimpleLoggerAdvisor())
+                .defaultAdvisors(sessionAdvisors.toArray(new Advisor[0]))
+                .defaultAdvisors(a -> a.param(MemoryAdvisor.CONVERSATION_ID, DEFAULT_CONVERSATION_ID))
                 .defaultTools(fileTools, shellTool, webSearchTools, stageSummaryTools, decisionTools,
                         researchRunTools, researchNoteTools);
 
@@ -87,10 +102,9 @@ public class ChatClientAssembler {
                         仅当上下文明确为空且没有文档目录时，才告知用户「知识库中未找到相关信息」，不要编造。
                         不要尝试调用任何外部工具或命令。
                         """)
-                .defaultAdvisors(
-                        new SimpleLoggerAdvisor(),
-                        MessageChatMemoryAdvisor.builder(chatMemory).build()
-                )
+                .defaultAdvisors(new SimpleLoggerAdvisor())
+                .defaultAdvisors(sessionAdvisors.toArray(new Advisor[0]))
+                .defaultAdvisors(a -> a.param(MemoryAdvisor.CONVERSATION_ID, DEFAULT_CONVERSATION_ID))
                 .build();
     }
 

@@ -23,6 +23,10 @@ public class ChatSessionSummary {
     @TableField("covered_until_sequence_id")
     private Long coveredUntilSequenceId;
 
+    /** Session Memory 版覆盖边界：摘要已覆盖到的最后一条 AI_SESSION_EVENT.id。 */
+    @TableField("covered_until_event_id")
+    private String coveredUntilEventId;
+
     @TableField("updated_at")
     private OffsetDateTime updatedAt;
 }

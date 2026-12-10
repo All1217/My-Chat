@@ -19,6 +19,9 @@ public class WorkingMemoryAssembler {
 
     private static final int RECENT_MAX_CHARS = 700;
 
+    /** 最新一步预算：让编排器直接看到最近一次 worker 答复主体，减少无谓 recall。 */
+    private static final int LAST_STEP_MAX_CHARS = 3_000;
+
     private final ContextAssembler contextAssembler;
 
     /** 注入默认装配器。 */
@@ -40,21 +43,22 @@ public class WorkingMemoryAssembler {
         List<ContextBlock> blocks = new ArrayList<>();
         add(blocks, "run.goal", 100, 900, goal(profile, memory));
         add(blocks, "run.facts", 90, 1_400, join(memory.activeNewest(MemoryKind.FACT)));
-        add(blocks, "run.artifacts", 85, 900, artifacts(memory));
-        add(blocks, "run.plan", 80, 300, plan(memory));
-        add(blocks, "run.progress", 78, 260, progress(memory));
-        add(blocks, "run.discarded", 70, 300,
-                join(memory.itemsNewest(MemoryKind.DISCARDED)));
         List<RunWorkingMemory.RecentStep> recent = memory.recent();
         if (tailSteps > 0 && recent.size() > tailSteps) {
             recent = recent.subList(recent.size() - tailSteps, recent.size());
         }
-        for (RunWorkingMemory.RecentStep step : recent) {
+        add(blocks, "run.artifacts", 85, 900, artifacts(memory, lastShownChars(recent)));
+        add(blocks, "run.plan", 80, 300, plan(memory));
+        add(blocks, "run.progress", 78, 260, progress(memory));
+        add(blocks, "run.discarded", 70, 300,
+                join(memory.itemsNewest(MemoryKind.DISCARDED)));
+        for (int offset = 0; offset < recent.size(); offset++) {
+            RunWorkingMemory.RecentStep step = recent.get(offset);
+            int maxChars = offset == recent.size() - 1 ? LAST_STEP_MAX_CHARS : RECENT_MAX_CHARS;
             int age = Math.max(0, nextStepIndex - step.index());
             int priority = Math.max(1, 75 - age);
-            add(blocks, "run.recent." + step.index(), priority, RECENT_MAX_CHARS,
-                    "s" + step.index() + " [" + step.actionId() + "/" + step.status() + "] "
-                            + clip(step.observation(), RECENT_MAX_CHARS));
+            add(blocks, "run.recent." + step.index(), priority, maxChars,
+                    recentText(step, maxChars));
         }
         ContextBundle bundle = contextAssembler.assemble(runContext, blocks, policy);
         return new WorkingSet(render(bundle, policy), bundle.budgetReport(),
@@ -77,13 +81,36 @@ public class WorkingMemoryAssembler {
                 .collect(Collectors.joining("\n"));
     }
 
-    /** 产物区：只给句柄与原始长度，不重复事实区的前缀。 */
-    private static String artifacts(RunWorkingMemory memory) {
+    /** 产物区：只给句柄与原始长度，并说明最近一步已展示的前缀长度。 */
+    private static String artifacts(RunWorkingMemory memory, int lastShownChars) {
+        String hint = lastShownChars > 0
+                ? "；最近一步已展示前 " + lastShownChars + " 字，剩余正文见 agent_run_step，"
+                        + "也可用 recall 动作按句柄回读"
+                : "，正文见 agent_run_step；可用 recall 动作按句柄回读";
         return memory.activeNewest(MemoryKind.ARTIFACT).stream()
                 .map(item -> "[s" + item.stepIndex() + "] " + item.memKey()
-                        + "（原 " + item.originalChars()
-                        + " 字，正文见 agent_run_step；可用 recall 动作按句柄回读）")
+                        + "（原 " + item.originalChars() + " 字" + hint + "）")
                 .collect(Collectors.joining("\n"));
+    }
+
+    /** 最近一步实际可展示的观察前缀长度；无步骤时为 0。 */
+    private static int lastShownChars(List<RunWorkingMemory.RecentStep> recent) {
+        if (recent.isEmpty()) {
+            return 0;
+        }
+        RunWorkingMemory.RecentStep last = recent.get(recent.size() - 1);
+        int budget = Math.max(0, LAST_STEP_MAX_CHARS - prefix(last).length());
+        return Math.min(last.observation().length(), budget);
+    }
+
+    /** 单步观察块文本：步骤前缀 + 头部裁剪。 */
+    private static String recentText(RunWorkingMemory.RecentStep step, int maxChars) {
+        return prefix(step) + clip(step.observation(), maxChars);
+    }
+
+    /** 步骤行前缀，保持既有格式。 */
+    private static String prefix(RunWorkingMemory.RecentStep step) {
+        return "s" + step.index() + " [" + step.actionId() + "/" + step.status() + "] ";
     }
 
     /** 上一步意图：取最新一条假设。 */

@@ -1,12 +1,14 @@
 package com.mychat.service.agent;
 
-import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.mychat.entity.po.ChatSessionSummary;
-import com.mychat.entity.po.SpringAiChatMemory;
-import com.mychat.mapper.SpringAiChatMemoryMapper;
 import com.mychat.service.chat.ChatSessionSummaryService;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.ai.chat.client.ChatClient;
+import org.springframework.ai.chat.messages.Message;
+import org.springframework.ai.chat.messages.MessageType;
+import org.springframework.ai.session.EventFilter;
+import org.springframework.ai.session.SessionEvent;
+import org.springframework.ai.session.SessionService;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
@@ -14,14 +16,14 @@ import org.springframework.util.StringUtils;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Locale;
-import java.util.stream.Collectors;
+import java.util.Set;
 
 /**
  * 编排读路径对话上下文：滚动摘要 + 近期原文窗口。
  * <p>
  * 怎么读：由 {@link com.mychat.service.agent.pipeline.stage.LoadDialogueContextStage} 调用。
- * 不挂 {@code MessageChatMemoryAdvisor(chatId)}；写 Memory 仍由 {@link com.mychat.service.agent.pipeline.ChatTurnFinalizer} 在回合末 persist。
+ * 数据源是 2.1 的 Session Memory 事件日志（活动视图、只取 USER/ASSISTANT 消息事件）；
+ * 写 Memory 仍由 {@link com.mychat.service.agent.pipeline.ChatTurnFinalizer} 在回合末 persist。
  * 摘要在本方法构建时惰性更新，避免与 Worker 临时 conversationId 双写。
  */
 @Slf4j
@@ -39,15 +41,18 @@ public class OrchestrateDialogueContextService {
     /** 摘要正文上限 */
     public static final int SUMMARY_MAX_CHARS = 1800;
 
-    private final SpringAiChatMemoryMapper springAiChatMemoryMapper;
+    /** 只读参与对话的两种消息事件 */
+    private static final Set<MessageType> DIALOGUE_TYPES = Set.of(MessageType.USER, MessageType.ASSISTANT);
+
+    private final SessionService sessionService;
     private final ChatSessionSummaryService chatSessionSummaryService;
     private final ChatClient agentWorkflowChatClient;
 
     public OrchestrateDialogueContextService(
-            SpringAiChatMemoryMapper springAiChatMemoryMapper,
+            SessionService sessionService,
             ChatSessionSummaryService chatSessionSummaryService,
             @Qualifier("agentWorkflowChatClient") ChatClient agentWorkflowChatClient) {
-        this.springAiChatMemoryMapper = springAiChatMemoryMapper;
+        this.sessionService = sessionService;
         this.chatSessionSummaryService = chatSessionSummaryService;
         this.agentWorkflowChatClient = agentWorkflowChatClient;
     }
@@ -55,7 +60,7 @@ public class OrchestrateDialogueContextService {
     /**
      * 构建注入 decideNext / Worker / streamFinal 的对话上下文字符串。
      *
-     * @param chatId 会话 ID（与 spring_ai_chat_memory.conversation_id 一致）
+     * @param chatId 会话 ID（与 AI_SESSION.id 一致）
      * @return 可空；无历史时返回 null
      */
     public String buildForOrchestrate(String chatId) {
@@ -63,7 +68,7 @@ public class OrchestrateDialogueContextService {
             return null;
         }
         String conversationId = chatId.trim();
-        List<SpringAiChatMemory> all = loadUserAssistantRows(conversationId);
+        List<Line> all = loadDialogueLines(conversationId);
         if (all.isEmpty()) {
             return null;
         }
@@ -71,41 +76,26 @@ public class OrchestrateDialogueContextService {
         // 按条数切分：尾部近期原文，头部为候选摘要区
         int recentCount = Math.min(RECENT_MAX_MESSAGES, all.size());
         int split = all.size() - recentCount;
-        List<SpringAiChatMemory> older = split > 0 ? all.subList(0, split) : List.of();
-        List<SpringAiChatMemory> recent = all.subList(split, all.size());
-        // 获取摘要
+        List<Line> older = split > 0 ? all.subList(0, split) : List.of();
+        List<Line> recent = all.subList(split, all.size());
+        // 获取摘要与覆盖边界（事件 id）
         ChatSessionSummary existing = chatSessionSummaryService.getById(conversationId);
-        long coveredUntil = existing != null && existing.getCoveredUntilSequenceId() != null
-                ? existing.getCoveredUntilSequenceId()
-                : 0L;
-
-        List<SpringAiChatMemory> toFold = older.stream()
-                .filter(m -> seqOf(m) > coveredUntil)
-                .collect(Collectors.toList());
+        String coveredId = existing != null ? existing.getCoveredUntilEventId() : null;
 
         String summaryText = existing != null && StringUtils.hasText(existing.getSummaryText())
                 ? existing.getSummaryText().trim()
                 : "";
 
-        if (!toFold.isEmpty() && toFold.size() >= SUMMARY_TRIGGER_MESSAGES) {
+        List<Line> toFold = olderAfter(older, coveredId, StringUtils.hasText(summaryText));
+
+        if (toFold.size() >= SUMMARY_TRIGGER_MESSAGES) {
             try {
                 String updated = summarize(summaryText, toFold);
-                long newCovered = seqOf(older.get(older.size() - 1));
-                saveSummary(conversationId, updated, newCovered);
+                saveSummary(conversationId, updated, toFold.get(toFold.size() - 1).eventId());
                 summaryText = updated;
             } catch (Exception e) {
                 log.warn("滚动摘要失败 conversationId={}: {}", conversationId, e.getMessage());
                 // 失败则仍用旧摘要 + 近期原文
-            }
-        } else if (!toFold.isEmpty() && !StringUtils.hasText(summaryText) && older.size() >= SUMMARY_TRIGGER_MESSAGES) {
-            // 首次：旧区已够长但从未摘要（例如刚超过窗口）
-            try {
-                String updated = summarize("", older);
-                long newCovered = seqOf(older.get(older.size() - 1));
-                saveSummary(conversationId, updated, newCovered);
-                summaryText = updated;
-            } catch (Exception e) {
-                log.warn("首次滚动摘要失败 conversationId={}: {}", conversationId, e.getMessage());
             }
         }
 
@@ -115,7 +105,7 @@ public class OrchestrateDialogueContextService {
     /**
      * 纯拼接（不调 LLM），便于单测。包可见。
      */
-    static String formatContext(String summaryText, List<SpringAiChatMemory> recent) {
+    static String formatContext(String summaryText, List<Line> recent) {
         StringBuilder sb = new StringBuilder();
         sb.append("【会话摘要｜较早轮次压缩，可能有损】\n");
         if (StringUtils.hasText(summaryText)) {
@@ -133,17 +123,17 @@ public class OrchestrateDialogueContextService {
         return sb.toString().trim();
     }
 
-    static String formatRecent(List<SpringAiChatMemory> recent) {
+    static String formatRecent(List<Line> recent) {
         if (recent == null || recent.isEmpty()) {
             return "";
         }
         StringBuilder sb = new StringBuilder();
-        for (SpringAiChatMemory m : recent) {
-            if (m == null || !StringUtils.hasText(m.getContent())) {
+        for (Line m : recent) {
+            if (m == null || !StringUtils.hasText(m.text())) {
                 continue;
             }
-            String role = roleLabel(m.getType());
-            String text = m.getContent().trim();
+            String role = roleLabel(m.type());
+            String text = m.text().trim();
             if (text.length() > PER_MESSAGE_MAX_CHARS) {
                 text = text.substring(0, PER_MESSAGE_MAX_CHARS) + "…";
             }
@@ -157,22 +147,62 @@ public class OrchestrateDialogueContextService {
         return sb.toString().trim();
     }
 
-    // 全量查询历史对话
-    private List<SpringAiChatMemory> loadUserAssistantRows(String conversationId) {
-        LambdaQueryWrapper<SpringAiChatMemory> q = new LambdaQueryWrapper<>();
-        q.eq(SpringAiChatMemory::getConversationId, conversationId)
-                .in(SpringAiChatMemory::getType, List.of("USER", "ASSISTANT", "user", "assistant"))
-                .orderByAsc(SpringAiChatMemory::getSequenceId)
-                .orderByAsc(SpringAiChatMemory::getId);
-        List<SpringAiChatMemory> rows = springAiChatMemoryMapper.selectList(q);
-        return rows != null ? rows : new ArrayList<>();
+    /**
+     * 读会话活动视图里的 USER / ASSISTANT 消息事件，按事件日志顺序返回。
+     */
+    private List<Line> loadDialogueLines(String conversationId) {
+        if (sessionService.findById(conversationId) == null) {
+            return List.of();
+        }
+        EventFilter filter = EventFilter.builder()
+                .activeView(true)
+                .excludeSynthetic(true)
+                .messageTypes(DIALOGUE_TYPES)
+                .build();
+        List<SessionEvent> events = sessionService.getEvents(conversationId, filter);
+        if (events == null || events.isEmpty()) {
+            return new ArrayList<>();
+        }
+        List<Line> lines = new ArrayList<>(events.size());
+        for (SessionEvent e : events) {
+            if (e == null || !e.hasMessage()) {
+                continue;
+            }
+            Message m = e.getMessage();
+            if (m == null || m.getMessageType() == null || !DIALOGUE_TYPES.contains(m.getMessageType())) {
+                continue;
+            }
+            lines.add(new Line(e.getId(), m.getMessageType(), m.getText()));
+        }
+        return lines;
     }
 
-    private String summarize(String previousSummary, List<SpringAiChatMemory> newOlder) {
+    /**
+     * 计算本次需要折叠进摘要的旧消息。
+     * <p>
+     * 边界是「上次摘要覆盖到的最后一条事件 id」：找不到该 id 时，
+     * 有摘要说明视图已变化（不再重复摘要），无摘要则从头折叠。
+     */
+    private static List<Line> olderAfter(List<Line> older, String coveredEventId, boolean hasSummary) {
+        if (older.isEmpty()) {
+            return List.of();
+        }
+        if (!StringUtils.hasText(coveredEventId)) {
+            return older;
+        }
+        for (int i = 0; i < older.size(); i++) {
+            if (coveredEventId.equals(older.get(i).eventId())) {
+                return older.subList(i + 1, older.size());
+            }
+        }
+        return hasSummary ? List.of() : older;
+    }
+
+    private String summarize(String previousSummary, List<Line> newOlder) {
         StringBuilder batch = new StringBuilder();
-        for (SpringAiChatMemory m : newOlder) {
-            batch.append(roleLabel(m.getType())).append("：")
-                    .append(trimForSummary(m.getContent())).append('\n');
+        for (Line m : newOlder) {
+            batch.append(roleLabel(m.type())).append("：")
+                    .append(trimForSummary(m.text())).append('\n');
         }
         String userPrompt = """
                 你是会话摘要器。把「已有摘要」与「新增较早对话」合并为一段简洁中文摘要，供后续编排消解指代。
@@ -200,35 +230,25 @@ public class OrchestrateDialogueContextService {
         return out;
     }
 
-    private void saveSummary(String conversationId, String summaryText, long coveredUntil) {
+    private void saveSummary(String conversationId, String summaryText, String coveredEventId) {
         ChatSessionSummary row = new ChatSessionSummary();
         row.setConversationId(conversationId);
         row.setSummaryText(summaryText != null ? summaryText : "");
-        row.setCoveredUntilSequenceId(coveredUntil);
+        row.setCoveredUntilEventId(coveredEventId);
         row.setUpdatedAt(OffsetDateTime.now());
         chatSessionSummaryService.saveOrUpdate(row);
-        log.info("已更新会话滚动摘要 conversationId={} coveredUntil={}", conversationId, coveredUntil);
+        log.info("已更新会话滚动摘要 conversationId={} coveredUntilEvent={}", conversationId, coveredEventId);
     }
 
-    private static long seqOf(SpringAiChatMemory m) {
-        if (m == null || m.getSequenceId() == null) {
-            return m != null && m.getId() != null ? m.getId() : 0L;
-        }
-        return m.getSequenceId();
-    }
-
-    private static String roleLabel(String type) {
+    private static String roleLabel(MessageType type) {
         if (type == null) {
             return "未知";
         }
-        String t = type.trim().toUpperCase(Locale.ROOT);
-        if ("USER".equals(t)) {
-            return "用户";
-        }
-        if ("ASSISTANT".equals(t)) {
-            return "助手";
-        }
-        return type;
+        return switch (type) {
+            case USER -> "用户";
+            case ASSISTANT -> "助手";
+            default -> type.name();
+        };
     }
 
     private static String trimForSummary(String content) {
@@ -237,5 +257,11 @@ public class OrchestrateDialogueContextService {
         }
         String t = content.trim();
         return t.length() > 500 ? t.substring(0, 500) + "…" : t;
+    }
+
+    /**
+     * 读路径使用的一行对话：事件 id（摘要覆盖边界）+ 角色 + 正文。
+     */
+    record Line(String eventId, MessageType type, String text) {
     }
 }

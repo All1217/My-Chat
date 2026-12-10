@@ -76,4 +76,41 @@ class LoopGuardTest {
         assertThat(detection.hit()).isFalse();
         assertThat(detection.rule()).isNull();
     }
+
+    /** recall 是只读回读，重复读到同一段内容属预期，不能当成空转拦下。 */
+    @Test
+    void shouldNotTriggerWhenRepeatedRecallReturnsSameContent() {
+        AgentStepResult search = new AgentStepResult(
+                1, "search", AgentStepResult.Status.SUCCEEDED, "长搜索结果", null, Map.of());
+        AgentStepResult recall1 = new AgentStepResult(
+                2, "recall", AgentStepResult.Status.SUCCEEDED, "长搜索结果", null, Map.of());
+        AgentStepResult recall2 = new AgentStepResult(
+                3, "recall", AgentStepResult.Status.SUCCEEDED, "长搜索结果", null, Map.of());
+
+        LoopGuard.Detection detection = guard.detect(
+                AgentDecision.action("recall", "回读 art:s1#search", Map.of()),
+                List.of(),
+                List.of(search, recall1, recall2));
+
+        assertThat(detection.hit()).isFalse();
+        assertThat(detection.rule()).isNull();
+    }
+
+    /** 连续三次 recall 也不算硬空转（可能是在分页读取）。 */
+    @Test
+    void shouldNotTriggerOnThreeConsecutiveRecalls() {
+        AgentStepResult r1 = new AgentStepResult(
+                1, "recall", AgentStepResult.Status.SUCCEEDED, "第一页", null, Map.of());
+        AgentStepResult r2 = new AgentStepResult(
+                2, "recall", AgentStepResult.Status.SUCCEEDED, "第二页", null, Map.of());
+        AgentStepResult r3 = new AgentStepResult(
+                3, "recall", AgentStepResult.Status.SUCCEEDED, "第三页", null, Map.of());
+
+        LoopGuard.Detection detection = guard.detect(
+                AgentDecision.action("finish", "", Map.of()),
+                List.of(),
+                List.of(r1, r2, r3));
+
+        assertThat(detection.hit()).isFalse();
+    }
 }

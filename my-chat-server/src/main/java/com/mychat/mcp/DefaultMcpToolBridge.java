@@ -69,7 +69,8 @@ public final class DefaultMcpToolBridge implements McpToolBridge {
             log.debug("MCP Bridge：无可用连接，跳过工具挂载");
             return;
         }
-        builder.defaultToolCallbacks(
+        // defaultTools 对 ToolCallbackProvider 是惰性解析，等价于旧的 defaultToolCallbacks(provider)
+        builder.defaultTools(
                 new TolerantMcpToolCallbackProvider(allowed, prefixGenerator, runtimeSettings));
         log.debug("MCP Bridge：已挂载 {} 个连接的工具回调", allowed.size());
     }

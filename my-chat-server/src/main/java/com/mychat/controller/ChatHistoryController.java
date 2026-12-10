@@ -7,7 +7,8 @@ import com.mychat.vo.ChatSessionVO;
 import com.mychat.service.chat.ChatAssistantTurnService;
 import com.mychat.service.chat.ChatSessionsService;
 import lombok.RequiredArgsConstructor;
-import org.springframework.ai.chat.memory.ChatMemory;
+import org.springframework.ai.chat.messages.Message;
+import org.springframework.ai.session.SessionService;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
@@ -17,17 +18,21 @@ import java.util.List;
 @RequiredArgsConstructor
 public class ChatHistoryController {
 
-    private final ChatMemory chatMemory;
+    private final SessionService sessionService;
     private final ChatSessionsService chatSessionsService;
     private final ChatAssistantTurnService chatAssistantTurnService;
 
     /**
      * 获取指定会话的聊天历史（含可选工具时间线 parts / thinking）。
+     * <p>
+     * 读 Session Memory 的活动视图；会话不存在时返回空列表。
      */
     @GetMapping("/getMessages/{conversationId}")
     public Result<List<ChatMessageVO>> getConversationHistory(@PathVariable String conversationId) {
-        return Result.ok(chatAssistantTurnService.mergeHistory(
-                conversationId, chatMemory.get(conversationId)));
+        List<Message> history = sessionService.findById(conversationId) != null
+                ? sessionService.getActiveMessages(conversationId)
+                : List.of();
+        return Result.ok(chatAssistantTurnService.mergeHistory(conversationId, history));
     }
 
     /**

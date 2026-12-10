@@ -10,7 +10,7 @@ import com.mychat.vo.EvaluateOptimizeResultVO;
 import com.mychat.vo.EvaluateOptimizeRoundVO;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.ai.chat.client.ChatClient;
-import org.springframework.ai.chat.memory.ChatMemory;
+import org.springframework.ai.chat.client.advisor.api.MemoryAdvisor;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
@@ -211,7 +211,7 @@ public class AgentEvaluatorOptimizerService {
             ChatClient.ChatClientRequestSpec prompt = generatorClient.prompt()
                     .system(system)
                     .user(user.toString())
-                    .advisors(a -> a.param(ChatMemory.CONVERSATION_ID, conversationId));
+                    .advisors(a -> a.param(MemoryAdvisor.CONVERSATION_ID, conversationId));
             if (explicitWorkspace) {
                 prompt.toolContext(java.util.Map.of("workDir", workDir));
             }

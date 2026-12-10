@@ -8,7 +8,7 @@ import com.mychat.agent.api.AgentStepResult;
 import com.mychat.agent.runtime.AgentActionHandler;
 import com.mychat.agent.runtime.AgentDecision;
 import org.springframework.ai.chat.client.ChatClient;
-import org.springframework.ai.chat.memory.ChatMemory;
+import org.springframework.ai.chat.client.advisor.api.MemoryAdvisor;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Component;
 
@@ -55,7 +55,7 @@ public class InterviewerActionHandler implements AgentActionHandler {
                         decision.actionId(), prompt, decision.parameters(),
                         false, "", decision.reason())))
                 .advisors(advisor -> advisor.param(
-                        ChatMemory.CONVERSATION_ID,
+                        MemoryAdvisor.CONVERSATION_ID,
                         "interview:" + request.context().conversationId()))
                 .call()
                 .entity(InterviewAssessment.class);

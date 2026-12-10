@@ -62,7 +62,7 @@ class DegradedAnswerRendererTest {
     /** 长观察压平并截断，不把完整工具结果带进用户答复。 */
     @Test
     void shouldTruncateAndFlattenObservation() {
-        String longObservation = "a".repeat(500) + "\nsecond line";
+        String longObservation = "a".repeat(1_500) + "\nsecond line";
         AgentRunResult result = result(AgentFailureCode.STEP_BUDGET,
                 AgentRunResult.Status.BUDGET_EXHAUSTED, longObservation,
                 Map.of("failureCode", "STEP_BUDGET", "runId", "run-2"));
@@ -70,7 +70,26 @@ class DegradedAnswerRendererTest {
         String answer = renderer.render(result);
 
         assertThat(answer).contains("…").doesNotContain("\nsecond line");
-        assertThat(answer.length()).isLessThan(500);
+        assertThat(answer.length()).isLessThan(1_500);
+    }
+
+    /** 降级时带出信息量最大的观察，而不是最后一步的空壳回读头。 */
+    @Test
+    void shouldPreferSubstantiveObservationOnDegrade() {
+        AgentStepResult search = new AgentStepResult(
+                1, "search", AgentStepResult.Status.SUCCEEDED,
+                "1. 结论要点\n- A 项目\n- B 项目", null, Map.of());
+        AgentStepResult recall = new AgentStepResult(
+                2, "recall", AgentStepResult.Status.SUCCEEDED,
+                "【回读 art:s1｜字符 4100-4101 / 共 4101｜本次已返回末段】 ]", null, Map.of());
+        AgentRunResult result = new AgentRunResult(
+                AgentRunResult.Status.BUDGET_EXHAUSTED, "", List.of(search, recall), "预算耗尽",
+                Map.of("failureCode", "STEP_BUDGET", "runId", "run-9"));
+
+        String answer = renderer.render(result);
+
+        assertThat(answer).contains("结论要点").contains("已完成 2 步").contains("run-9");
+        assertThat(answer).doesNotContain("4100-4101");
     }
 
     /** 构造带一条步骤的结果。 */

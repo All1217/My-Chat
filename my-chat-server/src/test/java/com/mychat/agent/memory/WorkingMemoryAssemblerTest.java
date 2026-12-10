@@ -106,6 +106,49 @@ class WorkingMemoryAssemblerTest {
         assertThat(set.text()).contains("目标与约束").contains("只读审计");
     }
 
+    /** 最新一步放宽到 3000 字预算，更早步骤仍按 700 截断，减少无谓 recall。 */
+    @Test
+    void shouldGiveLatestStepLargerBudgetThanOlderSteps() {
+        RunWorkingMemory memory = new RunWorkingMemory("run-1");
+        memory.add(new MemoryItem(MemoryKind.ARTIFACT, "art:s2#search", 2, MemoryStatus.ACTIVE,
+                "批次摘要", Map.of("originalChars", 2_084), 2_084));
+        memory.addRecent(new RunWorkingMemory.RecentStep(1, "search", "SUCCEEDED",
+                "早期观察" + "甲".repeat(2_000) + "早期观察尾标"));
+        memory.addRecent(new RunWorkingMemory.RecentStep(2, "search", "SUCCEEDED",
+                "最新观察" + "乙".repeat(2_074) + "最新观察尾标"));
+
+        WorkingSet set = assembler.assemble(context(), profile(), memory, 3,
+                ContextBudgetPolicy.workingMemory(20_000));
+
+        // 最新一步 3000 字内（本例 2084 字）完整进入工作集，尾部标记可见。
+        ContextBudgetReport.Entry latest = entry(set, "run.recent.2");
+        assertThat(latest.truncated()).isFalse();
+        assertThat(latest.retainedChars()).isEqualTo(latest.originalChars());
+        assertThat(set.text()).contains("最新观察尾标");
+        assertThat(set.text()).contains("最近一步已展示前 2084 字");
+
+        // 更早步骤仍按 700 截断，尾部标记不可见。
+        ContextBudgetReport.Entry older = entry(set, "run.recent.1");
+        assertThat(older.truncated()).isTrue();
+        assertThat(older.retainedChars()).isEqualTo(700);
+        assertThat(set.text()).doesNotContain("早期观察尾标");
+
+        // 总预算仍由 policy 兜底：最新一步放大后也不会突破 maxTotalChars。
+        WorkingSet tight = assembler.assemble(context(), profile(), memory, 3,
+                ContextBudgetPolicy.workingMemory(2_000));
+        assertThat(tight.text().length()).isLessThanOrEqualTo(2_200);
+        assertThat(tight.budgetReport().entries())
+                .anyMatch(item -> item.slot().startsWith("run.recent.") && item.truncated());
+    }
+
+    /** 按槽位取预算报告条目。 */
+    private static ContextBudgetReport.Entry entry(WorkingSet set, String slot) {
+        return set.budgetReport().entries().stream()
+                .filter(item -> item.slot().equals(slot))
+                .findFirst()
+                .orElseThrow();
+    }
+
     /** 构造记忆。 */
     private static RunWorkingMemory memory() {
         RunWorkingMemory memory = new RunWorkingMemory("run-1");

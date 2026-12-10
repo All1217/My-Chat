@@ -55,7 +55,7 @@ public class ChatTurnPipeline {
      * 主路：route → 读上下文 → 编排 → text_delta → 可选质量环 → Finalizer 落库。
      *
      * @param agentInput     含附件正文的编排输入
-     * @param memoryUserText 写入 spring_ai_chat_memory 的短 USER（仅文件名+原问）
+     * @param memoryUserText 写入 Session Memory 的短 USER（仅文件名+原问）
      * @param originalPrompt 用户原问（质量环 goal 等）
      */
     public Flux<String> streamOrchestrate(

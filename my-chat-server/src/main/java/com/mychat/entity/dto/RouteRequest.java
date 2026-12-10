@@ -20,7 +20,7 @@ public class RouteRequest {
     private String workDir;
 
     /**
-     * 可选会话 ID，供本轮 {@code MessageChatMemoryAdvisor} 使用。
+     * 可选会话 ID，供本轮 {@code SessionAdvisors} 使用。
      * 缺省为临时 {@code agent-route-{uuid}}（旁路不落 chat_assistant_turns）。
      */
     private String chatId;

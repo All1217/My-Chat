@@ -9,6 +9,9 @@ import java.util.List;
 @Component
 public class LoopGuard {
 
+    /** 只读回读动作：重复读到同一段内容是预期行为，不参与空转判定。 */
+    private static final String RECALL_ACTION = "recall";
+
     /** 命中规则；未命中时 rule 为 null。 */
     public record Detection(Rule rule, String message) {
 
@@ -48,12 +51,14 @@ public class LoopGuard {
                     && second.status() == AgentStepResult.Status.SUCCEEDED
                     && third.status() == AgentStepResult.Status.SUCCEEDED
                     && last.actionId().equals(second.actionId())
-                    && second.actionId().equals(third.actionId())) {
+                    && second.actionId().equals(third.actionId())
+                    // recall 分页读取时会出现连续同名动作，不能判空转
+                    && !RECALL_ACTION.equals(last.actionId())) {
                 return new Detection(Rule.REPEAT_ACTION,
                         "同一动作已连续成功 3 次，疑似空转");
             }
         }
-        if (steps.size() >= 2) {
+        if (steps.size() >= 2 && !RECALL_ACTION.equals(steps.get(steps.size() - 1).actionId())) {
             String latest = steps.get(steps.size() - 1).observation();
             String previous = steps.get(steps.size() - 2).observation();
             if (!latest.isBlank() && latest.equals(previous)) {

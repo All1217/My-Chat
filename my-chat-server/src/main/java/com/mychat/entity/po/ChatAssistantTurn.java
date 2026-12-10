@@ -16,7 +16,7 @@ import java.util.List;
  * 每轮 ASSISTANT 的 UI 轨迹（进阶 3 · 第 3 周）。
  * <p>
  * 逻辑外键 {@code conversationId} → {@code chat_sessions.conversation_id}；
- * 不修改 {@code spring_ai_chat_memory}。
+ * 不修改 Session Memory（AI_SESSION / AI_SESSION_EVENT）。
  */
 @Schema(description = "助手回合 UI 轨迹")
 @TableName(value = "chat_assistant_turns", autoResultMap = true)

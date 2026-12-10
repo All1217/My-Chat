@@ -46,7 +46,7 @@ public class ChatUploadEnrichment {
     }
 
     /**
-     * 写入 spring_ai_chat_memory / 刷新后气泡：仅文件名列表 + 原问，不含正文。
+     * 写入 Session Memory（AI_SESSION_EVENT） / 刷新后气泡：仅文件名列表 + 原问，不含正文。
      */
     public String buildMemoryUserText(String prompt, List<MultipartFile> files) {
         List<MultipartFile> documents = nonEmptyDocuments(files);

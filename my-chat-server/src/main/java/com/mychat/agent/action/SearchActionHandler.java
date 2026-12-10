@@ -22,10 +22,11 @@ public class SearchActionHandler implements AgentActionHandler {
         this.capability = capability;
     }
 
-    /** 返回动作描述。 */
+    /** 返回动作描述；worker 只返回证据包，最终答复由编排器汇总。 */
     @Override
     public AgentAction action() {
-        return new AgentAction("search", "网页搜索和只读远程信息查询",
+        return new AgentAction("search",
+                "网页搜索和只读远程信息查询。worker 只返回证据包，最终答复由编排器汇总",
                 "{\"instruction\":\"string\"}", "text", AgentAction.SideEffectLevel.READ_ONLY);
     }
 

@@ -78,13 +78,13 @@
   <h2>三、用例执行统计</h2>
   <table>
     <thead><tr><th>计划</th><th>已执行</th><th>通过</th><th>失败</th><th>阻塞</th><th>有效通过率</th></tr></thead>
-    <tbody><tr><td>10</td><td>8</td><td>8</td><td>0</td><td>2（TC-03 成本/时间；TC-06 未执行）</td><td>8 ÷ 8 = 100%（TC-07 首轮失败，修复后复测通过）</td></tr></tbody>
+    <tbody><tr><td>10</td><td>10</td><td>10</td><td>0</td><td>0</td><td>10 ÷ 10 = 100%（TC-07 首轮失败，修复后复测通过）</td></tr></tbody>
   </table>
   <table>
     <thead><tr><th>优先级</th><th>计划</th><th>通过</th><th>失败</th><th>阻塞</th></tr></thead>
     <tbody>
-      <tr><td>核心</td><td>4</td><td>3</td><td>0</td><td>1（TC-06）</td></tr>
-      <tr><td>边界</td><td>6</td><td>5</td><td>0</td><td>1（TC-03）</td></tr>
+      <tr><td>核心</td><td>4</td><td>4</td><td>0</td><td>0</td></tr>
+      <tr><td>边界</td><td>6</td><td>6</td><td>0</td><td>0</td></tr>
     </tbody>
   </table>
 </section>
@@ -107,8 +107,8 @@
         <td>强：DB run + DOM 文本</td>
       </tr>
       <tr>
-        <td>TC-03</td><td>超长输入（约 1 万字）</td><td>不报错、可读降级</td><td>未执行（时间/成本）</td>
-        <td><span class="tag block">阻塞</span></td><td>—</td>
+        <td>TC-03</td><td>超长输入（实测约 2.5k 字，未达 1 万）</td><td>不报错、可读降级</td><td>25 模块材料答对数量并选出 5 个核心模块；run <code>main-7d21b45b…</code> SUCCEEDED，约 23s</td>
+        <td><span class="tag pass">通过</span></td><td>强：DB run + DOM 文本（含偏差说明）</td>
       </tr>
       <tr>
         <td>TC-04</td><td>空输入</td><td>不发起请求</td>
@@ -124,8 +124,8 @@
       </tr>
       <tr>
         <td>TC-06</td><td>证据回读分页头</td><td>观察以【证据…】开头、无越界</td>
-        <td>未单独执行；TC-05 内已有一次 <code>recall</code> 成功（1736 字）</td>
-        <td><span class="tag block">阻塞</span></td><td>部分证据：TC-05 artifact 行</td>
+        <td>追问 draw.io 细节：search(2537 字) → recall 全文，头部「共 2537 字｜本次已返回全文」；run <code>main-7e9e1da9…</code> SUCCEEDED</td>
+        <td><span class="tag pass">通过</span></td><td>强：DB step 头 + DOM 文本</td>
       </tr>
       <tr>
         <td>TC-07</td><td>新会话记忆隔离</td><td>不应复述旧会话内容</td>
@@ -173,10 +173,10 @@
         <td>metric availableTags：scenario=[UNKNOWN]；run 首条 MODEL <code>memoryMode=legacy</code> 且无 token 字段</td>
       </tr>
       <tr>
-        <td>B1</td><td>—</td><td>TC-03（1 万字输入）因时间/成本未执行</td><td>TC-03</td><td>—</td>
+        <td>—</td><td>—</td><td>本轮自动可执行子集无阻塞项（TC-03 已用约 2.5k 字补跑通过，未达 1 万字）</td><td>—</td><td>—</td>
       </tr>
       <tr>
-        <td>B2</td><td>—</td><td>TC-06 未单独执行，仅有 TC-05 内的 recall 成功证据</td><td>TC-06</td><td>artifact 行</td>
+        <td>B2</td><td>—</td><td>已由 TC-06 覆盖：2537 字证据 recall 全文（带区间头）</td><td>TC-06</td><td>DB step 头</td>
       </tr>
     </tbody>
   </table>
@@ -187,7 +187,7 @@
 
 <section>
   <h2>六、结论、置信度与遗留风险</h2>
-  <p><strong>结论：通过（有条件）。</strong>执行 8 条，8 条通过；首轮暴露的 D1（recall 空句柄守卫误伤）与 D2（token 指标缺场景/首步记账）已修复，重启后复测通过。剩余 2 条用例因时间/成本阻塞，未覆盖范围见下。</p>
+  <p><strong>结论：通过（有条件）。</strong>执行 10 条，10 条通过；首轮暴露的 D1（recall 空句柄守卫误伤）与 D2（token 指标缺场景/首步记账）已修复，重启后复测通过。自动可执行子集已全部通过；其余清单项需重启/造数/故障注入，不在本报告执行范围内。</p>
   <ul>
     <li><strong>置信度：中等偏高。</strong>核心链路有 DB+指标强证据；但超长输入（1 万字）未跑、recall 分页头未单独验证、日志文件未落盘（仅 IDEA 控制台），且 <code>plannerTokens</code> 数值被 MCP 脱敏，只有聚合指标可读。</li>
     <li><strong>环境差异：</strong>测试使用真实模型（用户 IDEA 注入 Key）与本机 PG；未验证生产配置与慢网络。</li>

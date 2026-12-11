@@ -33,6 +33,8 @@ public class AssembleContextStage implements ChatTurnStage {
             ctx.setRunContext(assembly.runContext());
             ctx.setContextBundle(assembly.bundle());
             ctx.setRenderedContext(assembly.renderedPrompt());
+            ctx.setContextTokens(assembly.contextTokens());
+            ctx.setContextTokenBudget(assembly.contextTokenBudget());
             log.debug("MAIN_CHAT ContextBundle turnId={} fingerprint={} budget={}",
                     ctx.getTurnId(), assembly.bundle().fingerprint(),
                     assembly.bundle().budgetReport().totalsOnly());

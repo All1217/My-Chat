@@ -38,8 +38,11 @@ public class LoopGuard {
                             List<AgentStepResult> steps) {
         if (!decisions.isEmpty()) {
             AgentDecision previous = decisions.get(decisions.size() - 1);
+            // 回读类动作（recall/read_artifact）重复同一句柄是分页/误触，不应直接判死；
+            // 仍由步预算与工作集提示兜底。
             if (previous.actionId().equals(decision.actionId())
-                    && previous.instruction().equals(decision.instruction())) {
+                    && previous.instruction().equals(decision.instruction())
+                    && !READ_ONLY_REPLAY_ACTIONS.contains(decision.actionId())) {
                 return new Detection(Rule.REPEAT_ACTION, "检测到重复动作与指令");
             }
         }

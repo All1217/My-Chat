@@ -158,7 +158,21 @@ public class MainChatContextAssembler {
         String text = contextRenderer.render(allocation.retained());
         ContextBundle bundle = new ContextBundle(retainedBlocks,
                 new ContextBudgetReport(originalChars, retainedChars, entries), fingerprint(text));
-        return new Assembly(runContext, bundle, render(bundle));
+        return new Assembly(runContext, bundle, render(bundle),
+                tokenEstimator.estimate(text), tokenBudgetForMainChat());
+    }
+
+    /** 主聊天输入预算：显式 scenario-budgets 覆盖时换算回 window。 */
+    private int tokenBudgetForMainChat() {
+        var base = contextProperties.toTokenBudget();
+        Integer override = contextProperties.getScenarioBudgets()
+                .get(AgentScenarioId.MAIN_CHAT.name());
+        if (override == null) {
+            return base.inputBudget();
+        }
+        return new com.mychat.agent.context.TokenBudget(
+                override + base.outputReserve() + base.safetyMargin(),
+                base.outputReserve(), base.safetyMargin(), base.tierRatios()).inputBudget();
     }
 
     /** slot 前缀映射到上下文类型：目标走 pinned，附件/知识/工作区走 must。 */
@@ -300,7 +314,14 @@ public class MainChatContextAssembler {
         }
     }
 
-    /** MAIN_CHAT Runtime 装配结果。 */
-    public record Assembly(AgentRunContext runContext, ContextBundle bundle, String renderedPrompt) {
+    /** MAIN_CHAT Runtime 装配结果；token 字段仅在 token 模式下非 0。 */
+    public record Assembly(AgentRunContext runContext, ContextBundle bundle,
+                           String renderedPrompt, int contextTokens,
+                           int contextTokenBudget) {
+
+        /** 兼容字符模式：token 记账缺省为 0。 */
+        public Assembly(AgentRunContext runContext, ContextBundle bundle, String renderedPrompt) {
+            this(runContext, bundle, renderedPrompt, 0, 0);
+        }
     }
 }

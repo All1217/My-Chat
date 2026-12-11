@@ -52,7 +52,9 @@ public class RecallActionHandler implements AgentActionHandler {
         String handle = handle(decision);
         Matcher matcher = HANDLE.matcher(handle);
         if (!matcher.find()) {
-            return result(stepIndex, handle, "", "缺少可识别的 handle（示例 art:s3#batch）", false);
+            return result(stepIndex, handle, "",
+                    "当前没有可回读的证据句柄（示例 art:s3#batch）；不要重复 recall，"
+                            + "请直接回答，或先执行 search / file / retrieve_kb 产生证据", false);
         }
         handle = matcher.group();
         int sourceStep = Integer.parseInt(matcher.group(1));

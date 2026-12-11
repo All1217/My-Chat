@@ -90,3 +90,8 @@ agent:
 - **分配器内容去重**：`ContextAllocator` 用 `ContextCompressor.dedupeKey` 去重，同文只保留优先级最高一份并计入 dropped；单测覆盖。
 - **20 组长任务回归**：`ContextLongTaskTwentyCaseTest` 覆盖 500–100000 字证据 × 200–5000 token 预算，断言「不超预算 / 保留则保尾部 / 丢弃有计数」；另含去重用例。
 - 测试从 523 → **528** 全绿。
+## 9. 自动化测试后的修复（2026-12-11 晚）
+
+- **D1**：`LoopGuard` 对 `recall` / `read_artifact` 的「同动作+同指令」不再判死；`RecallActionHandler` 空句柄改为「不要重复 recall」的可执行提示；`StructuredDecisionEngine` 证据回读提示补「没有句柄不要回读」。
+- **D2**：所有 MODEL span 写 `scenario`；主聊天首步的 token 估算/预算经 `Assembly → ChatTurnContext → request.parameters` 写入 `plannerTokens/plannerTokenBudget`。
+- 测试：529 通过 / 0 失败 / 1 跳过。live 复测（TC-07/TC-09）需重启 8100 后执行。

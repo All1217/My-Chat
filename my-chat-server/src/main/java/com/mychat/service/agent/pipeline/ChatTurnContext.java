@@ -112,6 +112,14 @@ public class ChatTurnContext {
     @Setter
     private volatile String renderedContext;
 
+    /** 主聊天上下文 token 估算；0 表示未启用 token 模式。 */
+    @Setter
+    private volatile int contextTokens;
+
+    /** 上下文 token 输入预算；0 表示未启用 token 模式。 */
+    @Setter
+    private volatile int contextTokenBudget;
+
     /** 本回合 Runtime 结果。 */
     @Setter
     private volatile AgentRunResult agentRunResult;

@@ -162,13 +162,13 @@
     <tbody>
       <tr>
         <td>D1</td><td>高</td>
-        <td>新会话首次提问（「我刚才问过什么」）时，模型尝试 <code>recall</code> 但未给 handle，第一次返回「缺少可识别的 handle」，第二次相同决策触发 <code>REPEAT_ACTION</code>，run PAUSED，用户只得到「[未完成]」。</td>
+        <td><strong>已修复，待重启复测。</strong>新会话首次提问（「我刚才问过什么」）时，模型尝试 <code>recall</code> 但未给 handle，第一次返回「缺少可识别的 handle」，第二次相同决策触发 <code>REPEAT_ACTION</code>，run PAUSED，用户只得到「[未完成]」。</td>
         <td>TC-07</td>
         <td>run <code>main-efb304cb…</code> PAUSED；页面文本含两次 recall 与 GUARD 摘要</td>
       </tr>
       <tr>
         <td>D2</td><td>中</td>
-        <td><code>agent.context.tokens</code> 的 <code>scenario</code> 标签为 <code>UNKNOWN</code>；主聊天首步（legacy 路径）的 token 分配未写入 MODEL span，只有工作集步骤有 <code>plannerTokens</code>。</td>
+        <td><strong>已修复，待重启复测。</strong><code>agent.context.tokens</code> 的 <code>scenario</code> 标签为 <code>UNKNOWN</code>；主聊天首步（legacy 路径）的 token 分配未写入 MODEL span，只有工作集步骤有 <code>plannerTokens</code>。</td>
         <td>TC-09</td>
         <td>metric availableTags：scenario=[UNKNOWN]；run 首条 MODEL <code>memoryMode=legacy</code> 且无 token 字段</td>
       </tr>
@@ -180,6 +180,9 @@
       </tr>
     </tbody>
   </table>
+  <div class="note">
+    <strong>修复记录（2026-12-11 22:45）：</strong>D1：LoopGuard 对 <code>recall/read_artifact</code> 的「同动作+同指令」不再判死；recall 空 handle 改为可执行提示「不要重复 recall」；提示词补「没有句柄不要回读」。D2：所有 MODEL span 写 <code>scenario</code>；主聊天首步 token 估算与预算经 <code>request.parameters</code> 写入 span。全量测试 529 通过 / 0 失败。需重启 8100 后复测 TC-07/TC-09 才能勾掉这两项。
+  </div>
 </section>
 
 <section>

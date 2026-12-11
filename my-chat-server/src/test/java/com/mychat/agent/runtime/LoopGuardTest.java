@@ -113,6 +113,7 @@ class LoopGuardTest {
 
         assertThat(detection.hit()).isFalse();
     }
+
     /** read_artifact 分页回读同一段内容也不应被判空转。 */
     @Test
     void shouldNotTriggerOnRepeatedReadArtifactPages() {
@@ -125,6 +126,17 @@ class LoopGuardTest {
                 AgentDecision.action("read_artifact", "再读一次", Map.of()),
                 List.of(),
                 List.of(page1, page2));
+
+        assertThat(detection.hit()).isFalse();
+    }
+
+    /** recall 空句柄误触后再次 recall（同动作同指令）不应直接判死。 */
+    @Test
+    void shouldNotTriggerOnRepeatedRecallDecision() {
+        AgentDecision decision = AgentDecision.action("recall", "回读一下", Map.of());
+
+        LoopGuard.Detection detection = guard.detect(
+                decision, List.of(decision), List.of());
 
         assertThat(detection.hit()).isFalse();
     }

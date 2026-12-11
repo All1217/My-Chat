@@ -56,8 +56,10 @@ public class StructuredDecisionEngine implements DecisionEngine {
      */
     private static final String ARTIFACT_GUIDANCE = """
             证据回读动作的用法：
-            - read_artifact：参数 id（证据 id 或 art:sN 句柄）+ offset（默认 0）+ limit（默认 8000）；返回头会写明本次区间与是否末段；
-            - search_evidence：参数 query + limit，按关键词在本次 Run 的证据库里定位 id，再用 read_artifact 读全文；
+            - 工作集里没有证据 id / art:sN 句柄时，不要调用 recall 或 read_artifact；直接回答，或先用 search/file/retrieve_kb 产生证据；
+            - recall：参数 handle（如 art:s1#search），可选 offset；返回头写明区间与是否末段；
+            - read_artifact：参数 id + offset + limit，返回头会写明本次区间与是否末段；
+            - search_evidence：参数 query + limit，按关键词在本次 Run 证据库定位 id，再用 read_artifact 读全文；
             - 头部写明「已返回全文 / 本次已返回末段」就不要再读同一段。
             """;
 
@@ -218,18 +220,18 @@ public class StructuredDecisionEngine implements DecisionEngine {
         String legacySteps = LegacyStepFormatter.format(context.completedSteps());
         int legacyChars = legacyContext.length() + legacySteps.length();
         if (memoryProperties == null || memoryStore == null || memoryAssembler == null) {
-            return legacy(legacyContext, legacySteps, legacyChars);
+            return legacyView(context, legacyContext, legacySteps, legacyChars);
         }
         boolean workingSet = memoryProperties.useWorkingSet(context.profile().scenarioId())
                 && (!memoryProperties.isFirstStepFull() || context.nextStepIndex() > 1);
         boolean shadow = memoryProperties.useShadow(context.profile().scenarioId());
         if (!workingSet && !shadow) {
-            return legacy(legacyContext, legacySteps, legacyChars);
+            return legacyView(context, legacyContext, legacySteps, legacyChars);
         }
         BuildResult built = buildWorkingSet(context);
         if (built.set() == null) {
-            Map<String, Object> metadata = metadata("legacy", legacyChars, 0,
-                    legacyChars, built.degraded());
+            MemoryView legacy = legacyView(context, legacyContext, legacySteps, legacyChars);
+            Map<String, Object> metadata = new LinkedHashMap<>(legacy.metadata());
             if (!built.degraded()) {
                 metadata.put("memoryEmpty", true);
             }
@@ -286,6 +288,22 @@ public class StructuredDecisionEngine implements DecisionEngine {
             memory.addRecent(new RunWorkingMemory.RecentStep(step.index(), step.actionId(),
                     step.status().name(), step.observation()));
         }
+    }
+
+    /** legacy 视图 + 主聊天首步 token 账本（由 Assembly 通过 request.parameters 传入）。 */
+    private MemoryView legacyView(AgentDecisionContext context, String ctx,
+                                  String steps, int chars) {
+        Map<String, Object> metadata = new LinkedHashMap<>(
+                metadata("legacy", chars, 0, chars, false));
+        Object tokens = context.request().parameters().get("contextTokens");
+        Object budget = context.request().parameters().get("contextTokenBudget");
+        if (tokens instanceof Number number) {
+            metadata.put("plannerTokens", number.intValue());
+        }
+        if (budget instanceof Number number) {
+            metadata.put("plannerTokenBudget", number.intValue());
+        }
+        return new MemoryView(ctx, steps, metadata, null);
     }
 
     /** 构造 legacy 视图。 */
@@ -399,6 +417,7 @@ public class StructuredDecisionEngine implements DecisionEngine {
                               String error, long elapsedMs, Map<String, Object> extra) {
         Map<String, Object> metadata = new LinkedHashMap<>(extra);
         metadata.put("attemptStep", context.nextStepIndex());
+        metadata.put("scenario", context.profile().scenarioId().name());
         tracePublisher.publish(new AgentTraceEvent(
                 context.request().context().runId(),
                 traceId,

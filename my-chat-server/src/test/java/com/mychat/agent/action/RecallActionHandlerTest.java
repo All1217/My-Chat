@@ -50,7 +50,7 @@ class RecallActionHandlerTest {
                 AgentDecision.action("recall", "回读一下", Map.of()), 4);
 
         assertThat(result.status()).isEqualTo(AgentStepResult.Status.FAILED);
-        assertThat(result.observation()).contains("handle");
+        assertThat(result.observation()).contains("证据句柄").contains("不要重复 recall");
     }
 
     /** 步骤不存在时失败。 */

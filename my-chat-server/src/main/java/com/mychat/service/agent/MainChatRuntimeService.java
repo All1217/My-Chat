@@ -37,6 +37,10 @@ public class MainChatRuntimeService {
         Map<String, Object> parameters = new LinkedHashMap<>();
         parameters.put("contextText", ctx.getRenderedContext());
         parameters.put("contextFingerprint", ctx.getContextBundle().fingerprint());
+        if (ctx.getContextTokens() > 0) {
+            parameters.put("contextTokens", ctx.getContextTokens());
+            parameters.put("contextTokenBudget", ctx.getContextTokenBudget());
+        }
         parameters.put("maxDurationMs", budget.getMaxDurationMs());
         parameters.put("maxTokens", budget.getMaxTokens());
         parameters.put("enforceTokens", budget.isEnforceTokens());

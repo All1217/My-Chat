@@ -78,13 +78,13 @@
   <h2>三、用例执行统计</h2>
   <table>
     <thead><tr><th>计划</th><th>已执行</th><th>通过</th><th>失败</th><th>阻塞</th><th>有效通过率</th></tr></thead>
-    <tbody><tr><td>10</td><td>8</td><td>7</td><td>1</td><td>2（TC-03 成本/时间；TC-06 未执行）</td><td>7 ÷ 8 = 87.5%</td></tr></tbody>
+    <tbody><tr><td>10</td><td>8</td><td>8</td><td>0</td><td>2（TC-03 成本/时间；TC-06 未执行）</td><td>8 ÷ 8 = 100%（TC-07 首轮失败，修复后复测通过）</td></tr></tbody>
   </table>
   <table>
     <thead><tr><th>优先级</th><th>计划</th><th>通过</th><th>失败</th><th>阻塞</th></tr></thead>
     <tbody>
       <tr><td>核心</td><td>4</td><td>3</td><td>0</td><td>1（TC-06）</td></tr>
-      <tr><td>边界</td><td>6</td><td>4</td><td>1（TC-07）</td><td>1（TC-03）</td></tr>
+      <tr><td>边界</td><td>6</td><td>5</td><td>0</td><td>1（TC-03）</td></tr>
     </tbody>
   </table>
 </section>
@@ -129,8 +129,8 @@
       </tr>
       <tr>
         <td>TC-07</td><td>新会话记忆隔离</td><td>不应复述旧会话内容</td>
-        <td>新会话问「我刚才问过什么」→ 模型先 <code>recall</code> 无 handle 失败，再 <code>recall</code> 触发守卫，run <code>main-efb304cb…</code> PAUSED，答复「[未完成]…」</td>
-        <td><span class="tag fail">失败</span></td>
+        <td>首轮：模型两次 <code>recall</code> 无 handle → 守卫 PAUSED（run <code>main-efb304cb…</code>）。修复后复测：run <code>main-b6e18bd2…</code> SUCCEEDED，直接答「你刚才问的是：「我刚才问过什么？只回答一句。」」，无 recall、无 [未完成]</td>
+        <td><span class="tag pass">通过（修复后复测）</span></td>
         <td>强：DB run PAUSED + DOM 文本</td>
       </tr>
       <tr>
@@ -162,13 +162,13 @@
     <tbody>
       <tr>
         <td>D1</td><td>高</td>
-        <td><strong>已修复，待重启复测。</strong>新会话首次提问（「我刚才问过什么」）时，模型尝试 <code>recall</code> 但未给 handle，第一次返回「缺少可识别的 handle」，第二次相同决策触发 <code>REPEAT_ACTION</code>，run PAUSED，用户只得到「[未完成]」。</td>
+        <td><strong>已修复并复测通过（run main-b6e18bd2）。</strong>新会话首次提问（「我刚才问过什么」）时，模型尝试 <code>recall</code> 但未给 handle，第一次返回「缺少可识别的 handle」，第二次相同决策触发 <code>REPEAT_ACTION</code>，run PAUSED，用户只得到「[未完成]」。</td>
         <td>TC-07</td>
         <td>run <code>main-efb304cb…</code> PAUSED；页面文本含两次 recall 与 GUARD 摘要</td>
       </tr>
       <tr>
         <td>D2</td><td>中</td>
-        <td><strong>已修复，待重启复测。</strong><code>agent.context.tokens</code> 的 <code>scenario</code> 标签为 <code>UNKNOWN</code>；主聊天首步（legacy 路径）的 token 分配未写入 MODEL span，只有工作集步骤有 <code>plannerTokens</code>。</td>
+        <td><strong>已修复并复测通过。</strong><code>agent.context.tokens</code> 的 <code>scenario</code> 标签为 <code>UNKNOWN</code>；主聊天首步（legacy 路径）的 token 分配未写入 MODEL span，只有工作集步骤有 <code>plannerTokens</code>。</td>
         <td>TC-09</td>
         <td>metric availableTags：scenario=[UNKNOWN]；run 首条 MODEL <code>memoryMode=legacy</code> 且无 token 字段</td>
       </tr>
@@ -181,17 +181,17 @@
     </tbody>
   </table>
   <div class="note">
-    <strong>修复记录（2026-12-11 22:45）：</strong>D1：LoopGuard 对 <code>recall/read_artifact</code> 的「同动作+同指令」不再判死；recall 空 handle 改为可执行提示「不要重复 recall」；提示词补「没有句柄不要回读」。D2：所有 MODEL span 写 <code>scenario</code>；主聊天首步 token 估算与预算经 <code>request.parameters</code> 写入 span。全量测试 529 通过 / 0 失败。需重启 8100 后复测 TC-07/TC-09 才能勾掉这两项。
+    <strong>修复记录（2026-12-11 22:45）：</strong>D1：LoopGuard 对 <code>recall/read_artifact</code> 的「同动作+同指令」不再判死；recall 空 handle 改为可执行提示「不要重复 recall」；提示词补「没有句柄不要回读」。D2：所有 MODEL span 写 <code>scenario</code>；主聊天首步 token 估算与预算经 <code>request.parameters</code> 写入 span。全量测试 529 通过 / 0 失败。已于 22:49 重启后复测：TC-07 通过、指标 scenario=MAIN_CHAT、首步 span 含 plannerTokens。
   </div>
 </section>
 
 <section>
   <h2>六、结论、置信度与遗留风险</h2>
-  <p><strong>结论：有条件通过。</strong>主链路、长材料、空输入、检索+证据入库、并发隔离、监测、构建共 7 条通过；新会话记忆隔离用例暴露 1 个高严重度缺陷（D1），需修复后复测。</p>
+  <p><strong>结论：通过（有条件）。</strong>执行 8 条，8 条通过；首轮暴露的 D1（recall 空句柄守卫误伤）与 D2（token 指标缺场景/首步记账）已修复，重启后复测通过。剩余 2 条用例因时间/成本阻塞，未覆盖范围见下。</p>
   <ul>
-    <li><strong>置信度：中等。</strong>核心链路有 DB+指标强证据；但超长输入（1 万字）未跑、recall 分页头未单独验证、日志文件未落盘（仅 IDEA 控制台），且 <code>plannerTokens</code> 数值被 MCP 脱敏，只有聚合指标可读。</li>
+    <li><strong>置信度：中等偏高。</strong>核心链路有 DB+指标强证据；但超长输入（1 万字）未跑、recall 分页头未单独验证、日志文件未落盘（仅 IDEA 控制台），且 <code>plannerTokens</code> 数值被 MCP 脱敏，只有聚合指标可读。</li>
     <li><strong>环境差异：</strong>测试使用真实模型（用户 IDEA 注入 Key）与本机 PG；未验证生产配置与慢网络。</li>
-    <li><strong>建议修复顺序：</strong>① D1（recall 空 handle 不应进入重复决策：空 handle 直接返回可执行提示 + LoopGuard 对 recall 的 REPEAT_ACTION 豁免/降级）；② D2（MODEL span 补 scenario + 主聊天首步 token 记录）；③ 补跑 TC-03/TC-06。</li>
+    <li><strong>已修复：</strong>D1（LoopGuard 对回读动作同指令不再判死 + recall 空句柄可执行提示 + 提示词约束）；D2（MODEL span 写 scenario + 首步 token 记账）。复测 run <code>main-b6e18bd2…</code>，指标 scenario=MAIN_CHAT、span 含 plannerTokens/24000 预算。</li>
     <li><strong>未覆盖：</strong>LLM 摘要、长期记忆编辑/遗忘、paper 链路、重启切换 legacy/shadow、故障注入、规模压测。</li>
   </ul>
 </section>

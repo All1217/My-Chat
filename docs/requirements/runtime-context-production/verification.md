@@ -94,4 +94,4 @@ agent:
 
 - **D1**：`LoopGuard` 对 `recall` / `read_artifact` 的「同动作+同指令」不再判死；`RecallActionHandler` 空句柄改为「不要重复 recall」的可执行提示；`StructuredDecisionEngine` 证据回读提示补「没有句柄不要回读」。
 - **D2**：所有 MODEL span 写 `scenario`；主聊天首步的 token 估算/预算经 `Assembly → ChatTurnContext → request.parameters` 写入 `plannerTokens/plannerTokenBudget`。
-- 测试：529 通过 / 0 失败 / 1 跳过。live 复测（TC-07/TC-09）需重启 8100 后执行。
+- 测试：529 通过 / 0 失败 / 1 跳过。已于 2026-12-11 22:49 重启 8100 后 live 复测：TC-07 通过（run main-b6e18bd2），指标 scenario=MAIN_CHAT，首步 span 含 plannerTokens。

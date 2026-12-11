@@ -57,6 +57,7 @@ public class StructuredDecisionEngine implements DecisionEngine {
     private static final String ARTIFACT_GUIDANCE = """
             证据回读动作的用法：
             - 工作集里没有证据 id / art:sN 句柄时，不要调用 recall 或 read_artifact；直接回答，或先用 search/file/retrieve_kb 产生证据；
+            - 同一关键词无命中后不要重复检索，直接说明无结果或换关键词；
             - recall：参数 handle（如 art:s1#search），可选 offset；返回头写明区间与是否末段；
             - read_artifact：参数 id + offset + limit，返回头会写明本次区间与是否末段；
             - search_evidence：参数 query + limit，按关键词在本次 Run 证据库定位 id，再用 read_artifact 读全文；

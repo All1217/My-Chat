@@ -9,9 +9,9 @@ import java.util.List;
 @Component
 public class LoopGuard {
 
-    /** 只读回读/分页动作：重复读到同一段内容是预期行为，不参与空转判定。 */
+    /** 只读回读/检索动作：重复同一句柄或同一关键词是分页/误触，不参与空转判定。 */
     private static final java.util.Set<String> READ_ONLY_REPLAY_ACTIONS =
-            java.util.Set.of("recall", "read_artifact");
+            java.util.Set.of("recall", "read_artifact", "search_evidence");
 
     /** 命中规则；未命中时 rule 为 null。 */
     public record Detection(Rule rule, String message) {

@@ -173,6 +173,12 @@
         <td>metric availableTags：scenario=[UNKNOWN]；run 首条 MODEL <code>memoryMode=legacy</code> 且无 token 字段</td>
       </tr>
       <tr>
+        <td>D3</td><td>中</td>
+        <td><strong>已修复，待重启复测。</strong>清单 B6 空结果检索：模型第一次 <code>search_evidence</code> 无命中后，重复同一关键词触发 <code>REPEAT_ACTION</code>，run <code>main-61bd3b85…</code> PAUSED，用户得到「[未完成] 重复动作…」。</td>
+        <td>清单 B6</td>
+        <td>强：DB run PAUSED + 页面文本（无命中提示本身正确）</td>
+      </tr>
+      <tr>
         <td>—</td><td>—</td><td>本轮自动可执行子集无阻塞项（TC-03 已用约 2.5k 字补跑通过，未达 1 万字）</td><td>—</td><td>—</td>
       </tr>
       <tr>
@@ -181,13 +187,13 @@
     </tbody>
   </table>
   <div class="note">
-    <strong>修复记录（2026-12-11 22:45）：</strong>D1：LoopGuard 对 <code>recall/read_artifact</code> 的「同动作+同指令」不再判死；recall 空 handle 改为可执行提示「不要重复 recall」；提示词补「没有句柄不要回读」。D2：所有 MODEL span 写 <code>scenario</code>；主聊天首步 token 估算与预算经 <code>request.parameters</code> 写入 span。全量测试 529 通过 / 0 失败。已于 22:49 重启后复测：TC-07 通过、指标 scenario=MAIN_CHAT、首步 span 含 plannerTokens。
+    <strong>修复记录（2026-12-11 22:45）：</strong>D1：LoopGuard 对 <code>recall/read_artifact</code> 的「同动作+同指令」不再判死；recall 空 handle 改为可执行提示「不要重复 recall」；提示词补「没有句柄不要回读」。D2：所有 MODEL span 写 <code>scenario</code>；主聊天首步 token 估算与预算经 <code>request.parameters</code> 写入 span。全量测试 529 通过 / 0 失败。已于 22:49 重启后复测：TC-07 通过、指标 scenario=MAIN_CHAT、首步 span 含 plannerTokens。22:58 补充测试 B6 发现 D3，修复已提交，待再次重启复测。
   </div>
 </section>
 
 <section>
   <h2>六、结论、置信度与遗留风险</h2>
-  <p><strong>结论：通过（有条件）。</strong>执行 10 条，10 条通过；首轮暴露的 D1（recall 空句柄守卫误伤）与 D2（token 指标缺场景/首步记账）已修复，重启后复测通过。自动可执行子集已全部通过；其余清单项需重启/造数/故障注入，不在本报告执行范围内。</p>
+  <p><strong>结论：通过（有条件）。</strong>执行 10 条，10 条通过；首轮暴露的 D1（recall 空句柄守卫误伤）与 D2（token 指标缺场景/首步记账）已修复，重启后复测通过；补充用例 B6 又暴露 D3（search_evidence 无命中后重复检索触发守卫），已修复待重启复测。自动可执行子集已全部通过；其余清单项需重启/造数/故障注入，不在本报告执行范围内。</p>
   <ul>
     <li><strong>置信度：中等偏高。</strong>核心链路有 DB+指标强证据；但超长输入（1 万字）未跑、recall 分页头未单独验证、日志文件未落盘（仅 IDEA 控制台），且 <code>plannerTokens</code> 数值被 MCP 脱敏，只有聚合指标可读。</li>
     <li><strong>环境差异：</strong>测试使用真实模型（用户 IDEA 注入 Key）与本机 PG；未验证生产配置与慢网络。</li>

@@ -56,7 +56,8 @@ class SearchEvidenceActionHandlerTest {
                 AgentDecision.action("search_evidence", "检索", Map.of("query", "不存在")), 2);
 
         assertThat(result.status()).isEqualTo(AgentStepResult.Status.SUCCEEDED);
-        assertThat(result.observation()).contains("无命中").contains("不存在");
+        assertThat(result.observation()).contains("无命中").contains("不存在")
+                .contains("不要用同一关键词重复检索");
     }
 
     /** 缺关键词时失败观察，不触碰存储层。 */

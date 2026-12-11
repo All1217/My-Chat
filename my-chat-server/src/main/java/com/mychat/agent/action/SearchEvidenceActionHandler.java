@@ -69,7 +69,8 @@ public class SearchEvidenceActionHandler implements AgentActionHandler {
     private static String render(String query, List<ArtifactStore.Hit> hits) {
         if (hits.isEmpty()) {
             return "【证据检索 \"" + query + "\"｜无命中】\n"
-                    + "本次 Run 暂无包含该关键词的证据；可换关键词，或先执行 search/retrieve_kb 等动作产生证据。";
+                    + "本次 Run 暂无包含该关键词的证据；不要用同一关键词重复检索，"
+                    + "请直接说明无结果，或换关键词/先执行 search、retrieve_kb 产生证据。";
         }
         StringBuilder text = new StringBuilder("【证据检索 \"")
                 .append(query).append("\"｜命中 ").append(hits.size()).append(" 条】");

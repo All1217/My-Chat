@@ -140,4 +140,15 @@ class LoopGuardTest {
 
         assertThat(detection.hit()).isFalse();
     }
+
+    /** search_evidence 无命中后重复同一关键词也不应直接判死。 */
+    @Test
+    void shouldNotTriggerOnRepeatedSearchEvidenceDecision() {
+        AgentDecision decision = AgentDecision.action("search_evidence", "搜 zzz", Map.of("query", "zzz"));
+
+        LoopGuard.Detection detection = guard.detect(
+                decision, List.of(decision), List.of());
+
+        assertThat(detection.hit()).isFalse();
+    }
 }

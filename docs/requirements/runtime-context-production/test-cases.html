@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>测试用例 · 运行时上下文生产级改造</title>
+<style>
+  :root {
+    --fg:#1f2328; --muted:#59636e; --line:#d1d9e0; --soft:#f6f8fa;
+    --accent:#0969da; --ok:#1a7f37; --ok-bg:#dafbe1; --warn:#9a6700; --warn-bg:#fff8c5;
+    --bad:#cf222e; --bad-bg:#ffebe9;
+  }
+  * { box-sizing: border-box; }
+  body { margin:0; padding:36px 20px 72px; background:#fff; color:var(--fg);
+    font:14px/1.65 -apple-system, "Segoe UI", "Microsoft YaHei", "PingFang SC", sans-serif; }
+  main { max-width:1080px; margin:0 auto; }
+  h1 { font-size:26px; margin:0 0 10px; }
+  h2 { font-size:19px; margin:36px 0 12px; padding-bottom:6px; border-bottom:1px solid var(--line); }
+  h3 { font-size:15px; margin:0 0 8px; }
+  .meta { color:var(--muted); font-size:13px; display:flex; flex-wrap:wrap; gap:6px 18px; margin-bottom:8px; }
+  table { width:100%; border-collapse:collapse; margin:10px 0; font-size:13px; }
+  th, td { border:1px solid var(--line); padding:8px 10px; text-align:left; vertical-align:top; }
+  th { background:var(--soft); font-weight:600; }
+  code { background:var(--soft); padding:1px 5px; border-radius:4px; font-size:12px; }
+  .tag { display:inline-block; padding:1px 8px; border-radius:999px; font-size:12px; font-weight:600; }
+  .tag.core { color:var(--ok); background:var(--ok-bg); }
+  .tag.edge { color:var(--warn); background:var(--warn-bg); }
+  .tag.err { color:var(--bad); background:var(--bad-bg); }
+  .case { border:1px solid var(--line); border-radius:8px; margin:14px 0; overflow:hidden; page-break-inside:avoid; }
+  .case > header { display:flex; flex-wrap:wrap; align-items:center; gap:10px; padding:10px 14px; background:var(--soft); border-bottom:1px solid var(--line); }
+  .case > header .id { font-weight:700; font-family:ui-monospace, Consolas, monospace; }
+  .case > .body { padding:12px 14px; }
+  .case dl { display:grid; grid-template-columns:110px 1fr; gap:6px 12px; margin:0; }
+  .case dt { color:var(--muted); font-size:13px; }
+  .case dd { margin:0; }
+  .note { border-left:3px solid var(--accent); background:#ddf4ff; padding:9px 13px; border-radius:0 6px 6px 0; margin:14px 0; font-size:13px; }
+  .note.warn { border-color:var(--warn); background:var(--warn-bg); }
+  ul { margin:8px 0; padding-left:22px; }
+  footer { margin-top:48px; padding-top:14px; border-top:1px solid var(--line); color:var(--muted); font-size:12px; }
+  @media print { body { padding:0; font-size:12px; } .case { break-inside:avoid; } }
+</style>
+</head>
+<body>
+<main>
+
+<header>
+  <h1>测试用例 · 运行时上下文生产级改造（自动化可执行子集）</h1>
+  <div class="meta">
+    <span>版本：v1.0</span>
+    <span>日期：2026-12-11</span>
+    <span>范围依据：<code>docs/requirements/runtime-context-production/压测场景清单.md</code> + 分支 <code>runtime-context-pipeline@c10ad4c</code></span>
+    <span>作者：AI 代理 + 用户授权代执行</span>
+  </div>
+</header>
+
+<section>
+  <h2>一、业务背景与测试范围</h2>
+  <h3>业务背景</h3>
+  <p>My-Chat 本轮把运行时上下文从「字符预算 + 头部截断 + 手工 recall」升级为「token 预算 + 证据库检索 + 长期记忆」，并给主聊天开了 token 管线（`agent.context.mode=working-set`，仅 `MAIN_CHAT`）。验证目标：长材料/大证据场景下不因上下文截断失败，证据可回读，监测指标可见，旧链路可回滚。</p>
+
+  <h3>覆盖范围</h3>
+  <table>
+    <thead><tr><th>维度</th><th>覆盖</th><th>明确不覆盖</th></tr></thead>
+    <tbody>
+      <tr><td>需求</td><td>长材料问答、证据回读、监测字段、主链路回归</td><td>LLM 摘要、长期记忆编辑/遗忘、20 条端到端评测</td></tr>
+      <tr><td>业务</td><td>主聊天（MAIN_CHAT）</td><td>paper 场景、角色扮演、面试场景</td></tr>
+      <tr><td>技术</td><td>前端 5173 + 后端 8100 + PostgreSQL</td><td>重启类（legacy/shadow 切换）、DB 写造数、故障注入</td></tr>
+      <tr><td>环境</td><td>本机开发环境、真实模型（用户 IDEA 环境变量）</td><td>生产/云端、并发压测规模</td></tr>
+    </tbody>
+  </table>
+
+  <div class="note warn">
+    <strong>可执行边界：</strong>本文件只列「无需重启、无需造数、无需改配置」的用例；其余清单项在末尾“未纳入自动执行”表逐组说明原因。测试数据全部为现场生成的提示词，无需数据库造数。
+  </div>
+</section>
+
+<section>
+  <h2>二、测试用例</h2>
+
+  <div class="case">
+    <header><span class="id">TC-01</span><span class="tag core">核心</span><span>短问答主链路</span></header>
+    <div class="body"><dl>
+      <dt>前置</dt><dd>后端 8100、前端 5173 可用，已有会话</dd>
+      <dt>数据依赖</dt><dd>无（现场输入提示词）</dd>
+      <dt>步骤</dt><dd>1) 打开 <code>localhost:5173/chat</code>；2) 选择/新建会话；3) 输入「只回复：OK」并发送</dd>
+      <dt>预期</dt><dd>页面出现 route/文本/完成事件；最终答复非空且不含报错；无控制台异常</dd>
+      <dt>关联</dt><dd>F4</dd>
+    </dl></div>
+  </div>
+
+  <div class="case">
+    <header><span class="id">TC-02</span><span class="tag edge">边界</span><span>长材料问答（约 3k 字）</span></header>
+    <div class="body"><dl>
+      <dt>前置</dt><dd>同 TC-01</dd>
+      <dt>数据依赖</dt><dd>无（现场粘贴生成的 3k 字材料 + 一个问题）</dd>
+      <dt>步骤</dt><dd>输入一段约 3000 字的技术材料，末尾问「用一句话总结这份材料」</dd>
+      <dt>预期</dt><dd>答复引用材料内容，run 成功；DB 中该 run 的 MODEL span 有 <code>plannerTokens/plannerTokenBudget</code>，且无 <code>CONTEXT_BUDGET</code></dd>
+      <dt>关联</dt><dd>A1、I3</dd>
+    </dl></div>
+  </div>
+
+  <div class="case">
+    <header><span class="id">TC-03</span><span class="tag edge">边界</span><span>超长输入（约 1 万字）</span></header>
+    <div class="body"><dl>
+      <dt>前置</dt><dd>同 TC-01</dd>
+      <dt>数据依赖</dt><dd>无</dd>
+      <dt>步骤</dt><dd>粘贴约 1 万字重复材料，问「第 3 段讲什么」</dd>
+      <dt>预期</dt><dd>不报错、不卡死；答复失败时也应有可读降级文本；记录耗时</dd>
+      <dt>关联</dt><dd>A4、G2</dd>
+    </dl></div>
+  </div>
+
+  <div class="case">
+    <header><span class="id">TC-04</span><span class="tag edge">边界</span><span>空输入</span></header>
+    <div class="body"><dl>
+      <dt>前置</dt><dd>同 TC-01</dd>
+      <dt>数据依赖</dt><dd>无</dd>
+      <dt>步骤</dt><dd>不输入任何内容，直接点发送</dd>
+      <dt>预期</dt><dd>前端拦截/不发起请求（空 prompt 不发）</dd>
+      <dt>关联</dt><dd>A3</dd>
+    </dl></div>
+  </div>
+
+  <div class="case">
+    <header><span class="id">TC-05</span><span class="tag core">核心</span><span>联网检索与证据入库</span></header>
+    <div class="body"><dl>
+      <dt>前置</dt><dd>同 TC-01；搜索服务可用</dd>
+      <dt>数据依赖</dt><dd>无（现场提问触发搜索）</dd>
+      <dt>步骤</dt><dd>问「搜索一下 Electron 有哪些知名开源项目，列 3 个」</dd>
+      <dt>预期</dt><dd>run 成功；DB 中该 run 有 <code>search</code> 动作，<code>agent_artifact</code> 有对应证据行；如发生回读，动作为 <code>read_artifact</code> 且带区间头</dd>
+      <dt>关联</dt><dd>B1、B2、B7</dd>
+    </dl></div>
+  </div>
+
+  <div class="case">
+    <header><span class="id">TC-06</span><span class="tag core">核心</span><span>证据回读（分页头）</span></header>
+    <div class="body"><dl>
+      <dt>前置</dt><dd>TC-05 同一会话</dd>
+      <dt>数据依赖</dt><dd>无（沿用上一轮证据）</dd>
+      <dt>步骤</dt><dd>追问「把刚才搜索结果里第 2 个项目再详细说一遍」</dd>
+      <dt>预期</dt><dd>若触发 <code>read_artifact</code>，观察以 <code>【证据 …｜…】</code> 开头；无 offset 越界失败</dd>
+      <dt>关联</dt><dd>B2、B5</dd>
+    </dl></div>
+  </div>
+
+  <div class="case">
+    <header><span class="id">TC-07</span><span class="tag edge">边界</span><span>新会话记忆隔离</span></header>
+    <div class="body"><dl>
+      <dt>前置</dt><dd>TC-05 已完成</dd>
+      <dt>数据依赖</dt><dd>无</dd>
+      <dt>步骤</dt><dd>新建会话，问「我刚才问过什么」</dd>
+      <dt>预期</dt><dd>回答不应复述 TC-05 的具体内容（会话隔离）</dd>
+      <dt>关联</dt><dd>A10、D8</dd>
+    </dl></div>
+  </div>
+
+  <div class="case">
+    <header><span class="id">TC-08</span><span class="tag edge">边界</span><span>并发两会话</span></header>
+    <div class="body"><dl>
+      <dt>前置</dt><dd>同 TC-01</dd>
+      <dt>数据依赖</dt><dd>无</dd>
+      <dt>步骤</dt><dd>两个标签页分别用不同会话，几乎同时各发一句「只回复：A」/「只回复：B」</dd>
+      <dt>预期</dt><dd>两轮各自完成，无串话；DB 两个 run 的 conversationId 不同</dd>
+      <dt>关联</dt><dd>A12</dd>
+    </dl></div>
+  </div>
+
+  <div class="case">
+    <header><span class="id">TC-09</span><span class="tag core">核心</span><span>监测指标可见</span></header>
+    <div class="body"><dl>
+      <dt>前置</dt><dd>已跑过 TC-01/TC-02</dd>
+      <dt>数据依赖</dt><dd>无</dd>
+      <dt>步骤</dt><dd>请求 <code>/actuator/health</code>、<code>/actuator/metrics</code>，并查 MODEL span metadata</dd>
+      <dt>预期</dt><dd>health=UP；metrics 含 <code>agent.context.tokens</code>（或至少 <code>agent.runtime.tokens</code>）；MODEL span 含 plannerTokens</dd>
+      <dt>关联</dt><dd>I1、I2、I3</dd>
+    </dl></div>
+  </div>
+
+  <div class="case">
+    <header><span class="id">TC-10</span><span class="tag edge">边界</span><span>前端构建</span></header>
+    <div class="body"><dl>
+      <dt>前置</dt><dd>node_modules 已安装</dd>
+      <dt>数据依赖</dt><dd>无</dd>
+      <dt>步骤</dt><dd>运行 <code>npm run build</code></dd>
+      <dt>预期</dt><dd>exit 0，vue-tsc + vite 构建成功</dd>
+      <dt>关联</dt><dd>F6</dd>
+    </dl></div>
+  </div>
+</section>
+
+<section>
+  <h2>三、未纳入自动执行（需人工/重启/造数）</h2>
+  <table>
+    <thead><tr><th>组</th><th>条目</th><th>原因</th></tr></thead>
+    <tbody>
+      <tr><td>A 剩余</td><td>A2/A5/A6/A7/A8/A9/A10/A11</td><td>需多材料/改配置/重启/恢复会话；涉及服务重启会丢失当前 IDEA 环境变量</td></tr>
+      <tr><td>B 剩余</td><td>B3/B4/B6/B8</td><td>需构造 6 万字证据、纯检索工具、跨 run 句柄，依赖模型行为不可控</td></tr>
+      <tr><td>C 压缩</td><td>C1–C8</td><td>需构造证据形状与失败注入；部分为单测已覆盖（保尾/去重）</td></tr>
+      <tr><td>D 记忆</td><td>D1–D8</td><td>需写库造数（MCP 只读），长期记忆编辑/遗忘未做</td></tr>
+      <tr><td>E 预算</td><td>E1–E6</td><td>需改预算并重启、或人工构造低预算；步预算兜底已有单测</td></tr>
+      <tr><td>F 回归</td><td>F1/F2/F3/F5</td><td>F1/F2/F3 已由 mvnw test（528 绿）覆盖；F5 paper 链路需行情与账户数据</td></tr>
+      <tr><td>G/H/J</td><td>G1/G3/G4/G5、H1–H6、J1–J3</td><td>需压测脚本、故障注入、重启切 legacy</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<footer>
+  本文件由 semi-auto-testing 流程产出；执行结果与证据等级见 <code>test-report.html</code>。数据依赖均为「无」，未生成造数 SQL。
+</footer>
+
+</main>
+</body>
+</html>

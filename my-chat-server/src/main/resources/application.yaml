@@ -116,6 +116,9 @@ spring:
               url: https://mcp.smithery.run
               endpoint: /2625705206
 logging:
+  # 文件日志：默认写到主仓库 logs 目录，可用 APP_LOG_FILE 覆盖（需重启生效）
+  file:
+    name: "${APP_LOG_FILE:E:/Program files/projects/My-Chat/logs/my-chat-server.txt}"
   level:
     org.springframework.ai: debug
     com.mychat: debug

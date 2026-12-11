@@ -4,6 +4,7 @@ import org.springframework.stereotype.Component;
 
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -78,6 +79,7 @@ public class ContextAllocator {
                 .thenComparingInt(IndexedItem::index));
 
         ContextItem[] retained = new ContextItem[source.size()];
+        Map<String, Integer> seenKeys = new HashMap<>();
         int totalRemaining = inputBudget;
         int usedTokens = 0;
         int dropped = 0;
@@ -86,6 +88,14 @@ public class ContextAllocator {
         for (IndexedItem entry : ordered) {
             ContextItem item = entry.item();
             String tier = tierFor(item.kind());
+            // 内容级去重：同文只保留优先级最高的一份，避免同一证据占两次预算
+            String dedupeKey = compressor.dedupeKey(item.content());
+            if (seenKeys.containsKey(dedupeKey)) {
+                dropped++;
+                droppedByTier.merge(tier, 1, Integer::sum);
+                continue;
+            }
+            seenKeys.put(dedupeKey, entry.index());
             int available = Math.min(remaining.get(tier), totalRemaining);
             int itemTokens = item.tokens() > 0 ? item.tokens() : estimator.estimate(item.content());
             if (available <= 0) {

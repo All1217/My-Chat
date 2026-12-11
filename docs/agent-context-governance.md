@@ -118,3 +118,4 @@ agent.context.failures{scenario,code}              # CONTEXT_BUDGET 等
 - 监测：沿用 `agent.runtime.*`；新增 `agent.context.tokens` / `agent.context.tokens.ratio`，MODEL span 写 `plannerTokens/plannerTokenBudget`。
 - 兜底：步预算耗尽时用最实质观察强制收尾（`AgentLoop.bestObservation`）。
 - 未完成：长期记忆写回、LLM 摘要、分配器内容去重、20 条离线 golden（当前为 4 条黄金单测 + 压测清单）。
+- 补全（同日）：`LongTermMemoryRecorder` 写回 performance/state；`ContextAllocator` 内容去重；`ContextLongTaskTwentyCaseTest` 20 组形状回归（528 测试全绿）。

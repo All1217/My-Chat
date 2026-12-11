@@ -1,127 +1,111 @@
-# 运行中上下文治理（工作记忆）
+# 运行时上下文治理（生产级 Context Pipeline）
 
-> 对应方案：`.brainstorm/2026-12-08-run-context-governance/plan-c.md`。默认 `legacy` 且 legacy 不记账，prompt 层零行为变化；本文档同时覆盖 Plan C 的进阶项（recall / Worker brief / 6 场景 / 预算派生 / 指标）。
+> 状态：2026-12-11 起替代原 Plan C 文档（字符预算 + 头部截断 + recall 翻页）。
+> 目标：上下文按 **token** 规划、可压缩、可检索、可观测、可回滚；支撑长任务与多工具链路。
+> 关联：`docs/requirements/runtime-context-production/plan.md`、`requirements.html`、`压测场景清单.md`。
 
-## 1. 解决什么
+## 1. 设计原则
 
-单个 Run 里 Planner 每步都重发同一段 `contextText`，并把步骤观察按 600 字符头部截断后全量拼接。带附件的主聊天里，`contextText` 占整 Run 输入成本九成以上；长任务里，历史步骤又把真正的结论挤出窗口。
+1. **单一预算事实源**：所有上限来自 `TokenBudget`，字符只作为估算兜底；不再在各处写 `MAX_*_CHARS`。
+2. **上下文是投影，不是仓库**：完整证据进 `agent_artifact`；进 prompt 的是按预算压缩后的投影，附引用句柄。
+3. **确定性优先**：先抽取/去重/首尾保留，再考虑 LLM 摘要；摘要标记 `derived`，可被证据反驳。
+4. **类型化**：每条上下文有类型（目标/约束/证据/结论/待办/错误）、来源（step/tool/session）、优先级与 token 估计。
+5. **可观测**：每次 MODEL 调用记录预算、占用、截断/压缩、检索命中，可据此定位而不靠调阈值。
+6. **可回滚**：`agent.context.mode=legacy` 走旧装配，prompt 逐字一致。
 
-本实现给 Run 建一份**运行工作记忆**（GOAL / FACT / HYPOTHESIS / DISCARDED / ARTIFACT），在观察写入时做确定性治理，在 Planner 装配时按预算生成工作集；默认关闭，按场景灰度。
+## 2. 结构
 
-## 2. 三种模式
+```text
+Sources                     ContextItem[]                 Pipeline
+─────────────────────────────────────────────────────────────────────
+Session Memory  ─┐
+run working mem ─┼─→ typed items ─→ Allocator(token) ─→ Compressor ─→ Renderer ─→ prompt
+uploads / RAG   ─┤                    ↑ 预算/tiers         ↑ 确定性/LLM
+artifact store  ─┘                    └─ 保留/压缩/丢弃明细 ─→ MODEL span
+```
+
+- `agent/context/ContextItem`：`id/kind/role/source/priority/tokenEstimate/content|ref/trust/step/createdAt`。
+- `agent/context/TokenBudget`：`window - outputReserve - safety` → 输入预算；按 tiers（pinned / must / nice）分配。
+- `agent/context/ContextAllocator`：按优先级与 token 消耗分配，产出 `retained|compressed|dropped` 三态。
+- `agent/context/ContextCompressor`：结构化抽取、去重、tail-aware 截断、必要时 LLM 摘要（token 有上限、失败降级）。
+- `service/agent/context/MainChatContextAssembler`：主聊天所有块改走管线；legacy 适配器保留旧 `ContextBlock` 行为。
+
+## 3. 预算模型
 
 ```yaml
 agent:
-  memory:
-    mode: legacy              # legacy | shadow | working-set
-    scenarios: []             # working-set 白名单（枚举名）
-    shadow-scenarios: []      # 只记账、仍发 legacy 的场景
-    max-total-chars: 4000
-    tail-steps: 2
-    first-step-full: true
-    record-in-legacy: false   # legacy 默认不记账，避免默认配置新增 DB 写放大
-    scenario-budgets: {}      # 每场景覆盖；留空用影子账本 p50×0.6
-```
-当前灰度（`application.yaml`）：
-
-```yaml
-scenarios:
-  - PAPER_RESEARCH
-  - PAPER_WAREHOUSE_ANALYST
-  - PAPER_TRADER
-  - PAPER_TRADE_EVALUATOR
-  - MARKET_ANALYSIS
-  - WORKSPACE_AUDIT
-  - MAIN_CHAT
-shadow-scenarios: []
+  context:
+    mode: working-set        # legacy | shadow | working-set
+    tokenizer: jtokkit       # 缺省；不可用时退化为 estimator
+    output-reserve-tokens: 4096
+    safety-margin-tokens: 512
+    scenario-budgets:        # 输入预算覆盖（token）
+      MAIN_CHAT: 24000
+    tiers:
+      pinned: 0.15           # 系统/目标/约束，不可压缩
+      must: 0.55             # 当前任务直接证据
+      nice: 0.30             # 背景、旧证据、长期记忆
 ```
 
-`MAIN_CHAT` 已随 recall 动作切到 working-set：第 1 步保真，后续步骤用工作集；Planner 需要完整正文时调用 `recall`。如果 recall 命中率或最终答复质量不达标，把 `MAIN_CHAT` 从 `scenarios` 挪回 `shadow-scenarios` 即可。
+- 每场景预算由 `llm_model` 窗口与输出预留推导，`scenario-budgets` 可覆盖。
+- 分配结果写入 MODEL span：`budgetTokens/usedTokens/pinned|must|nice` 占用、`droppedItems`、`compressedItems`、`compressionRatio`。
 
-| 模式 | 行为 |
-| --- | --- |
-| `legacy` | 完全走旧 `formatSteps()`；默认不写记忆账本（`record-in-legacy=true` 才写） |
-| `shadow` | 仍发 legacy，但同时装配工作集并把长度写进 MODEL span metadata（`memoryMode=shadow`） |
-| `working-set` | 白名单场景从第 2 步起发工作集；第 1 步按 `first-step-full` 决定是否仍发全量 |
+## 4. 证据层
 
-Plan C 的灰度建议：
+- `agent_artifact`：`id/run_id/step_index/kind/content(全文)/tokens/metadata/created_at`；工具输出不再在入口截断 64k，改为全文入库。
+- 动作协议：
+  - `read_artifact(id, offset, limit)`：按 token 分页，返回头写明 `区间 / 共 N / 是否末段`；
+  - `search_evidence(query, k)`：关键词检索（后续可接向量），返回 `id + 摘要 + token 数`；
+  - `recall(handle)`：保留一版别名，内部转 `read_artifact`。
+- 入上下文的是压缩投影 + 句柄；模型需要细节时按句柄读，不再靠猜字符偏移。
 
-```yaml
-agent:
-  memory:
-    mode: working-set
-    scenarios: [PAPER_RESEARCH]
-    shadow-scenarios: [MAIN_CHAT]
+## 5. 记忆统一
+
+- `agent/memory/MemoryFacade`：对上层只暴露三类读取——对话视图、运行记忆、长期记忆。
+- 对话层：Session Memory 活动视图 + **一份**摘要（session compaction 或统一 summarizer），删除 `chat_session_summary` 双写。
+- 运行层：`agent_run_memory` 继续承载 GOAL/FACT/HYPOTHESIS/DISCARDED/ARTIFACT，但条目改为结构化 `ContextItem`。
+- 长期层（新）：`user_profile`（偏好/画像）、`scenario_state`（人设关系、持仓习惯、面试能力）、`performance_history`（历次评分）；按 `scenario + user` 检索，支持编辑与遗忘（删除/过期）。
+
+## 6. 规划与收尾
+
+- 决策提示注入：`剩余步数 / 剩余 token / 可检索证据数 / 当前 tier 占用`。
+- 低预算（可用 token < 20%）时提示「收尾优先」；仍不足则触发一次**强制 finish**（只允许输出答复，不再执行动作）。
+- 失败码细分：`CONTEXT_BUDGET`（预算不足且无法压缩）、`STEP_BUDGET`、`EVIDENCE_MISSING`；降级答复带已收集证据摘要。
+
+## 7. 监测：复用与新增
+
+现有监测资产直接复用（约 70–80% 骨架）：
+
+| 资产 | 复用方式 |
+|---|---|
+| `AgentRuntimeMetricsListener` | 直接扩展：沿用 `agent.runtime.*` 命名与 `scenario/status/code` 标签 |
+| `AgentTracePublisher` + MODEL span | 沿用 trace 通道；context 明细写 metadata |
+| `AgentMonitorService` / 监控页 | 沿用 Run/Step 聚合与趋势，新增 context 卡片 |
+| `agent_run_step.metadata`(JSONB) | 存预算/压缩/检索明细，无需新表 |
+| 评测 harness（`EvalHarness` + 基线） | 扩 20 条长任务 golden |
+| `AgentPromptSizeTest` | 改造为 token 报表 |
+| Micrometer + `/actuator/metrics` | 直接暴露新指标 |
+
+新增指标：
+
+```text
+agent.context.tokens{scenario,tier,outcome}        # 分配与使用
+agent.context.items{scenario,outcome}              # retained/compressed/dropped
+agent.context.compression.ratio{scenario,strategy}
+agent.context.retrieval{scenario,action,hit}       # read/search 命中
+agent.context.artifact.read.duration{action}
+agent.context.failures{scenario,code}              # CONTEXT_BUDGET 等
 ```
 
-## 3. 结构
+## 8. 回滚
 
-- `agent/memory/ObservationGovernor`：确定性治理，不调模型。有 `outputContract` 写契约结论；有 `citations` 写命中数；其余写首 300 字 + 产物句柄；重复观察折叠；失败只留原因。
-- `agent/memory/RunWorkingMemory`：分区条目 + 最近步骤窗口 + 去重键。
-- `agent/memory/WorkingMemoryAssembler`：复用 `ContextAssembler` 的预算/报告/fingerprint；目标 pinned，事实/产物优先，旧步按 priority 自然让位。
-- `agent/memory/WorkingMemoryRecorder`：`AgentRunListener` 写时钩子，`@Order(100)` 晚于持久化监听器；异常全部 fail-open。
-- `agent/memory/PersistentWorkingMemoryStore`：进程内缓存 + `agent_run_memory`（V18）幂等 upsert；DB 异常只告警。
-- `StructuredDecisionEngine`：按模式选择 legacy / shadow / working-set；装配失败回落 legacy，并在 MODEL span 写 `memoryMode/plannerChars/plannerLegacyChars/plannerWorkingChars/memoryFingerprint/memoryOriginalChars/memoryRetainedChars/memoryTruncatedSlots`；空记忆写 `memoryEmpty=true`，真降级写 `memoryDegraded=true`。
-- `agent/action/RecallActionHandler`：新增只读 `recall` 动作。Planner 用 `art:s3#batch` 句柄回读该 ACTION 步骤的完整 `output_summary`（上限 2000 字符），命中失败返回可见失败观察而不是抛错。
-- `ActionPromptSupport`：工作集模式下 `AgentDecision.parameters.workerBrief` 携带工作集摘要，Worker 侧不再重复吃完整 `contextText`；legacy 无 brief 时行为不变。
-- `agent/memory/MemoryBudgetDeriver`：启动后及每日 04:00 从 MODEL span 的 shadow/working-set 账本算每场景 `plannerLegacyChars` 的 p50×0.6，夹在 1200–8000，写进程内派生预算；显式 `scenario-budgets` 优先。
-- `AgentRuntimeMetricsListener`：新增 `agent.runtime.context.chars{scenario,mode}` DistributionSummary 与 `agent.runtime.context.saved` Counter。
-- `WorkingMemoryAssembler` 增加 `run.progress` 块：连续同动作 ≥2 次时提示“若终态已满足请 finish”，抑制工作集下重复空转。
+- `agent.context.mode=legacy`：走 `ContextAssembler` 旧实现，prompt 逐字一致（特征测试守护）。
+- 新表（`agent_artifact`、`user_profile`、`scenario_state`）只增不删；旧表不动。
+- 灰度：主聊天先 `shadow` 双跑，再 `working-set`；paper 场景逐个切。
 
-### 稳定键与 SUPERSEDE
+## 9. 已知限制
 
-paper 动作已内置稳定键：`paper_research`→`paper-research`、`paper_warehouse_analyze`→`paper-warehouse`、
-`paper_trade_evaluate`→`paper-evaluate`、`paper_trade_review`→`paper-trader`。同动作跨步写入时，旧条目标成
-`SUPERSEDED` 并存档为 `<key>@superseded`，新条目继续使用稳定键；不同动作之间不会互相覆盖。
-
-自定义动作也可以在自己的 `AgentStepResult.metadata` 里放 `memoryKey` 来加入同一机制。没有 `memoryKey` 时按步号生成键，只保证"同一步重放幂等"。
-
-## 4. 测量
-
-```powershell
-cd my-chat-server
-.\mvnw.cmd -Dtest=AgentPromptSizeTest test
-Get-Content target\agent-prompt-size\report.md
-```
-
-当前夹具（字符口径，构造值）：
-
-| 场景 | legacy | working-set | 降幅 |
-| --- | ---: | ---: | ---: |
-| PAPER_RESEARCH（3 步、C≈700） | 3,988 | 3,409 | 14.5% |
-| MAIN_CHAT（3 步、C≈16k） | 19,084 | 3,157 | 83.5% |
-| WORKSPACE_AUDIT（3 步、C≈500） | 3,214 | 2,804 | 12.8% |
-
-结论：收益由 `contextText` 大小决定，不由 600 决定；短上下文场景收益小，不应全局开。以上是构造夹具，不是线上统计；token/char 系数未实测。
-
-影子账本 SQL：
-
-```sql
-SELECT run_id, checkpoint_index,
-       metadata->>'memoryMode'          AS mode,
-       (metadata->>'plannerChars')::int AS sent,
-       (metadata->>'plannerLegacyChars')::int AS legacy,
-       (metadata->>'plannerWorkingChars')::int AS working
-FROM agent_run_step
-WHERE step_type = 'MODEL' AND metadata ? 'memoryMode'
-ORDER BY sequence_no DESC LIMIT 40;
-```
-
-## 5. 不回归与回滚
-
-- 默认 `legacy`，旧 `formatSteps` 由 `LegacyStepFormatter` 逐字保留（`LegacyStepFormatterTest` 特征测试）。
-- 10 场景装配冒烟、27 条评测基线、16 份黄金快照均不变。
-- 回滚：`agent.memory.mode=legacy`；或删 `V18` 前的代码提交。表与历史行可保留，不影响旧路径。
-
-## 6. 已知限制
-
-- `ContextBlock` 只支持保头裁剪，最近步骤块内顺序由 Governor 约定，不是类型保证。
-- `recall` 只能回读 `agent_run_step.output_summary`（本身上限 4096）且要求 `art:sN` 形式的句柄；不重建完整无损正文，也不支持跨 Run 回读。
-- `PAPER_RESEARCH` 已注册 `PaperResearchOutputContract`：observation 必须含可解析的 `ResearchCardBatch`，story ≤80 字、`risks/signalTags/evidenceRefs` 必须是字符串数组；契约结论与卡片数会进入事实区。真实模型若只调用工具、不写批次 JSON，会得到 `outputContract=VIOLATED`（不阻断动作，只影响记忆事实与看板）。
-- 恢复/驱逐后 `recent` 为空时，引擎会用 `completedSteps` 重建最近 `tail-steps` 窗口；更早的窗口不重建。
-- `agent_run_memory` 没有 retention/清理策略；默认 legacy 不记账，只有 shadow/working-set 才写。
-- V18 / mapper 的 `ON CONFLICT`、JSONB 与 FK 已在本地真实 PostgreSQL 验证；仓库内仍没有自动化 Testcontainers 集成测试。
-- 治理器异常只 WARN，Planner 看到的是"事实为空"而不是显式降级行；排障看 MODEL span 的 `memoryEmpty` / `memoryDegraded`。
-- 连续同动作有 `run.progress` 提示 + `LoopGuard` 三次硬暂停（`REPEAT_ACTION`），不再滑到 `STEP_BUDGET`；暂停仍是异常终态，需要看 trace 决定是否调 prompt/策略。
-- `MAIN_CHAT` 已切 working-set 并具备 recall；但仍需观察 finalOutput 质量，异常时回退 shadow。
-- legacy 模式下 prompt 不变，但 MODEL span metadata 会新增 `memoryMode/plannerChars/...` 字段；如果有外部按 metadata 全量对比，需要知悉。
+- tokenizer 与供应商 token 口径可能有 1–3% 偏差，预算留 safety margin。
+- LLM 摘要会引入失真，标记 `derived` 且预算受限；关键结论优先保留原文尾部。
+- 长期记忆只对新会话生效，历史数据不迁移。
+- 强制 finish 只保证「有答复」，不保证质量；质量由最终基准集与压测清单验证。

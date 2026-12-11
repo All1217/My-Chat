@@ -247,3 +247,15 @@ agent:
     first-step-full: true
     record-in-legacy: false
     # 可选手工覆盖；留空时用影子账本 p50×0.6 派生值，再回落 max-total-chars
+  # 运行时上下文：token 预算（替代散落的字符上限）。mode=legacy 一键回滚。
+  context:
+    mode: working-set
+    tokenizer: cl100k_base
+    # 只先给主聊天开 token 管线；paper 场景仍走原字符预算
+    scenarios:
+      - MAIN_CHAT
+    window-tokens: 32000
+    output-reserve: 4096
+    safety-margin: 512
+    scenario-budgets:
+      MAIN_CHAT: 24000

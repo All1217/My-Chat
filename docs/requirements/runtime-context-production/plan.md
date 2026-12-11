@@ -86,11 +86,12 @@
 
 ## 7. 交付物
 
-- [ ] `ContextItem` / `TokenBudget` / `ContextAllocator` / `ContextCompressor` + legacy 适配
-- [ ] `agent_artifact` + `read_artifact` / `search_evidence`（`recall` 别名）
-- [ ] `MemoryFacade` + 长期记忆三表 + 对话摘要统一
-- [ ] 预算感知提示与强制收尾
-- [ ] 20 条长任务 golden + `verification.md`
-- [ ] `压测场景清单.md`（长期打勾）
-- [ ] `docs/agent-context-governance.md` 已重写
-- [ ] `requirements.html` 同步
+- [x] `ContextItem` / `TokenBudget` / `ContextAllocator` / `ContextCompressor` + legacy 适配
+- [x] `agent_artifact` + `read_artifact` / `search_evidence`（`recall` 保留别名）
+- [x] `MemoryFacade` + 长期记忆三表（读路径已接，写回待补）
+- [x] 预算感知提示与强制收尾（步预算路径）
+- [ ] 20 条长任务 golden（当前为 4 条黄金单测 + `压测场景清单.md`，待扩）
+- [x] `verification.md`
+- [x] `压测场景清单.md`（长期打勾）
+- [x] `docs/agent-context-governance.md` 已重写并补实施状态
+- [x] `requirements.html` 同步

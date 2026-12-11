@@ -26,6 +26,8 @@
         <pdfbox.version>2.0.31</pdfbox.version>
         <apache.poi.version>5.4.0</apache.poi.version>
         <jsoup.version>1.18.3</jsoup.version>
+        <!-- 运行时上下文 token 计数（cl100k_base） -->
+        <jtokkit.version>1.1.0</jtokkit.version>
     </properties>
 
     <dependencies>
@@ -185,6 +187,12 @@
         <dependency>
             <groupId>io.micrometer</groupId>
             <artifactId>context-propagation</artifactId>
+        </dependency>
+        <!-- jtokkit: 运行时上下文 token 精确计数（CL100K_BASE） -->
+        <dependency>
+            <groupId>com.knuddels</groupId>
+            <artifactId>jtokkit</artifactId>
+            <version>${jtokkit.version}</version>
         </dependency>
     </dependencies>
 

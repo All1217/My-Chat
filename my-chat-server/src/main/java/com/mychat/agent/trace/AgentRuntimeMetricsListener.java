@@ -136,6 +136,22 @@ public class AgentRuntimeMetricsListener implements AgentRunListener, AgentTrace
                     .register(meterRegistry)
                     .increment(saved);
         }
+        // token 口径：有 plannerTokens 时记使用量与预算占比
+        if (event.metadata().get("plannerTokens") != null) {
+            double tokens = number(event.metadata().get("plannerTokens"));
+            DistributionSummary.builder("agent.context.tokens")
+                    .tag("scenario", scenario.isBlank() ? "UNKNOWN" : scenario)
+                    .tag("mode", mode.isBlank() ? "UNKNOWN" : mode)
+                    .register(meterRegistry)
+                    .record(tokens);
+            double budget = number(event.metadata().get("plannerTokenBudget"));
+            if (budget > 0) {
+                DistributionSummary.builder("agent.context.tokens.ratio")
+                        .tag("scenario", scenario.isBlank() ? "UNKNOWN" : scenario)
+                        .register(meterRegistry)
+                        .record(tokens / budget);
+            }
+        }
     }
 
     /** 安全读取指标数值。 */

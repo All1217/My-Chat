@@ -109,3 +109,12 @@ agent.context.failures{scenario,code}              # CONTEXT_BUDGET 等
 - LLM 摘要会引入失真，标记 `derived` 且预算受限；关键结论优先保留原文尾部。
 - 长期记忆只对新会话生效，历史数据不迁移。
 - 强制 finish 只保证「有答复」，不保证质量；质量由最终基准集与压测清单验证。
+
+## 10. 实施状态（2026-12-12，分支 runtime-context-pipeline）
+
+- 已落地：`agent/context/{ContextItem,TokenBudget,TokenEstimator,JtokkitTokenEstimator,ContextAllocator,ContextCompressor,ContextRenderer,LegacyContextAdapter}`、`config/AgentContextProperties`、`agent/artifact/{ArtifactStore,AgentArtifactRecorder}`、`agent/action/{ReadArtifactActionHandler,SearchEvidenceActionHandler}`、`agent/memory/longterm/{LongTermMemoryService,MemoryFacade,DefaultMemoryFacade}`。
+- 迁移：V20 `agent_artifact`、V21 `user_profile`/`scenario_state`/`performance_history`（本地 PG 已应用至 v21）。
+- 配置：`agent.context.mode=working-set`，仅 `MAIN_CHAT` 开 token 管线（`scenario-budgets.MAIN_CHAT=24000`），`legacy` 可回滚。
+- 监测：沿用 `agent.runtime.*`；新增 `agent.context.tokens` / `agent.context.tokens.ratio`，MODEL span 写 `plannerTokens/plannerTokenBudget`。
+- 兜底：步预算耗尽时用最实质观察强制收尾（`AgentLoop.bestObservation`）。
+- 未完成：长期记忆写回、LLM 摘要、分配器内容去重、20 条离线 golden（当前为 4 条黄金单测 + 压测清单）。

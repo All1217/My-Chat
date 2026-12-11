@@ -11,11 +11,14 @@ import static org.assertj.core.api.Assertions.assertThat;
 /** plan2 的 Profile 契约快照：旧 12 字段与 plan1 一致，新 3 字段等于声明值。 */
 class ScenarioProfileContractTest {
 
-    /** 8 个既有场景的旧字段必须与改造前逐字一致（含 plan2 前的预算值）。 */
+    /**
+     * 8 个既有场景的旧字段必须与改造前逐字一致（含 plan2 前的预算值）；
+     * MAIN_CHAT 在 Phase B 新增证据读取/检索动作（recall 暂时保留，由后续阶段再收口）。
+     */
     @Test
     void shouldKeepLegacyFieldsUnchanged() {
         assertThat(legacy(profile(AgentScenarioId.MAIN_CHAT))).isEqualTo(
-                "MAIN_CHAT|phase4-v1|file,general,recall,retrieve_kb,search,shell|file,mcp,shell,web-search|6|8|text|main-chat|orchestrator-workers|main-conversation|main-chat|main-chat");
+                "MAIN_CHAT|phase4-v1|file,general,read_artifact,recall,retrieve_kb,search,search_evidence,shell|file,mcp,shell,web-search|6|8|text|main-chat|orchestrator-workers|main-conversation|main-chat|main-chat");
         assertThat(legacy(profile(AgentScenarioId.ROLEPLAY))).isEqualTo(
                 "ROLEPLAY|phase5-v1|roleplay||4|1|text|roleplay|chain|isolated-conversation|roleplay|none");
         assertThat(legacy(profile(AgentScenarioId.MARKET_ANALYSIS))).isEqualTo(

@@ -198,8 +198,34 @@ public class AgentLoop {
                         AgentFailureCode.TOOL_BUDGET));
             }
         }
-        return complete(request, result(AgentRunResult.Status.BUDGET_EXHAUSTED, "", steps,
+        // 步预算耗尽：用已收集到的最实质观察做一次「强制收尾」，避免拿到证据却只回[未完成]
+        return complete(request, result(AgentRunResult.Status.BUDGET_EXHAUSTED,
+                bestObservation(steps), steps,
                 "超过最大步骤预算", startedAt, toolCalls, totals, AgentFailureCode.STEP_BUDGET));
+    }
+
+    /** 取已成功步骤里最实质的观察（跳过回读类动作），作为预算耗尽时的兜底答复。 */
+    static String bestObservation(List<AgentStepResult> steps) {
+        String best = "";
+        for (AgentStepResult step : steps) {
+            if (step == null || step.status() != AgentStepResult.Status.SUCCEEDED) {
+                continue;
+            }
+            String action = step.actionId() == null ? "" : step.actionId();
+            if ("recall".equals(action) || "read_artifact".equals(action)
+                    || "search_evidence".equals(action)) {
+                continue;
+            }
+            String observation = step.observation();
+            if (observation == null || observation.isBlank()) {
+                continue;
+            }
+            String text = observation.trim();
+            if (text.length() > best.length()) {
+                best = text;
+            }
+        }
+        return best.length() <= 4_000 ? best : best.substring(0, 4_000) + "…";
     }
 
     /** 校验动作已注册且在场景白名单。 */

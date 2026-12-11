@@ -2,18 +2,31 @@ package com.mychat.agent.memory;
 
 import com.mychat.agent.api.AgentRunContext;
 import com.mychat.agent.api.AgentScenarioProfile;
+import com.mychat.agent.context.ContextAllocator;
 import com.mychat.agent.context.ContextAssembler;
 import com.mychat.agent.context.ContextBlock;
 import com.mychat.agent.context.ContextBudgetPolicy;
+import com.mychat.agent.context.ContextBudgetReport;
 import com.mychat.agent.context.ContextBundle;
+import com.mychat.agent.context.ContextItem;
+import com.mychat.agent.context.ContextRenderer;
+import com.mychat.agent.context.TokenBudget;
+import com.mychat.agent.context.TokenEstimator;
+import com.mychat.config.AgentContextProperties;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
+import org.springframework.util.StringUtils;
 
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.util.ArrayList;
+import java.util.HexFormat;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
 
-/** 把运行工作记忆装配成 Planner 工作集文本；复用既有预算/报告/fingerprint 机制。 */
+/** 把运行工作记忆装配成 Planner 工作集文本；legacy 用字符预算，token 模式用上下文分配器。 */
 @Component
 public class WorkingMemoryAssembler {
 
@@ -23,10 +36,38 @@ public class WorkingMemoryAssembler {
     private static final int LAST_STEP_MAX_CHARS = 3_000;
 
     private final ContextAssembler contextAssembler;
+    private final AgentContextProperties contextProperties;
+    private final TokenEstimator tokenEstimator;
+    private final ContextAllocator contextAllocator;
+    private final ContextRenderer contextRenderer;
 
-    /** 注入默认装配器。 */
+    /** legacy 测试装配：只依赖字符装配器。 */
     public WorkingMemoryAssembler(ContextAssembler contextAssembler) {
+        this(contextAssembler, (AgentContextProperties) null, null, null, null);
+    }
+
+    /** 生产装配：额外注入 token 预算与渲染组件；切片测试缺 bean 时自动回落 legacy。 */
+    @Autowired
+    public WorkingMemoryAssembler(ContextAssembler contextAssembler,
+                                  org.springframework.beans.factory.ObjectProvider<AgentContextProperties> contextProperties,
+                                  org.springframework.beans.factory.ObjectProvider<TokenEstimator> tokenEstimator,
+                                  org.springframework.beans.factory.ObjectProvider<ContextAllocator> contextAllocator,
+                                  org.springframework.beans.factory.ObjectProvider<ContextRenderer> contextRenderer) {
+        this(contextAssembler, contextProperties.getIfAvailable(), tokenEstimator.getIfAvailable(),
+                contextAllocator.getIfAvailable(), contextRenderer.getIfAvailable());
+    }
+
+    /** 内部装配：显式依赖，测试可直连。 */
+    WorkingMemoryAssembler(ContextAssembler contextAssembler,
+                                   AgentContextProperties contextProperties,
+                                   TokenEstimator tokenEstimator,
+                                   ContextAllocator contextAllocator,
+                                   ContextRenderer contextRenderer) {
         this.contextAssembler = contextAssembler;
+        this.contextProperties = contextProperties;
+        this.tokenEstimator = tokenEstimator;
+        this.contextAllocator = contextAllocator;
+        this.contextRenderer = contextRenderer;
     }
 
     /** 装配工作集；nextStepIndex 用于计算最近步骤的优先级。 */
@@ -40,6 +81,9 @@ public class WorkingMemoryAssembler {
     public WorkingSet assemble(AgentRunContext runContext, AgentScenarioProfile profile,
                                RunWorkingMemory memory, int nextStepIndex,
                                ContextBudgetPolicy policy, int tailSteps) {
+        if (tokenMode(profile)) {
+            return assembleTokens(profile, memory, nextStepIndex, tailSteps);
+        }
         List<ContextBlock> blocks = new ArrayList<>();
         add(blocks, "run.goal", 100, 900, goal(profile, memory));
         add(blocks, "run.facts", 90, 1_400, join(memory.activeNewest(MemoryKind.FACT)));
@@ -63,6 +107,111 @@ public class WorkingMemoryAssembler {
         ContextBundle bundle = contextAssembler.assemble(runContext, blocks, policy);
         return new WorkingSet(render(bundle, policy), bundle.budgetReport(),
                 bundle.fingerprint(), 0);
+    }
+
+    /** token 模式是否启用（按 mode + 场景白名单）。 */
+    private boolean tokenMode(AgentScenarioProfile profile) {
+        if (contextProperties == null || tokenEstimator == null
+                || contextAllocator == null || contextRenderer == null
+                || "legacy".equalsIgnoreCase(contextProperties.getMode())) {
+            return false;
+        }
+        java.util.Set<String> scenarios = contextProperties.getScenarios();
+        return scenarios == null || scenarios.isEmpty()
+                || (profile != null && profile.scenarioId() != null
+                && scenarios.contains(profile.scenarioId().name()));
+    }
+
+    /** 用 token 预算装配：目标/事实/产物/计划/最近步骤全部变成 ContextItem，由分配器压缩取舍。 */
+    private WorkingSet assembleTokens(AgentScenarioProfile profile, RunWorkingMemory memory,
+                                      int nextStepIndex, int tailSteps) {
+        List<ContextItem> items = new ArrayList<>();
+        items.add(ContextItem.of("run.goal", ContextItem.Kind.GOAL, 100, goal(profile, memory)));
+        for (MemoryItem fact : memory.activeNewest(MemoryKind.FACT)) {
+            items.add(new ContextItem(fact.memKey(), ContextItem.Kind.CLAIM,
+                    ContextBlock.Role.USER, "memory", 90, 0, fact.text(), null,
+                    ContextItem.Trust.DIRECT, fact.stepIndex()));
+        }
+        for (MemoryItem artifact : memory.activeNewest(MemoryKind.ARTIFACT)) {
+            items.add(new ContextItem(artifact.memKey(), ContextItem.Kind.EVIDENCE,
+                    ContextBlock.Role.USER, "artifact", 85, 0, artifact.text(),
+                    artifact.memKey(), ContextItem.Trust.DIRECT, artifact.stepIndex()));
+        }
+        if (StringUtils.hasText(plan(memory))) {
+            items.add(ContextItem.of("run.plan", ContextItem.Kind.TODO, 80, plan(memory)));
+        }
+        if (StringUtils.hasText(progress(memory))) {
+            items.add(ContextItem.of("run.progress", ContextItem.Kind.TODO, 78, progress(memory)));
+        }
+        String discarded = join(memory.itemsNewest(MemoryKind.DISCARDED));
+        if (StringUtils.hasText(discarded)) {
+            items.add(ContextItem.of("run.discarded", ContextItem.Kind.ERROR, 70, discarded));
+        }
+        List<RunWorkingMemory.RecentStep> recent = memory.recent();
+        if (tailSteps > 0 && recent.size() > tailSteps) {
+            recent = recent.subList(recent.size() - tailSteps, recent.size());
+        }
+        for (RunWorkingMemory.RecentStep step : recent) {
+            int age = Math.max(0, nextStepIndex - step.index());
+            int priority = Math.max(1, 75 - age);
+            items.add(new ContextItem("run.recent." + step.index(), ContextItem.Kind.EVIDENCE,
+                    ContextBlock.Role.USER, step.actionId(), priority, 0,
+                    prefix(step) + step.observation(), "art:s" + step.index(),
+                    ContextItem.Trust.DIRECT, step.index()));
+        }
+        ContextAllocator.Allocation allocation =
+                contextAllocator.allocate(items, budgetFor(profile), tokenEstimator);
+        String text = contextRenderer.render(allocation.retained());
+        TokenBudget budget = budgetFor(profile);
+        return new WorkingSet(text, report(items, allocation), fingerprint(text),
+                text.length(), allocation.usedTokens(), budget.inputBudget());
+    }
+
+    /** 场景预算：显式 input budget 覆盖时换算回 window。 */
+    private TokenBudget budgetFor(AgentScenarioProfile profile) {
+        TokenBudget base = contextProperties.toTokenBudget();
+        String scenario = profile == null || profile.scenarioId() == null
+                ? "" : profile.scenarioId().name();
+        Integer override = contextProperties.getScenarioBudgets().get(scenario);
+        if (override == null) {
+            return base;
+        }
+        return new TokenBudget(override + base.outputReserve() + base.safetyMargin(),
+                base.outputReserve(), base.safetyMargin(), base.tierRatios());
+    }
+
+    /** 把分配结果换算成字符口径的预算报告，保持既有诊断字段可用。 */
+    private static ContextBudgetReport report(List<ContextItem> items,
+                                              ContextAllocator.Allocation allocation) {
+        Map<String, Integer> retainedChars = new LinkedHashMap<>();
+        for (ContextItem item : allocation.retained()) {
+            retainedChars.put(item.id(), item.content().length());
+        }
+        List<ContextBudgetReport.Entry> entries = new ArrayList<>();
+        int original = 0;
+        int retained = 0;
+        for (ContextItem item : items) {
+            if (item.content().isBlank()) {
+                continue;
+            }
+            int orig = item.content().length();
+            int keep = retainedChars.getOrDefault(item.id(), 0);
+            original += orig;
+            retained += keep;
+            entries.add(new ContextBudgetReport.Entry(item.id(), orig, keep, keep < orig,
+                    keep == 0 ? "DROPPED" : keep < orig ? "COMPRESSED" : ""));
+        }
+        return new ContextBudgetReport(original, retained, entries);
+    }
+
+    /** 渲染文本指纹。 */
+    private static String fingerprint(String text) {
+        try {
+            MessageDigest digest = MessageDigest.getInstance("SHA-256");
+            return HexFormat.of().formatHex(digest.digest(text.getBytes(StandardCharsets.UTF_8)));
+        } catch (Exception e) {
+            return Integer.toHexString(text.hashCode());
+        }
     }
 
     /** 目标 + 场景硬约束。 */

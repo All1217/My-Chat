@@ -2,16 +2,25 @@ package com.mychat.service.agent.context;
 
 import com.mychat.agent.api.AgentRunContext;
 import com.mychat.agent.api.AgentScenarioId;
+import com.mychat.agent.context.ContextAllocator;
 import com.mychat.agent.context.ContextAssembler;
 import com.mychat.agent.context.ContextBlock;
 import com.mychat.agent.context.ContextBudgetPolicy;
+import com.mychat.agent.context.ContextBudgetReport;
 import com.mychat.agent.context.ContextBundle;
+import com.mychat.agent.context.ContextItem;
+import com.mychat.agent.context.ContextRenderer;
+import com.mychat.agent.context.TokenEstimator;
+import com.mychat.config.AgentContextProperties;
 import com.mychat.service.agent.pipeline.ChatTurnContext;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
 
 import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.util.ArrayList;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -23,11 +32,59 @@ public class MainChatContextAssembler {
     private static final String SUMMARY_HEADER = "【会话摘要｜较早轮次压缩，可能有损】";
     private static final String RECENT_HEADER = "【近期对话原文】";
     private static final String USER_QUESTION_MARKER = "用户的问题：";
-    private final ContextAssembler assembler;
 
-    /** 注入通用上下文装配器。 */
+    /** 单用户平台：长期记忆统一挂在 default 用户下。 */
+    private static final String DEFAULT_USER = "default";
+    private final ContextAssembler assembler;
+    private final AgentContextProperties contextProperties;
+    private final TokenEstimator tokenEstimator;
+    private final ContextAllocator contextAllocator;
+    private final ContextRenderer contextRenderer;
+    private final com.mychat.agent.memory.longterm.MemoryFacade memoryFacade;
+
+    /** 兼容既有装配（仅字符装配器）。 */
     public MainChatContextAssembler(ContextAssembler assembler) {
+        this(assembler, (AgentContextProperties) null, null, null, null, null);
+    }
+
+    /** 生产装配：注入 token 预算组件；切片测试缺 bean 时自动回落 legacy。 */
+    @Autowired
+    public MainChatContextAssembler(ContextAssembler assembler,
+                                    org.springframework.beans.factory.ObjectProvider<AgentContextProperties> contextProperties,
+                                    org.springframework.beans.factory.ObjectProvider<TokenEstimator> tokenEstimator,
+                                    org.springframework.beans.factory.ObjectProvider<ContextAllocator> contextAllocator,
+                                    org.springframework.beans.factory.ObjectProvider<ContextRenderer> contextRenderer,
+                                    org.springframework.beans.factory.ObjectProvider<com.mychat.agent.memory.longterm.MemoryFacade> memoryFacade) {
+        this(assembler, contextProperties.getIfAvailable(), tokenEstimator.getIfAvailable(),
+                contextAllocator.getIfAvailable(), contextRenderer.getIfAvailable(),
+                memoryFacade.getIfAvailable());
+    }
+
+    /** 内部装配：显式依赖。 */
+    private MainChatContextAssembler(ContextAssembler assembler,
+                                     AgentContextProperties contextProperties,
+                                     TokenEstimator tokenEstimator,
+                                     ContextAllocator contextAllocator,
+                                     ContextRenderer contextRenderer,
+                                     com.mychat.agent.memory.longterm.MemoryFacade memoryFacade) {
         this.assembler = assembler;
+        this.contextProperties = contextProperties;
+        this.tokenEstimator = tokenEstimator;
+        this.contextAllocator = contextAllocator;
+        this.contextRenderer = contextRenderer;
+        this.memoryFacade = memoryFacade;
+    }
+
+    /** token 模式是否启用（mode + 场景白名单，主聊天固定 MAIN_CHAT）。 */
+    private boolean tokenMode() {
+        if (contextProperties == null || tokenEstimator == null
+                || contextAllocator == null || contextRenderer == null
+                || "legacy".equalsIgnoreCase(contextProperties.getMode())) {
+            return false;
+        }
+        java.util.Set<String> scenarios = contextProperties.getScenarios();
+        return scenarios == null || scenarios.isEmpty()
+                || scenarios.contains(AgentScenarioId.MAIN_CHAT.name());
     }
 
     /** 从回合输入构建显式 RunContext 与不可变 ContextBundle。 */
@@ -55,12 +112,80 @@ public class MainChatContextAssembler {
         add(blocks, "upload.turn", ContextBlock.Role.USER, 95, 16_000,
                 extractUpload(turn), ContextBlock.Source.EPHEMERAL_UPLOAD);
         addDialogue(blocks, turn.getDialogueHistory());
+        add(blocks, "memory.longterm", ContextBlock.Role.USER, 85, 2_000,
+                longTermText(), ContextBlock.Source.DERIVED);
         add(blocks, "workspace.dir", ContextBlock.Role.USER, 60, 500,
                 turn.getWorkDir(), ContextBlock.Source.READ_ONLY);
-        // 3. 统一预算裁剪后生成唯一模型输入。
+        // 3. 统一预算裁剪后生成唯一模型输入：token 模式走分配器，legacy 走字符装配器。
+        if (tokenMode()) {
+            return assembleWithTokens(runContext, blocks);
+        }
         ContextBundle bundle = assembler.assemble(
                 runContext, blocks, ContextBudgetPolicy.mainChat());
         return new Assembly(runContext, bundle, render(bundle));
+    }
+
+    /** token 预算装配：块→ContextItem→按 token 分配→渲染回 ContextBundle。 */
+    private Assembly assembleWithTokens(AgentRunContext runContext, List<ContextBlock> blocks) {
+        List<ContextItem> items = new ArrayList<>(blocks.size());
+        for (ContextBlock block : blocks) {
+            items.add(new ContextItem(block.slot(), kindOf(block.slot()), block.role(),
+                    "main-chat", block.priority(), 0, block.content(), null,
+                    ContextItem.Trust.DIRECT, 0));
+        }
+        ContextAllocator.Allocation allocation = contextAllocator.allocate(
+                items, contextProperties.toTokenBudget(), tokenEstimator);
+        List<ContextBlock> retainedBlocks = new ArrayList<>();
+        List<ContextBudgetReport.Entry> entries = new ArrayList<>();
+        for (ContextItem item : items) {
+            int original = item.content().length();
+            int keep = allocation.retained().stream()
+                    .filter(r -> r.id().equals(item.id()))
+                    .mapToInt(r -> r.content().length()).findFirst().orElse(0);
+            entries.add(new ContextBudgetReport.Entry(item.id(), original, keep,
+                    keep < original, keep == 0 ? "DROPPED" : keep < original ? "COMPRESSED" : ""));
+            if (keep > 0) {
+                String content = allocation.retained().stream()
+                        .filter(r -> r.id().equals(item.id()))
+                        .map(ContextItem::content).findFirst().orElse("");
+                retainedBlocks.add(new ContextBlock(item.id(), item.role(),
+                        ContextBlock.Source.READ_ONLY, item.priority(),
+                        Math.max(1, content.length()), content));
+            }
+        }
+        int originalChars = entries.stream().mapToInt(ContextBudgetReport.Entry::originalChars).sum();
+        int retainedChars = entries.stream().mapToInt(ContextBudgetReport.Entry::retainedChars).sum();
+        String text = contextRenderer.render(allocation.retained());
+        ContextBundle bundle = new ContextBundle(retainedBlocks,
+                new ContextBudgetReport(originalChars, retainedChars, entries), fingerprint(text));
+        return new Assembly(runContext, bundle, render(bundle));
+    }
+
+    /** slot 前缀映射到上下文类型：目标走 pinned，附件/知识/工作区走 must。 */
+    private static ContextItem.Kind kindOf(String slot) {
+        if (slot == null) {
+            return ContextItem.Kind.EVIDENCE;
+        }
+        if (slot.contains("goal")) {
+            return ContextItem.Kind.GOAL;
+        }
+        if (slot.startsWith("system.") || slot.startsWith("workspace.")) {
+            return ContextItem.Kind.CONSTRAINT;
+        }
+        if (slot.startsWith("memory.")) {
+            return ContextItem.Kind.DIALOGUE;
+        }
+        return ContextItem.Kind.EVIDENCE;
+    }
+
+    /** 渲染文本指纹。 */
+    private static String fingerprint(String text) {
+        try {
+            MessageDigest digest = MessageDigest.getInstance("SHA-256");
+            return HexFormat.of().formatHex(digest.digest(text.getBytes(StandardCharsets.UTF_8)));
+        } catch (Exception e) {
+            return Integer.toHexString(text.hashCode());
+        }
     }
 
     /** 将任意长度 turnId 稳定压缩为 Runtime 允许的短 ID。 */
@@ -118,6 +243,53 @@ public class MainChatContextAssembler {
     private String withoutPlaceholder(String text) {
         String value = text == null ? "" : text.trim();
         return "（无）".equals(value) ? null : value;
+    }
+
+    /** 长期记忆摘要：用户画像 / 场景状态 / 最近表现；读取失败不影响装配。 */
+    private String longTermText() {
+        if (memoryFacade == null) {
+            return null;
+        }
+        try {
+            com.mychat.agent.memory.longterm.LongTermSnapshot snapshot =
+                    memoryFacade.longTerm(DEFAULT_USER, AgentScenarioId.MAIN_CHAT.name());
+            if (snapshot == null || snapshot.isEmpty()) {
+                return null;
+            }
+            StringBuilder text = new StringBuilder();
+            snapshot.profile().ifPresent(profile -> {
+                if (StringUtils.hasText(profile.getDisplayName())) {
+                    text.append("用户：").append(profile.getDisplayName()).append('\n');
+                }
+                if (StringUtils.hasText(profile.getPreferences())) {
+                    text.append("偏好：").append(clip(profile.getPreferences(), 600)).append('\n');
+                }
+                if (StringUtils.hasText(profile.getNotes())) {
+                    text.append("备注：").append(clip(profile.getNotes(), 600)).append('\n');
+                }
+            });
+            snapshot.state().ifPresent(state -> {
+                if (StringUtils.hasText(state.getState())) {
+                    text.append("场景状态：").append(clip(state.getState(), 800)).append('\n');
+                }
+            });
+            if (!snapshot.recentPerformance().isEmpty()) {
+                text.append("最近表现：");
+                snapshot.recentPerformance().stream().limit(5).forEach(row ->
+                        text.append(row.getScore() == null ? "—" : row.getScore().toPlainString())
+                                .append(' '));
+                text.append('\n');
+            }
+            return text.length() == 0 ? null : text.toString().trim();
+        } catch (RuntimeException exception) {
+            return null;
+        }
+    }
+
+    /** 安全截断，避免长期记忆挤占上下文。 */
+    private static String clip(String value, int max) {
+        String text = value == null ? "" : value.trim();
+        return text.length() <= max ? text : text.substring(0, max) + "…";
     }
 
     /** 非空时添加上下文块。 */

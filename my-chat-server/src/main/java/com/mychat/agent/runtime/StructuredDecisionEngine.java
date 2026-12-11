@@ -35,6 +35,9 @@ public class StructuredDecisionEngine implements DecisionEngine {
     private static final int MAX_ATTEMPTS = 2;
     /** recall 动作 id：只在场景开放该动作时才把回读参数说明写进提示。 */
     private static final String RECALL_ACTION = "recall";
+
+    /** 证据回读动作 id：只在场景开放时注入说明。 */
+    private static final String READ_ARTIFACT_ACTION = "read_artifact";
     /**
      * recall 参数说明：与可用动作一起渲染给 Planner，讲清 handle/offset 语义，
      * 避免模型猜 offset 越界或对已读全文反复回读。文案不放 JSON 花括号，避免模板占位符冲突。
@@ -45,6 +48,17 @@ public class StructuredDecisionEngine implements DecisionEngine {
             - offset：可选起始字符下标，默认 0，单次最多返回 8000 字；
             - 观察超过 8000 字时按 offset 分页，返回头部会写明本次字符区间与「后续用 offset=N」；
             - 头部写明「本次已返回全文」表示该观察已读完，不要再用同一 offset 重试 recall。
+            """;
+
+    /**
+     * 证据回读说明：工作集里只有压缩后的证据投影，需要细节时按 id 分页读取；
+     * 只在场景开放 read_artifact 时注入。
+     */
+    private static final String ARTIFACT_GUIDANCE = """
+            证据回读动作的用法：
+            - read_artifact：参数 id（证据 id 或 art:sN 句柄）+ offset（默认 0）+ limit（默认 8000）；返回头会写明本次区间与是否末段；
+            - search_evidence：参数 query + limit，按关键词在本次 Run 的证据库里定位 id，再用 read_artifact 读全文；
+            - 头部写明「已返回全文 / 本次已返回末段」就不要再读同一段。
             """;
 
     private final ChatClient chatClient;
@@ -133,11 +147,13 @@ public class StructuredDecisionEngine implements DecisionEngine {
                 你是通用 Agent Planner。只决定下一步，不要自行调用工具。
                 可用动作：{actions}
                 {recallGuidance}
+                {artifactGuidance}
                 唯一上下文输入：
                 {context}
                 已完成步骤：{steps}
                 当前第 {stepIndex} 步
                 上次校验错误：{validationError}
+                {budgetGuidance}
                 {plannerGuidance}
 
                 完成时设置 finish=true，并把完整答复放入 finalOutput；
@@ -148,10 +164,12 @@ public class StructuredDecisionEngine implements DecisionEngine {
                 .user(user -> user.text(prompt)
                         .param("actions", context.profile().allowedActions().toString())
                         .param("recallGuidance", recallGuidance(context.profile()))
+                        .param("artifactGuidance", artifactGuidance(context.profile()))
                         .param("context", view.context())
                         .param("steps", view.steps())
                         .param("stepIndex", String.valueOf(context.nextStepIndex()))
                         .param("validationError", validationError.isBlank() ? "无" : validationError)
+                        .param("budgetGuidance", budgetGuidance(context))
                         .param("plannerGuidance", ScenarioPlanRules.guidance(context.profile())))
                 .call()
                 .responseEntity(DecisionPayload.class);
@@ -163,6 +181,24 @@ public class StructuredDecisionEngine implements DecisionEngine {
     private static String recallGuidance(AgentScenarioProfile profile) {
         return profile != null && profile.allowedActions().contains(RECALL_ACTION)
                 ? RECALL_GUIDANCE : "";
+    }
+
+    /** 场景开放了 read_artifact 时才注入证据回读说明。 */
+    private static String artifactGuidance(AgentScenarioProfile profile) {
+        return profile != null && profile.allowedActions().contains(READ_ARTIFACT_ACTION)
+                ? ARTIFACT_GUIDANCE : "";
+    }
+
+    /** 预算提示：剩余步数与收尾要求，降低「拿到证据却耗尽预算」。 */
+    private static String budgetGuidance(AgentDecisionContext context) {
+        int maxSteps = context.profile().maxSteps();
+        int remaining = Math.max(0, maxSteps - (context.nextStepIndex() - 1));
+        if (remaining > 2) {
+            return "剩余步数：" + remaining + "。证据足够时尽早 finish。";
+        }
+        return "剩余步数：" + remaining
+                + "。预算紧张：不要再发起大范围检索，优先用已有证据 finish；"
+                + "确实无答案时直接说明缺什么。";
     }
 
     /** 把工作集摘要挂到动作参数，供 Worker 侧替代完整 contextText。 */
@@ -285,6 +321,11 @@ public class StructuredDecisionEngine implements DecisionEngine {
                     .collect(java.util.stream.Collectors.joining(","));
             if (!truncated.isBlank()) {
                 metadata.put("memoryTruncatedSlots", truncated);
+            }
+            // token 口径：字符字段保留兼容，新增 token 预算/占用便于监测
+            if (working.tokens() > 0) {
+                metadata.put("plannerTokens", working.tokens());
+                metadata.put("plannerTokenBudget", working.tokenBudget());
             }
         }
         if (degraded) {

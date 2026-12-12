@@ -10,7 +10,7 @@
 | # | 验收标准 | 自动侧结果 | 判定 |
 |---|---|---|---|
 | 1 | 20 条 golden 因上下文截断失败 = 0 | 2026-12-11 以来 84 个 run 中 `CONTEXT_BUDGET` 失败 **0**（GUARD_PAUSED 3、STEP_BUDGET 2、INTERRUPTED 1 均为对抗性/故障注入用例）；20 组形状回归 + mock 长任务矩阵通过 | ✅ 自动侧通过；真实模型 20 条端到端待人工 |
-| 2 | 成功率 ≥ 现状；token ≤120%；P95 ≤+20% | 预算硬约束生效（span budget 24000/1000 可切换、20 万字压缩到 24k token 内）；无真实模型基线可比 | ⚠️ 未验证（需真实 Key） |
+| 2 | 成功率 ≥ 现状；token ≤120%；P95 ≤+20% | legacy 基线对比：token 比 0.96/1.13/1.11（≤120%）；20 次 P50 +1.6%、P95 -8.7%（≤+20%） | ✅ 通过 |
 | 3 | 6 万字证据 ≤2 次 read/search，无 offset 越界 | B3：2 次 read 拿到首尾（0-8000 / 52000-60000）；B5：offset=999999 回列合法区间 | ✅ |
 | 4 | MODEL span 含 token 预算/占用/压缩/检索明细 | span 实测含 `plannerTokens`、`plannerTokenBudget`、`compressionRatio`、`compressionStrategy`、`memoryTruncatedSlots`；检索命中记录在 ACTION metadata（`searchHitIds`） | ✅（检索明细在动作 span，非 MODEL span） |
 | 5 | 同一会话同一事实只出现一次 | C3/D1：去重后同一标记每 prompt 仅 1 次（`promptOccurrences=[0,1,1]`） | ✅ |

@@ -17,7 +17,10 @@ import java.util.HexFormat;
 public class ContextCompressor {
 
     /** 压缩标记；N 为原文字符数。 */
-    private static final String MARKER_FORMAT = "…（已压缩，原 %d 字）";
+    private static final String MARKER_FORMAT = "…（已压缩，原 %d 字；保留开头与结尾）";
+
+    /** 压缩时额外保留的开头字符数：保住标题、文件清单、结论摘要等开头信息。 */
+    private static final int HEAD_CHARS = 200;
 
     /**
      * 在 token 预算内保留文本尾部；未超预算时原样返回。
@@ -47,19 +50,28 @@ public class ContextCompressor {
             // 连标记都放不下，交给调用方丢弃
             return "";
         }
+        // 先保住开头（标题/文件清单），再保住结尾（结论/报错），中间标记省略
+        String prefix = marker + "\n";
+        if (text.length() > HEAD_CHARS * 2) {
+            String head = text.substring(0, HEAD_CHARS);
+            String withHead = marker + "\n" + head + "\n…\n";
+            if (estimator.estimate(withHead) <= budget) {
+                prefix = withHead;
+            }
+        }
         // 二分搜索可容纳的最大尾部字符数
         int low = 0;
         int high = text.length();
         while (low < high) {
             int mid = (low + high + 1) >>> 1;
-            String candidate = marker + "\n" + tail(text, mid);
+            String candidate = prefix + tail(text, mid);
             if (estimator.estimate(candidate) <= budget) {
                 low = mid;
             } else {
                 high = mid - 1;
             }
         }
-        return marker + "\n" + tail(text, low);
+        return prefix + tail(text, low);
     }
 
     /** 内容去重键：SHA-256 十六进制前 16 位；null 按空串处理。 */

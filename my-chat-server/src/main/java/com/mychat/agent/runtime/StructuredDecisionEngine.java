@@ -172,7 +172,7 @@ public class StructuredDecisionEngine implements DecisionEngine {
                         .param("steps", view.steps())
                         .param("stepIndex", String.valueOf(context.nextStepIndex()))
                         .param("validationError", validationError.isBlank() ? "无" : validationError)
-                        .param("budgetGuidance", budgetGuidance(context))
+                        .param("budgetGuidance", budgetGuidance(context, view))
                         .param("plannerGuidance", ScenarioPlanRules.guidance(context.profile())))
                 .call()
                 .responseEntity(DecisionPayload.class);
@@ -192,16 +192,40 @@ public class StructuredDecisionEngine implements DecisionEngine {
                 ? ARTIFACT_GUIDANCE : "";
     }
 
-    /** 预算提示：剩余步数与收尾要求，降低「拿到证据却耗尽预算」。 */
-    private static String budgetGuidance(AgentDecisionContext context) {
+    /** 预算提示：剩余步数、token 占用与收尾要求，降低「拿到证据却耗尽预算」。 */
+    private static String budgetGuidance(AgentDecisionContext context, MemoryView view) {
         int maxSteps = context.profile().maxSteps();
         int remaining = Math.max(0, maxSteps - (context.nextStepIndex() - 1));
+        String tokenHint = tokenBudgetHint(
+                number(view.metadata().get("plannerTokens")),
+                number(view.metadata().get("plannerTokenBudget")));
+        String stepHint;
         if (remaining > 2) {
-            return "剩余步数：" + remaining + "。证据足够时尽早 finish。";
+            stepHint = "剩余步数：" + remaining + "。证据足够时尽早 finish。";
+        } else {
+            stepHint = "剩余步数：" + remaining
+                    + "。预算紧张：不要再发起大范围检索，优先用已有证据 finish；"
+                    + "确实无答案时直接说明缺什么。";
         }
-        return "剩余步数：" + remaining
-                + "。预算紧张：不要再发起大范围检索，优先用已有证据 finish；"
-                + "确实无答案时直接说明缺什么。";
+        return tokenHint.isBlank() ? stepHint : stepHint + "\n" + tokenHint;
+    }
+
+    /** token 用量 ≥80% 时提示收尾；未知预算时返回空串。 */
+    static String tokenBudgetHint(int tokens, int budget) {
+        if (tokens <= 0 || budget <= 0) {
+            return "";
+        }
+        int percent = (int) Math.round(tokens * 100.0 / budget);
+        if (percent < 80) {
+            return "";
+        }
+        return "上下文 token 预算已用 " + percent
+                + "%，优先基于现有证据 finish；不要再扩大检索或继续读取长证据。";
+    }
+
+    /** 元数据里的数字转 int；缺失/非数字返回 0。 */
+    private static int number(Object value) {
+        return value instanceof Number number ? number.intValue() : 0;
     }
 
     /** 把工作集摘要挂到动作参数，供 Worker 侧替代完整 contextText。 */

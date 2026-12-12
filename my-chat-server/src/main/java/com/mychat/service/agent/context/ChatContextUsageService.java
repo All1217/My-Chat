@@ -52,7 +52,8 @@ public class ChatContextUsageService {
                     || session.getContextUsage().isBlank()) {
                 return null;
             }
-            return objectMapper.readValue(session.getContextUsage(), ChatContextUsage.class);
+            return objectMapper.readValue(session.getContextUsage(), ChatContextUsage.class)
+                    .normalized();
         } catch (Exception exception) {
             log.warn("读取上下文用量失败 chatId={}: {}", chatId, exception.getMessage());
             return null;

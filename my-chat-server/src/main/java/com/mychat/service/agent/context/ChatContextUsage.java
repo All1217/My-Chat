@@ -69,8 +69,33 @@ public record ChatContextUsage(
                 .filter(e -> !OTHER.equals(e.getKey()) && e.getValue() != null)
                 .mapToInt(Map.Entry::getValue)
                 .sum();
+        if (nonOther > targetTotal && nonOther > 0) {
+            // 估算总量大于供应商 total 时按比例收敛，避免拆分之和超过总量
+            double factor = (double) targetTotal / nonOther;
+            int allocated = 0;
+            for (Map.Entry<String, Integer> entry : adjusted.entrySet()) {
+                if (OTHER.equals(entry.getKey()) || entry.getValue() == null) {
+                    continue;
+                }
+                int scaled = (int) Math.floor(entry.getValue() * factor);
+                entry.setValue(scaled);
+                allocated += scaled;
+            }
+            adjusted.put(OTHER, Math.max(0, targetTotal - allocated));
+            return adjusted;
+        }
         adjusted.put(OTHER, Math.max(0, targetTotal - nonOther));
         return adjusted;
+    }
+
+    /** 校正历史快照：拆分之和与总量不一致时按总量重算“其他”。 */
+    public ChatContextUsage normalized() {
+        int sum = breakdown.values().stream().mapToInt(Integer::intValue).sum();
+        if (sum == totalTokens) {
+            return this;
+        }
+        return build(totalTokens, windowTokens, source, estimated,
+                fillOther(breakdown, totalTokens), canUndo, tokensSaved);
     }
 
     /** 统一构造并补齐百分比。 */

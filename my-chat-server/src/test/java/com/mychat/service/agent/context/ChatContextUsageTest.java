@@ -45,6 +45,22 @@ class ChatContextUsageTest {
                 .isEqualTo(5_000);
     }
 
+    /** 供应商总量小于估算拆分时按比例收敛，保证拆分之和等于总量。 */
+    @Test
+    void shouldShrinkBreakdownWhenProviderTotalIsSmaller() {
+        Map<String, Integer> breakdown = new LinkedHashMap<>();
+        breakdown.put(ChatContextUsage.SYSTEM, 136);
+        breakdown.put(ChatContextUsage.DIALOGUE, 11_548);
+
+        ChatContextUsage usage = ChatContextUsage.estimated(11_684, 32_000, breakdown)
+                .withProviderTotal(8_747);
+
+        assertThat(usage.totalTokens()).isEqualTo(8_747);
+        assertThat(usage.breakdown().values().stream().mapToInt(Integer::intValue).sum())
+                .isEqualTo(8_747);
+        assertThat(usage.breakdown().get(ChatContextUsage.DIALOGUE)).isLessThan(11_548);
+    }
+
     /** 压缩后更新总量、节省量与撤销状态。 */
     @Test
     void shouldUpdateAfterCompaction() {

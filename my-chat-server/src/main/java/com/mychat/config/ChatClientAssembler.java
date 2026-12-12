@@ -8,6 +8,7 @@ import com.mychat.mcp.McpToolBridge;
 import com.mychat.tools.FileTools;
 import com.mychat.tools.ShellTool;
 import com.mychat.tools.WebSearchTools;
+import com.mychat.utils.ReasoningStreamAdvisor;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.chat.client.advisor.SimpleLoggerAdvisor;
 import org.springframework.ai.chat.client.advisor.api.Advisor;
@@ -35,6 +36,9 @@ public class ChatClientAssembler {
 
     /** 未显式传会话 id 的调用沿用旧 ChatMemory 的 default 桶，避免 SessionAdvisor 直接抛异常。 */
     static final String DEFAULT_CONVERSATION_ID = "default";
+
+    /** 思考采集 Advisor：无回合上下文时静默跳过，故可安全挂在所有客户端上。 */
+    private static final Advisor REASONING_ADVISOR = new ReasoningStreamAdvisor();
 
     private final List<Advisor> sessionAdvisors;
     private final FileTools fileTools;
@@ -80,6 +84,7 @@ public class ChatClientAssembler {
                         天气等其它外部能力，调用当前已挂载的 MCP 工具。
                         """)
                 .defaultAdvisors(new SimpleLoggerAdvisor())
+                .defaultAdvisors(REASONING_ADVISOR)
                 .defaultAdvisors(sessionAdvisors.toArray(new Advisor[0]))
                 .defaultAdvisors(a -> a.param(MemoryAdvisor.CONVERSATION_ID, DEFAULT_CONVERSATION_ID))
                 .defaultTools(fileTools, shellTool, webSearchTools, stageSummaryTools, decisionTools,
@@ -103,6 +108,7 @@ public class ChatClientAssembler {
                         不要尝试调用任何外部工具或命令。
                         """)
                 .defaultAdvisors(new SimpleLoggerAdvisor())
+                .defaultAdvisors(REASONING_ADVISOR)
                 .defaultAdvisors(sessionAdvisors.toArray(new Advisor[0]))
                 .defaultAdvisors(a -> a.param(MemoryAdvisor.CONVERSATION_ID, DEFAULT_CONVERSATION_ID))
                 .build();
@@ -112,6 +118,7 @@ public class ChatClientAssembler {
     public ChatClient workflow(ChatModel model) {
         return ChatClient.builder(model)
                 .defaultAdvisors(new SimpleLoggerAdvisor())
+                .defaultAdvisors(REASONING_ADVISOR)
                 .build();
     }
 }

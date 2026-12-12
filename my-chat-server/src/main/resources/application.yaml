@@ -129,6 +129,15 @@ management:
       exposure:
         include: health,info,metrics
 app:
+  chat:
+    # 模型思考披露：开启后请求侧按 provider 要推理，读取侧转 thinking_delta 推给前端。
+    # 会增加 token 成本与首包延迟；置 CHAT_REASONING_ENABLED=false 即退回不请求。
+    reasoning:
+      enabled: ${CHAT_REASONING_ENABLED:true}
+      # 单步思考落库字符上限，超出截断并在时间线上标注
+      max-chars-per-step: 8000
+      # text 缺失时是否退用 summary（OpenAI Responses 只给摘要）
+      prefer-summary: true
   market:
     strategy-file: ./data/market-strategy.json
     watchlist-file: ./data/market-watchlist.json

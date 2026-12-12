@@ -1,0 +1,345 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>需求文档 · 主聊天披露模型思考与逐步执行明细</title>
+<style>
+  :root {
+    --fg: #1f2328; --muted: #59636e; --line: #d1d9e0; --bg: #ffffff;
+    --bg-soft: #f6f8fa; --accent: #0969da; --warn: #9a6700; --warn-bg: #fff8c5;
+    --ok: #1a7f37; --ok-bg: #dafbe1; --bad: #cf222e; --bad-bg: #ffebe9;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 40px 24px 80px; background: var(--bg); color: var(--fg);
+    font: 15px/1.7 -apple-system, "Segoe UI", "Microsoft YaHei", "PingFang SC", sans-serif;
+  }
+  main { max-width: 920px; margin: 0 auto; }
+  header { border-bottom: 2px solid var(--line); padding-bottom: 20px; margin-bottom: 32px; }
+  h1 { font-size: 28px; margin: 0 0 12px; line-height: 1.3; }
+  h2 { font-size: 20px; margin: 40px 0 12px; padding-bottom: 6px; border-bottom: 1px solid var(--line); }
+  h3 { font-size: 16px; margin: 24px 0 8px; }
+  p { margin: 8px 0; }
+  .meta { display: flex; flex-wrap: wrap; gap: 8px 20px; color: var(--muted); font-size: 13px; }
+  .badge { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 12px; font-weight: 600; }
+  .badge.feature { color: var(--ok); background: var(--ok-bg); }
+  .badge.draft { color: var(--warn); background: var(--warn-bg); }
+  .badge.ok { color: var(--ok); background: var(--ok-bg); }
+  table { width: 100%; border-collapse: collapse; margin: 12px 0; font-size: 14px; }
+  th, td { border: 1px solid var(--line); padding: 8px 10px; text-align: left; vertical-align: top; }
+  th { background: var(--bg-soft); font-weight: 600; }
+  ul, ol { margin: 8px 0; padding-left: 24px; }
+  li { margin: 4px 0; }
+  code { background: var(--bg-soft); padding: 1px 5px; border-radius: 4px; font-size: 13px; }
+  pre { background: var(--bg-soft); padding: 12px 14px; border-radius: 6px; overflow: auto; font-size: 13px; line-height: 1.5; }
+  .callout { border-left: 4px solid var(--accent); background: #ddf4ff; padding: 10px 14px; margin: 16px 0; border-radius: 0 6px 6px 0; }
+  .callout.warn { border-color: var(--warn); background: var(--warn-bg); }
+  .story { border: 1px solid var(--line); border-radius: 8px; padding: 14px 16px; margin: 12px 0; }
+  .story h3 { margin-top: 0; }
+  footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line); color: var(--muted); font-size: 12px; }
+  .muted { color: var(--muted); }
+  @media print {
+    body { padding: 0; font-size: 12px; }
+    h2 { page-break-after: avoid; }
+    table, .story { page-break-inside: avoid; }
+    .callout { break-inside: avoid; }
+  }
+</style>
+</head>
+<body>
+<main>
+
+<header>
+  <h1>主聊天披露模型思考与逐步执行明细</h1>
+  <div class="meta">
+    <span>分类：<span class="badge feature">新增功能</span></span>
+    <span>状态：<span class="badge ok">已确认</span></span>
+    <span>版本：v1.0</span>
+    <span>日期：2026-12-12</span>
+    <span>作者：AI 代理 + 用户确认</span>
+  </div>
+</header>
+
+<section>
+  <h2>一、背景与目标</h2>
+
+  <h3>问题陈述</h3>
+  <p>主聊天的时间线目前只有「步骤 N → 知识库检索 / 文件处理」这种粗粒度动作行。用户看不到模型为什么这么决策，也看不到它具体调了哪个工具、传了什么参数、拿回什么结果；刷新之后同样看不到。对照 DeepSeek Harness，它在每一步旁边给出可展开的「思考」与「运行命令 / 读取文件」明细，用户能顺着时间线读懂 agent 在做什么、在哪一步走偏。</p>
+
+  <h3>目标与成功判据</h3>
+  <table>
+    <thead><tr><th style="width:34%">目标</th><th>成功判据（可观察）</th></tr></thead>
+    <tbody>
+      <tr>
+        <td>让用户看见模型的思考</td>
+        <td>发一条会触发工具的消息后，时间线出现「思考」节点，可展开看到该步推理原文</td>
+      </tr>
+      <tr>
+        <td>让用户看见每一步具体做了什么</td>
+        <td>对应步骤下出现工具子项（工具名 + 参数 + 结果摘要），可折叠查看</td>
+      </tr>
+      <tr>
+        <td>刷新后仍可复盘</td>
+        <td>F5 之后思考与工具明细仍在，来自 <code>chat_assistant_turns.parts</code></td>
+      </tr>
+      <tr>
+        <td>多模型下不炸</td>
+        <td>不支持思考的模型（如 Ollama）不请求思考参数、不出现思考节点、不报错</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <div class="callout">
+    <strong>分类依据：</strong>命中判别树 Gate 3「现有系统从未提供该能力」。主聊天从未向用户披露模型推理（<code>chat_assistant_turns.thinking</code> 一直写 null），工具级事件在 2026-11 的重构后失去生产者；这不是既有承诺被违背（非 BUG），也不是只要一份结论（非探索），而是从 0 到 1 的能力补齐。
+  </div>
+</section>
+
+<section>
+  <h2>二、现状与变更</h2>
+
+  <h3>变更前 / 变更后</h3>
+  <table>
+    <thead><tr><th style="width:50%">变更前（现状）</th><th style="width:50%">变更后（目标）</th></tr></thead>
+    <tbody>
+      <tr>
+        <td>时间线只有 <code>route</code> + <code>step</code>：<br>「步骤 1 → 知识库检索 · 完成」</td>
+        <td>同样一行，下方多一个默认收起的「思考过程 · N 字」，展开是模型该步的推理原文</td>
+      </tr>
+      <tr>
+        <td>步骤内没有子项：<code>childTools()</code> 永远为空，因为后端不再发 <code>tool_call</code> / <code>tool_result</code></td>
+        <td>步骤下出现「读取 xxx.java · 完成 · 120ms」，点开可看参数与结果摘要</td>
+      </tr>
+      <tr>
+        <td>思考在协议里有 <code>thinking_delta</code> 类型，但没有任何生产者；前端与归约器都是空分支</td>
+        <td><code>thinking_delta</code> 带 <code>stepId</code> 发出，前端按 step 归约并落库</td>
+      </tr>
+      <tr>
+        <td>所有模型固定请求 <code>extra-body.thinking.type=disabled</code>，思考被主动关闭</td>
+        <td>按 provider 预设生成请求参数 + 全局开关 <code>app.chat.reasoning.enabled</code></td>
+      </tr>
+      <tr>
+        <td>思考提取器 <code>ReasoningContentExtractor</code> 在 Spring AI 2.1 下三条路径全失效，且无调用方</td>
+        <td>改以官方 <code>AssistantMessage.getReasoning()</code> 为主路径，跨厂商统一</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <h3>触发条件与兼容</h3>
+  <ul>
+    <li><strong>生效条件</strong>：<code>app.chat.reasoning.enabled=true</code>（默认）且当前模型的 provider 在规则表内。</li>
+    <li><strong>旧行为是否保留</strong>：保留。关掉开关即回到「只请求 disabled / 不请求」，界面与现在一致；旧会话因 <code>parts</code> 无 <code>thinking</code> 字段按缺省渲染，不报错。</li>
+    <li><strong>回滚方式</strong>：置 <code>CHAT_REASONING_ENABLED=false</code> 重启，或在规则表里把该 provider 改为「不传」。无需回滚数据、无迁移。</li>
+  </ul>
+
+  <h3>专项说明：为什么现在不是流式输出（用户提问）</h3>
+  <p>流式是 <strong>2026-11-17 的 <code>db8f310</code>（PLAN_01_PHASE_4_MAIN_CHAT_MIGRATION）</strong>移除的，不是前端退化。规律很清楚：</p>
+  <ol>
+    <li>前端一直是好的：<code>useChatStream</code> 收到 <code>text_delta</code> 就 <code>+=</code> 增量渲染，<code>streamChat</code> 逐行读 NDJSON。</li>
+    <li><code>stream_final</code> 这个阶段名还在，但实现只剩「取 <code>AgentRunResult.output()</code> 整段发一条」。对比迁移前的 <code>ba24a5b</code>，它当时是：</li>
+  </ol>
+  <pre>agentWorkflowChatClient.prompt()
+        .system(FINAL_STREAM_SYSTEM)
+        .user(userPrompt)
+        .stream().content()          // 逐 token 产 text_delta
+        .filter(s -&gt; s != null &amp;&amp; !s.isEmpty());</pre>
+  <p>也就是说：迁移前是「先编排拿到草稿 → <strong>再发一次模型调用</strong>逐字生成最终答复」；迁移后改为「直接用 Planner <code>finish</code> 的 <code>finalOutput</code>」。这在当时是<strong>有意的降本与去重</strong>——少一次模型调用，避免模型二次改写（<code>MainChatAnswerPolicy</code> 注释即「不重复检索」）。代价是：<code>AnswerPolicy#answer()</code> 的返回类型是 <code>String</code>，天然无法流式；而 Planner 本身是阻塞的 <code>.call().responseEntity(...)</code> 结构化输出调用。于是整轮里<strong>再没有任何一个流式模型调用</strong>，<code>text_delta</code> 只剩整段一条。</p>
+  <p>这也是「思考」无处可流的原因：思考是在模型响应的流里陆续产生的，本轮既然没有流式调用，思考只能在该步调用结束后一次性拿到。本需求因此把「真流式」放到第二阶段（见第七章）。</p>
+</section>
+
+<section>
+  <h2>三、范围</h2>
+
+  <h3>包含</h3>
+  <ul>
+    <li><strong>请求侧</strong>：按 provider 预设生成「开启思考」参数（DeepSeek / Qwen / 硅基流动 / OpenAI），加全局开关；不支持的 provider 不传。不改表结构。</li>
+    <li><strong>提取侧</strong>：以 Spring AI 2.1 官方 <code>AssistantMessage.getReasoning()</code> → <code>ReasoningPart</code> 为主路径，metadata 兜底；一次写对覆盖多厂商。</li>
+    <li><strong>事件侧</strong>：<code>thinking_delta</code> 带 <code>stepId</code>；恢复 <code>tool_call</code> / <code>tool_result</code> 生产者并挂 <code>parentStepId</code>。</li>
+    <li><strong>落库侧</strong>：思考挂 <code>chat_assistant_turns.parts[].thinking</code>；思考不进正文、不进 Memory。</li>
+    <li><strong>展示侧</strong>：<code>AgentActivityTimeline</code> 的 step 行内新增「思考过程」折叠块（默认收起），工具子项沿用既有渲染。</li>
+  </ul>
+
+  <h3>明确不包含</h3>
+  <ul>
+    <li>不做真流式（逐 token）。本轮事件与 UI 按增量语义设计，第二阶段只改产出端。</li>
+    <li>不修改 <code>PublicProgressEvent</code>「不承载 reasoning」的既有契约；思考走独立通道，不进公开进度事件、不进日志。</li>
+    <li>不把 Planner 改成流式调用，不改 <code>AnswerPolicy</code> 的 <code>String</code> 契约。</li>
+    <li>不新增 Flyway 迁移，不改 <code>chat_assistant_turns</code> 表结构。</li>
+    <li>不为模拟炒股 / 角色扮演 / 股市分析单独做思考 UI。</li>
+    <li>不做思考的编辑、搜索、导出、原文抽屉。</li>
+  </ul>
+
+  <h3>涉及模块</h3>
+  <table>
+    <thead><tr><th style="width:56%">模块 / 文件</th><th>改动性质</th></tr></thead>
+    <tbody>
+      <tr><td><code>my-chat-server/.../utils/ReasoningContentExtractor.java</code></td><td>重写（现为死代码）</td></tr>
+      <tr><td><code>my-chat-server/.../config/ReasoningRequestPolicy.java</code></td><td>新增</td></tr>
+      <tr><td><code>my-chat-server/.../config/AgentReasoningProperties.java</code></td><td>新增</td></tr>
+      <tr><td><code>my-chat-server/.../config/ChatModelFactory.java</code></td><td>修改（去掉硬编码 disabled）</td></tr>
+      <tr><td><code>my-chat-server/.../config/ChatClientAssembler.java</code></td><td>修改（挂 Advisor）</td></tr>
+      <tr><td><code>my-chat-server/.../utils/TurnStreamContext.java</code></td><td>新增</td></tr>
+      <tr><td><code>my-chat-server/.../utils/ReasoningStreamAdvisor.java</code></td><td>新增</td></tr>
+      <tr><td><code>my-chat-server/.../common/ChatStreamEvent.java</code></td><td>修改（thinkingDelta 带 stepId）</td></tr>
+      <tr><td><code>my-chat-server/.../agent/runtime/AgentLoop.java</code></td><td>修改（设置当前 stepId）</td></tr>
+      <tr><td><code>my-chat-server/.../agent/tool/GuardedToolCallback.java</code></td><td>修改（发工具事件）</td></tr>
+      <tr><td><code>my-chat-server/.../service/agent/pipeline/ChatTurnPipeline.java</code></td><td>修改（回合上下文接线）</td></tr>
+      <tr><td><code>my-chat-server/.../utils/TurnPartsReducer.java</code>、<code>vo/MessagePartVO.java</code></td><td>修改（思考落库）</td></tr>
+      <tr><td><code>my-chat-server/src/main/resources/application.yaml</code></td><td>新增配置块</td></tr>
+      <tr><td><code>my-chat-vue3/src/types/AiModule/streamEvents.ts</code></td><td>修改（step 增加 thinking）</td></tr>
+      <tr><td><code>my-chat-vue3/src/utils/agentTimelineReducer.ts</code></td><td>修改（thinking_delta 归约）</td></tr>
+      <tr><td><code>my-chat-vue3/src/composables/useChatStream.ts</code></td><td>修改（去掉空分支）</td></tr>
+      <tr><td><code>my-chat-vue3/src/components/AgentActivityTimeline.vue</code></td><td>修改（思考折叠块）</td></tr>
+      <tr><td><code>my-chat-vue3/src/components/MessageItem.vue</code></td><td>修改（兼容整段 thinking）</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section>
+  <h2>四、用户故事与验收标准</h2>
+
+  <div class="story">
+    <h3>故事 1：看见模型的思考</h3>
+    <p><strong>作为</strong>这个项目的作者，<strong>我想要</strong>在每一步旁边看到模型当时的推理，<strong>以便</strong>判断它是检索错了、还是决策错了。</p>
+    <p><strong>核心场景：</strong>发一句需要查知识库 + 读文件的问题，时间线依次出现「思考（第 1 步）→ 知识库检索 → 思考（第 2 步）→ 文件处理」。</p>
+    <p><strong>异常场景：</strong>模型不支持思考 / 开关关闭 → 没有思考节点，其余一切照常；思考超长 → 截断并提示；思考先于步骤事件到达 → 占位合并，不重复插入。</p>
+    <table>
+      <thead><tr><th style="width:62%">验收标准（给定…当…则…）</th><th>判定方式</th></tr></thead>
+      <tbody>
+        <tr>
+          <td>给定开关开启且模型支持思考，当发送一条会触发工具的消息，则时间线出现「思考」节点，展开可看到该步推理原文</td>
+          <td>浏览器发消息，展开节点核对；Network 中 <code>thinking_delta</code> 事件 <code>stepId</code> 与 <code>step</code> 一致</td>
+        </tr>
+        <tr>
+          <td>给定开关关闭或模型为 Ollama，当发送消息，则不出现思考节点且不报错</td>
+          <td>置 <code>CHAT_REASONING_ENABLED=false</code> 重启后复测；查请求体无思考参数</td>
+        </tr>
+        <tr>
+          <td>给定一轮已完成，当刷新页面，则思考仍在</td>
+          <td>F5 后查 <code>getMessages</code> 返回的 <code>parts[].thinking</code></td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="story">
+    <h3>故事 2：看见每一步具体做了什么</h3>
+    <p><strong>作为</strong>正在调 agent 的作者，<strong>我想要</strong>看到某一步调用了哪个工具、传了什么参数、拿回什么结果，<strong>以便</strong>快速定位「明明该读这个文件却没读」这类问题。</p>
+    <p><strong>核心场景：</strong>「文件处理」步骤下出现「读取 xxx.java · 完成 · 120ms」，点开看到参数与结果摘要。</p>
+    <p><strong>异常场景：</strong>工具抛异常 → 子项显示失败并保留错误摘要；结果超长 → 提示已截断；后台场景（模拟炒股）调用同一 Runtime → 因无回合上下文而静默不发事件。</p>
+    <table>
+      <thead><tr><th style="width:62%">验收标准（给定…当…则…）</th><th>判定方式</th></tr></thead>
+      <tbody>
+        <tr>
+          <td>给定工具被调用，则对应步骤下出现工具子项，可折叠查看参数与结果摘要</td>
+          <td>界面对照；<code>tool_result</code> 的 <code>parentStepId</code> 等于 <code>step</code> 的 <code>stepId</code></td>
+        </tr>
+        <tr>
+          <td>给定任意一轮，思考原文不进入正文与 Memory</td>
+          <td>查 <code>chat_assistant_turns.assistant_text</code> 与 <code>AI_SESSION_EVENT</code> 的 ASSISTANT 内容</td>
+        </tr>
+        <tr>
+          <td>给定改动完成，后端测试全绿、前端构建通过</td>
+          <td><code>.\mvnw.cmd -o test</code>、<code>npm run build</code> 退出码 0</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section>
+  <h2>五、风险与依赖</h2>
+  <table>
+    <thead><tr><th style="width:18%">项</th><th>说明</th><th>应对</th></tr></thead>
+    <tbody>
+      <tr>
+        <td>风险</td>
+        <td>各供应商「开启思考」参数名不统一，未逐个实测</td>
+        <td>实施时每家先发一次真实请求确认；不支持的不传（宁可无思考，不可 400）。规则表集中在一个类里</td>
+      </tr>
+      <tr>
+        <td>风险</td>
+        <td>开启思考后 Planner 的结构化 JSON 可能被推理内容干扰</td>
+        <td>已有 2 次重试 + 修复服务兜底；若实测变差，改为「Planner 关、general/finish 开」</td>
+      </tr>
+      <tr>
+        <td>风险</td>
+        <td>思考可能夹带用户 prompt 片段或内部指令</td>
+        <td>仅本人会话可见；不写日志、不进公开进度事件；单步限长</td>
+      </tr>
+      <tr>
+        <td>风险</td>
+        <td>工具事件恢复后事件量上升，<code>sink</code> 上限 1024，溢出会丢尾部事件</td>
+        <td>预览沿用 4096 截断；实测观察单轮事件数，超 800 则下调或折叠高频工具</td>
+      </tr>
+      <tr>
+        <td>依赖</td>
+        <td>Spring AI 2.1.0 的 <code>getReasoning()</code> 与 <code>StreamingParts</code></td>
+        <td>已在本地 jar 核对，无需升级、无需新依赖</td>
+      </tr>
+      <tr>
+        <td>数据</td>
+        <td>历史会话 <code>parts</code> 无 <code>thinking</code></td>
+        <td>不需要迁移；前端按缺省渲染</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <div class="callout warn">
+    <strong>成本提醒：</strong>开启思考会增加 token 消耗与首包延迟。默认开启是为了让功能可见，随时可用 <code>CHAT_REASONING_ENABLED=false</code> 退回。
+  </div>
+</section>
+
+<section>
+  <h2>六、未确认假设</h2>
+  <p class="muted">澄清已闭合，无待确认的分类级假设。以下为实现期需实测确认的细节，不影响方案形状：</p>
+  <table>
+    <thead><tr><th>字段</th><th>采用的假设</th><th>影响面</th></tr></thead>
+    <tbody>
+      <tr><td>Qwen / 硅基流动的思考参数名</td><td><code>enable_thinking</code></td><td>若不对，只是这两家没有思考节点，不影响其他</td></tr>
+      <tr><td>当前默认 DeepSeek 代理是否接受 <code>thinking.type=enabled</code></td><td>接受（现状已发 <code>disabled</code>）</td><td>若不接受，需换成模型名切换或该代理的专有字段</td></tr>
+      <tr><td>单步思考长度上限</td><td>8000 字</td><td>可在配置里调，不影响结构</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section>
+  <h2>七、第二阶段（本需求不做）</h2>
+  <p>目标是思考与正文逐 token 出现，观感对齐 DeepSeek Harness。本轮做完后全链路已具备增量语义（Advisor 按分片发、前端按增量拼），缺的只是一个<strong>流式模型调用</strong>。两条候选：</p>
+  <table>
+    <thead><tr><th style="width:26%">路径</th><th>做法</th><th>代价</th></tr></thead>
+    <tbody>
+      <tr>
+        <td>A. 恢复最终答复的二次流式生成</td>
+        <td>编排结束后用 <code>finalOutput</code> 作草稿，再发一次 <code>.stream().content()</code>，等价于迁移前的 <code>streamFinalAnswer</code></td>
+        <td>多一次模型调用；思考出现在步骤之后，不像 DSH 那样「每步先思考」</td>
+      </tr>
+      <tr>
+        <td>B. Planner 改流式</td>
+        <td>改为 <code>.stream().chatResponse()</code>，自行聚合文本后解析 JSON</td>
+        <td>失去结构化输出转换器，需自写 JSON 提取；10 个共用该引擎的场景有回归风险</td>
+      </tr>
+    </tbody>
+  </table>
+  <p>建议：先 A（低风险、立刻拿回逐字答案与逐字思考），B 作为独立实验，用 <code>agent/eval</code> 用例集对比解析失败率与耗时再决定。</p>
+</section>
+
+<section>
+  <h2>附录：澄清记录</h2>
+  <table>
+    <thead><tr><th style="width:8%">轮次</th><th style="width:42%">问题</th><th>用户回答</th></tr></thead>
+    <tbody>
+      <tr><td>1</td><td>思考以什么形态出现？A 步骤级一次性 / B 真流式 / C 先 A 后 B</td><td>C；并要求说明「为什么现在不是流式输出，以前有过」→ 见第二章专项说明</td></tr>
+      <tr><td>1</td><td>思考开关放哪一层？A 供应商预设 + 全局开关 / B 加 <code>llm_model.reasoning_mode</code> 列 / C 一律请求</td><td>A（不改表结构，不做迁移）</td></tr>
+      <tr><td>1</td><td>UI 做到什么程度？A 时间线节点 + 落库回放 / B 只塞折叠区不落库 / C A + 原文抽屉</td><td>A</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<footer>
+  本文档由需求规范化流程产出，与 <code>plan.md</code> 同源；两者范围不一致时以本文件为准并回改 plan.md。原型见 <code>prototype.html</code>（一次性验证物，不合并）。
+</footer>
+
+</main>
+</body>
+</html>

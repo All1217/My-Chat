@@ -64,10 +64,22 @@ public record ChatStreamEvent(
     public static final String TYPE_ERROR = "error";
     public static final String TYPE_DONE = "done";
 
+    /** 无归属步骤的思考增量（兼容旧调用）。 */
     public static ChatStreamEvent thinkingDelta(String turnId, AtomicInteger seq, String text) {
+        return thinkingDelta(turnId, seq, null, text);
+    }
+
+    /**
+     * 带归属步骤的思考增量。
+     * <p>
+     * {@code stepId} 与 {@code id} 都填同一个值：前端按 id 归约到该步骤，落库同样按此归并。
+     * 为空表示回合级思考（如 Planner 尚未分配步号）。
+     */
+    public static ChatStreamEvent thinkingDelta(String turnId, AtomicInteger seq,
+                                                String stepId, String text) {
         return new ChatStreamEvent(VERSION, TYPE_THINKING_DELTA, turnId, seq.incrementAndGet(),
-                text, null, null, null, null, null, null, null,
-                null, null, null, null, null, null, null, null);
+                text, stepId, null, null, null, null, null, null,
+                null, stepId, null, "RUNNING", "思考", "public", null, null);
     }
 
     public static ChatStreamEvent textDelta(String turnId, AtomicInteger seq, String text) {
@@ -180,19 +192,37 @@ public record ChatStreamEvent(
 
     public static ChatStreamEvent toolCall(String turnId, AtomicInteger seq,
                                           String id, String name, Object args) {
+        return toolCall(turnId, seq, id, name, args, null);
+    }
+
+    /**
+     * 工具调用开始；{@code parentStepId} 指向所属编排步骤，前端据此挂子项。
+     */
+    public static ChatStreamEvent toolCall(String turnId, AtomicInteger seq, String id,
+                                          String name, Object args, String parentStepId) {
         return new ChatStreamEvent(VERSION, TYPE_TOOL_CALL, turnId, seq.incrementAndGet(),
                 null, id, name, safeArgs(args), null, null, null, null,
-                null, id, null, "RUNNING", name, "public",
+                null, id, parentStepId, "RUNNING", name, "public",
                 java.time.LocalDateTime.now().toString(), 0L);
     }
 
     public static ChatStreamEvent toolResult(String turnId, AtomicInteger seq,
                                             String id, String name, boolean ok,
                                             String preview, boolean truncated) {
+        return toolResult(turnId, seq, id, name, ok, preview, truncated, null, null);
+    }
+
+    /**
+     * 工具调用结束；{@code parentStepId} 必须与 {@link #toolCall} 一致，否则前端挂错步骤。
+     */
+    public static ChatStreamEvent toolResult(String turnId, AtomicInteger seq, String id,
+                                            String name, boolean ok, String preview,
+                                            boolean truncated, String parentStepId,
+                                            Long elapsedMs) {
         return new ChatStreamEvent(VERSION, TYPE_TOOL_RESULT, turnId, seq.incrementAndGet(),
                 null, id, name, null, ok, preview, truncated, null,
-                null, id, null, ok ? "SUCCEEDED" : "FAILED", name, "public",
-                null, null);
+                null, id, parentStepId, ok ? "SUCCEEDED" : "FAILED", name, "public",
+                null, elapsedMs);
     }
 
     public static ChatStreamEvent error(String turnId, AtomicInteger seq, String message) {

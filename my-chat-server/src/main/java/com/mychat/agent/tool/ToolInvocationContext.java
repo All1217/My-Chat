@@ -50,6 +50,16 @@ public final class ToolInvocationContext {
         return holder == null ? 0L : holder.elapsedMs;
     }
 
+    /**
+     * 取本区间内下一个工具调用序号（从 1 开始）；无区间返回 0。
+     * <p>
+     * 只用于给 NDJSON 的 {@code tool_call} 事件拼稳定 id，与计数口径无关。
+     */
+    public static int nextToolSeq() {
+        Holder holder = CTX.get();
+        return holder == null ? 0 : ++holder.toolSeq;
+    }
+
     /** 区域内的可变计数。 */
     private static final class Holder {
 
@@ -57,6 +67,7 @@ public final class ToolInvocationContext {
         private final int stepIndex;
         private final List<String> names = new ArrayList<>();
         private int count;
+        private int toolSeq;
         private long elapsedMs;
 
         private Holder(String runId, int stepIndex) {

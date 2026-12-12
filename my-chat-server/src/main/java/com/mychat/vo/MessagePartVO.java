@@ -39,6 +39,12 @@ public class MessagePartVO {
     @Schema(description = "工具结果预览，或路由分类理由")
     private String resultPreview;
 
+    @Schema(description = "该步骤的模型思考原文（可能被截断）")
+    private String thinking;
+
+    @Schema(description = "思考是否被截断")
+    private Boolean thinkingTruncated;
+
     @Schema(description = "工具是否成功")
     private Boolean ok;
 

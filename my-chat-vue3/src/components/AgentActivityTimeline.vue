@@ -12,18 +12,29 @@
         </div>
         <!-- Orchestrator / 质量环步骤 -->
         <div v-else-if="part.type === 'step'" class="step-row">
-          <span class="tool-title">
-            <el-icon v-if="part.status === 'running'" class="is-loading" :size="14"><Loading /></el-icon>
-            步骤 {{ part.stepIndex }} → {{ part.displayName || actionLabel(part.action) }}
-            <el-tag size="small" :type="statusTagType(part.status || 'done')" effect="plain">
-              {{ statusLabel(part.status || 'done') }}
-            </el-tag>
-            <el-tag v-if="part.action === 'retrieve_kb' && part.kbScope" size="small"
-              :type="part.kbScope === 'catalog' ? 'info' : 'success'" effect="plain">
-              {{ part.kbScope === 'catalog' ? '文档目录' : '向量检索' }}
-            </el-tag>
-          </span>
-          <span v-if="part.elapsedMs != null" class="elapsed">{{ part.elapsedMs }} ms</span>
+          <div class="step-head">
+            <span class="tool-title">
+              <el-icon v-if="part.status === 'running'" class="is-loading" :size="14"><Loading /></el-icon>
+              步骤 {{ part.stepIndex }} → {{ part.displayName || actionLabel(part.action) }}
+              <el-tag size="small" :type="statusTagType(part.status || 'done')" effect="plain">
+                {{ statusLabel(part.status || 'done') }}
+              </el-tag>
+              <el-tag v-if="part.action === 'retrieve_kb' && part.kbScope" size="small"
+                :type="part.kbScope === 'catalog' ? 'info' : 'success'" effect="plain">
+                {{ part.kbScope === 'catalog' ? '文档目录' : '向量检索' }}
+              </el-tag>
+            </span>
+            <span v-if="part.elapsedMs != null" class="elapsed">{{ part.elapsedMs }} ms</span>
+          </div>
+          <!-- 模型思考：运行中默认展开，完成后收起，避免长推理淹没主干 -->
+          <details v-if="hasThinking(part)" class="thinking-fold" :open="part.status === 'running'">
+            <summary>
+              <el-icon v-if="part.status === 'running'" class="is-loading" :size="12"><Loading /></el-icon>
+              <span>{{ thinkingTitle(part) }}</span>
+            </summary>
+            <pre class="thinking-pre">{{ part.thinking }}</pre>
+            <div v-if="part.thinkingTruncated" class="thinking-truncated">思考过长，已截断</div>
+          </details>
           <KbCitationTags v-if="part.action === 'retrieve_kb'" :citations="part.citations" />
           <el-collapse v-if="hasStepDetail(part)">
             <el-collapse-item title="查看结果摘要" :name="part.id">
@@ -102,6 +113,7 @@ const ACTION_LABELS: Record<string, string> = {
   general: '普通对话',
   finish: '完成',
   evaluate_optimize: '写盘质量环',
+  planner: '思考与决策',
 }
 
 const timelineParts = computed(() =>
@@ -136,6 +148,19 @@ function actionLabel(action: string) {
 
 function hasStepDetail(part: StepMessagePart) {
   return !!part.observation
+}
+
+/** 该步骤是否有模型思考可展示。 */
+function hasThinking(part: StepMessagePart) {
+  return !!part.thinking && part.thinking.trim().length > 0
+}
+
+/** 思考折叠标题：运行中提示「思考中」，完成后给字数。 */
+function thinkingTitle(part: StepMessagePart) {
+  if (part.status === 'running') {
+    return '思考中…'
+  }
+  return `思考过程 · ${part.thinking?.length ?? 0} 字`
 }
 
 function childTools(stepId: string): ToolMessagePart[] {
@@ -200,26 +225,29 @@ function detailTitle(part: ToolMessagePart) {
 <style scoped lang="less">
 .agent-timeline {
   margin-bottom: 10px;
-  padding: 4px 0 0 0;
+  padding: 4px 0 0 8px;
   max-width: 100%;
 
   :deep(.el-timeline) {
-    padding-left: 4px;
+    padding-left: 2px;
   }
 
   :deep(.el-timeline-item__wrapper) {
-    padding-left: 18px;
+    padding-left: 24px;
   }
 
+  /* 折叠面板：header 补横向内边距，否则标题文字贴边 */
   :deep(.el-collapse-item__header) {
     font-size: 12px;
     height: 32px;
     line-height: 32px;
+    padding: 0 10px 0 12px;
     color: #606266;
+    border-radius: 6px;
   }
 
   :deep(.el-collapse-item__content) {
-    padding-bottom: 8px;
+    padding: 0 12px 8px;
   }
 }
 
@@ -228,7 +256,14 @@ function detailTitle(part: ToolMessagePart) {
 .step-row {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 6px;
+}
+
+.step-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
 }
 
 .tool-title {
@@ -255,7 +290,7 @@ function detailTitle(part: ToolMessagePart) {
   display: flex;
   flex-direction: column;
   gap: 4px;
-  padding: 5px 8px;
+  padding: 6px 10px 6px 12px;
   background: #f7f8fa;
   border-radius: 6px;
 }
@@ -289,5 +324,66 @@ function detailTitle(part: ToolMessagePart) {
   border-radius: 6px;
   max-height: 200px;
   overflow: auto;
+}
+
+/* 思考折叠：与 el-collapse 视觉一致，但用原生 details 避免受控状态打架 */
+.thinking-fold {
+  border: 1px solid #e4e7ed;
+  border-radius: 6px;
+  background: #fbfcfd;
+  overflow: hidden;
+
+  > summary {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 10px 4px 12px;
+    font-size: 12px;
+    color: #606266;
+    cursor: pointer;
+    list-style: none;
+    user-select: none;
+
+    &::-webkit-details-marker {
+      display: none;
+    }
+
+    &::before {
+      content: '▸';
+      font-size: 10px;
+      color: #909399;
+      transition: transform .15s;
+    }
+
+    &:hover {
+      background: #f2f4f7;
+    }
+  }
+
+  &[open] > summary::before {
+    transform: rotate(90deg);
+  }
+}
+
+.thinking-pre {
+  margin: 0;
+  /* 左侧多留出箭头与间距，正文与 summary 文字左对齐 */
+  padding: 8px 12px 8px 28px;
+  border-top: 1px solid #e4e7ed;
+  font-size: 12px;
+  line-height: 1.6;
+  color: #5c6470;
+  background: #fafbfc;
+  white-space: pre-wrap;
+  word-break: break-word;
+  max-height: 240px;
+  overflow: auto;
+}
+
+.thinking-truncated {
+  padding: 4px 12px 6px 28px;
+  font-size: 11px;
+  color: #b88230;
+  background: #fafbfc;
 }
 </style>

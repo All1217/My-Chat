@@ -8,6 +8,7 @@ import com.mychat.service.agent.pipeline.stage.QualityLoopStage;
 import com.mychat.service.agent.pipeline.stage.StreamFinalAnswerStage;
 import com.mychat.utils.ChatStreamEventWriter;
 import com.mychat.utils.NdjsonStreamSupport;
+import com.mychat.utils.TurnStreamContext;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import reactor.core.publisher.Flux;
@@ -68,14 +69,23 @@ public class ChatTurnPipeline {
             String criteria) {
         ChatTurnContext ctx = ChatTurnContext.open(
                 agentInput, memoryUserText, originalPrompt, chatId, kbId, qualityLoop, criteria);
-        Mono<Void> drive = Flux.fromIterable(stages)
-                .concatMap(stage -> stage.execute(ctx)
-                        .doOnSubscribe(s -> log.debug(
-                                "主聊天阶段开始 name={} turnId={}", stage.name(), ctx.getTurnId())))
-                .then()
-                .doOnError(e -> ChatTurnEmitter.emitError(ctx, e))
-                .doFinally(signal -> finalizer.finalizeTurn(ctx, signal))
-                .then();
+        // 在订阅线程打开流上下文，靠 Reactor 自动传播带到 boundedElastic / Netty 线程；
+        // 收尾按引用关闭（doFinally 与开启可能不同线程），再走 Finalizer 落库。
+        Mono<Void> drive = Mono.defer(() -> {
+            TurnStreamContext context = TurnStreamContext.open(ctx.getTurnId(), ctx.getSeq(),
+                    event -> ChatTurnEmitter.emit(ctx, event), ctx.getAccumulated());
+            return Flux.fromIterable(stages)
+                    .concatMap(stage -> stage.execute(ctx)
+                            .doOnSubscribe(s -> log.debug(
+                                    "主聊天阶段开始 name={} turnId={}", stage.name(), ctx.getTurnId())))
+                    .then()
+                    .doOnError(e -> ChatTurnEmitter.emitError(ctx, e))
+                    .doFinally(signal -> {
+                        context.closeThis();
+                        TurnStreamContext.close();
+                        finalizer.finalizeTurn(ctx, signal);
+                    });
+        });
         return NdjsonStreamSupport.mergeNdjson(ctx.getSink(), drive, eventWriter);
     }
 

@@ -90,6 +90,39 @@ class GuardedToolCallbackTest {
         assertThat(callback.call("{}")).endsWith("[结果已截断]");
     }
 
+    /** 回合内调用工具时，前后各发一条事件并带上所属步骤。 */
+    @Test
+    void shouldEmitToolEventsInsideTurn() {
+        ToolPolicy policy = mock(ToolPolicy.class);
+        ToolExecutionGuard guard = new ToolExecutionGuard(policy);
+        AgentScenarioProfile profile = profile(Set.of("file"));
+        when(policy.requireAllowed(profile, "file")).thenReturn(descriptor("file"));
+        GuardedToolCallback callback = new GuardedToolCallback(
+                delegate("cat", "文件内容", new AtomicReference<>()), "file", profile, policy, guard);
+
+        java.util.List<com.mychat.common.ChatStreamEvent> emitted = new java.util.ArrayList<>();
+        com.mychat.utils.TurnStreamContext.open(
+                "turn-1", new java.util.concurrent.atomic.AtomicInteger(),
+                emitted::add, new java.util.ArrayList<>());
+        com.mychat.utils.TurnStreamContext.setStep("run-step-2");
+        ToolInvocationContext.enter("run", 2);
+        try {
+            assertThat(callback.call("{\"path\":\"a.txt\"}")).isEqualTo("文件内容");
+        } finally {
+            ToolInvocationContext.clear();
+            com.mychat.utils.TurnStreamContext.close();
+        }
+
+        assertThat(emitted).hasSize(2);
+        assertThat(emitted.get(0).type()).isEqualTo(com.mychat.common.ChatStreamEvent.TYPE_TOOL_CALL);
+        assertThat(emitted.get(0).parentStepId()).isEqualTo("run-step-2");
+        assertThat(emitted.get(0).name()).isEqualTo("cat");
+        assertThat(emitted.get(1).type()).isEqualTo(com.mychat.common.ChatStreamEvent.TYPE_TOOL_RESULT);
+        assertThat(emitted.get(1).ok()).isTrue();
+        assertThat(emitted.get(1).preview()).isEqualTo("文件内容");
+        assertThat(emitted.get(1).id()).isEqualTo(emitted.get(0).id());
+    }
+
     /** 带 ToolContext 的重载必须转发原始上下文。 */
     @Test
     void shouldForwardToolContext() {

@@ -130,7 +130,8 @@ export function useChatStream(
                 applyTimelineEvent(streamingParts.value, event)
                 break
             case 'thinking_delta':
-                // Phase 3 不再把模型思考作为公开进度。
+                // 模型思考：按 stepId 累积到对应步骤，步骤完成前先建占位
+                applyTimelineEvent(streamingParts.value, event)
                 break
             case 'text_delta':
                 if (event.text) {
@@ -153,6 +154,12 @@ export function useChatStream(
                 }
                 break
             case 'done':
+                // 收尾：仍为 running 的步骤 / 工具关闭，避免刷新后一直转圈
+                for (const p of streamingParts.value) {
+                    if ((p.type === 'tool' || p.type === 'step') && p.status === 'running') {
+                        p.status = 'done'
+                    }
+                }
                 break
             default:
                 break

@@ -5,6 +5,11 @@
     </template>
     <div v-else class="ai-body">
       <AgentActivityTimeline :parts="message.parts" />
+      <!-- 兼容：整轮思考（旧数据 / 无 parts 的回合），步骤级思考已在时间线内展示 -->
+      <details v-if="showTurnThinking" class="thinking-fold">
+        <summary>思考过程 · {{ message.thinking?.length ?? 0 }} 字</summary>
+        <pre class="thinking-pre">{{ message.thinking }}</pre>
+      </details>
       <MarkdownRenderer v-if="message.text" :content="message.text" />
       <KbCitationTags :citations="uniqueKbCitations(message.parts)" />
     </div>
@@ -37,6 +42,14 @@ const props = defineProps<{
 defineEmits<{ (e: 'action', id: string, message: Message): void }>()
 
 const isUser = computed(() => props.message.messageType === MessageType.USER)
+
+/** 步骤级已有思考时不再重复展示整轮思考，避免同一段推理出现两次。 */
+const showTurnThinking = computed(() => {
+  const thinking = props.message.thinking
+  if (!thinking || thinking.trim().length === 0) return false
+  const steps = props.message.parts ?? []
+  return !steps.some(part => part.type === 'step' && part.thinking?.trim())
+})
 </script>
 
 <style scoped lang="less">
@@ -109,6 +122,56 @@ const isUser = computed(() => props.message.messageType === MessageType.USER)
   .action-icon {
     width: 16px;
     height: 16px;
+  }
+
+  /* 整轮思考折叠（与 AgentActivityTimeline 的步骤级思考同款视觉） */
+  .thinking-fold {
+    margin-bottom: 8px;
+    border: 1px solid #e4e7ed;
+    border-radius: 6px;
+    background: #fbfcfd;
+    overflow: hidden;
+
+    > summary {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 10px 4px 12px;
+      font-size: 12px;
+      color: #606266;
+      cursor: pointer;
+      list-style: none;
+      user-select: none;
+
+      &::-webkit-details-marker {
+        display: none;
+      }
+
+      &::before {
+        content: '▸';
+        font-size: 10px;
+        color: #909399;
+        transition: transform .15s;
+      }
+    }
+
+    &[open] > summary::before {
+      transform: rotate(90deg);
+    }
+  }
+
+  .thinking-pre {
+    margin: 0;
+    padding: 8px 12px;
+    border-top: 1px solid #e4e7ed;
+    font-size: 12px;
+    line-height: 1.6;
+    color: #5c6470;
+    background: #fafbfc;
+    white-space: pre-wrap;
+    word-break: break-word;
+    max-height: 240px;
+    overflow: auto;
   }
 }
 </style>

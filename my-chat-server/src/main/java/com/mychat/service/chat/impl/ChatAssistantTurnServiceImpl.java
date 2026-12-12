@@ -33,6 +33,7 @@ public class ChatAssistantTurnServiceImpl
         implements ChatAssistantTurnService {
 
     private final SessionService sessionService;
+    private final com.mychat.config.AgentReasoningProperties reasoningProperties;
 
     @Override
     public void saveTurnFromEvents(String conversationId, String turnId,
@@ -40,7 +41,11 @@ public class ChatAssistantTurnServiceImpl
         if (conversationId == null || turnId == null) {
             return;
         }
-        TurnPartsReducer.TurnSnapshot snap = TurnPartsReducer.reduce(events, cancelledOrError);
+        int maxThinkingChars = reasoningProperties != null
+                ? reasoningProperties.getMaxCharsPerStep()
+                : TurnPartsReducer.DEFAULT_MAX_THINKING_CHARS;
+        TurnPartsReducer.TurnSnapshot snap =
+                TurnPartsReducer.reduce(events, cancelledOrError, maxThinkingChars);
         if (!snap.hasTrajectory()) {
             return;
         }

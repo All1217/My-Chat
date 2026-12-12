@@ -6,9 +6,11 @@ import com.mychat.agent.api.AgentRunRequest;
 import com.mychat.agent.api.AgentRunResult;
 import com.mychat.agent.api.AgentScenarioProfile;
 import com.mychat.agent.api.AgentStepResult;
+import com.mychat.agent.persistence.AgentRunRepository;
 import com.mychat.agent.trace.AgentTraceEvent;
 import com.mychat.agent.trace.AgentTracePublisher;
 import com.mychat.config.AgentApprovalProperties;
+import com.mychat.utils.TurnStreamContext;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
@@ -98,7 +100,13 @@ public class AgentLoop {
         long startedAt = System.currentTimeMillis();
         RunState state = RunState.start(completedSteps, request);
         notifyRunStarted(request, profile);
-        Termination termination = iterate(request, profile, decisionEngine, state, startedAt);
+        Termination termination;
+        try {
+            termination = iterate(request, profile, decisionEngine, state, startedAt);
+        } finally {
+            // 步号只在循环内有效，退出后必须清掉，避免下一轮思考挂错步骤
+            TurnStreamContext.clearStep();
+        }
         return finish(request, termination, state, startedAt);
     }
 
@@ -113,7 +121,11 @@ public class AgentLoop {
                 return interrupted;
             }
 
-            // 2. 取一次结构化决策；本次 planner usage 在这里入账一次。
+            // 2. 本步的模型思考归属到这一步：先钉步号，再取决策。
+            TurnStreamContext.setStep(
+                    AgentRunRepository.stepId(request.context().runId(), state.nextStepIndex()));
+
+            // 2.1 取一次结构化决策；本次 planner usage 在这里入账一次。
             PlannerCall call = new PlannerCall();
             Termination decisionFailure = decide(
                     request, profile, decisionEngine, state, call, startedAt);

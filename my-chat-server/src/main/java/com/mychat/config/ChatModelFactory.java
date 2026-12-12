@@ -10,17 +10,23 @@ import java.util.Map;
 
 /**
  * 按目录行构建 OpenAiChatModel（Spring AI 2.0：options 上设 baseUrl / apiKey / model）。
+ * <p>
+ * 思考（reasoning）的请求参数由 {@link ReasoningRequestPolicy} 按 provider 决定，
+ * 不再在代码里写死 {@code thinking: disabled}。
  */
 @Component
 public class ChatModelFactory {
 
     private final OpenAiChatModel baseChatModel;
     private final OpenAiApiKeyResolver apiKeyResolver;
+    private final AgentReasoningProperties reasoning;
 
     /** YAML 自动配置的基座，用于兜底和复用 extra-body / 超时。 */
-    public ChatModelFactory(OpenAiChatModel baseChatModel, OpenAiApiKeyResolver apiKeyResolver) {
+    public ChatModelFactory(OpenAiChatModel baseChatModel, OpenAiApiKeyResolver apiKeyResolver,
+                            AgentReasoningProperties reasoning) {
         this.baseChatModel = baseChatModel;
         this.apiKeyResolver = apiKeyResolver;
+        this.reasoning = reasoning;
     }
 
     /** 返回 YAML 基座模型，表空或种子未就绪时兜底。 */
@@ -35,7 +41,7 @@ public class ChatModelFactory {
                 .build();
     }
 
-    /** 写入连接参数与生成上限，并尽量保留 YAML 的 extra-body（如 thinking:disabled）。 */
+    /** 写入连接参数、生成上限与思考开关，并尽量保留 YAML 的 extra-body。 */
     private OpenAiChatOptions buildOptions(LlmModel model) {
         OpenAiChatOptions base = baseChatModel.getOptions();
         OpenAiChatOptions.Builder builder = OpenAiChatOptions.builder()
@@ -48,10 +54,13 @@ public class ChatModelFactory {
         } else {
             builder.timeout(Duration.ofMinutes(10));
         }
-        if (base != null && base.getExtraBody() != null) {
-            builder.extraBody(base.getExtraBody());
-        } else {
-            builder.extraBody(Map.of("thinking", Map.of("type", "disabled")));
+        Map<String, Object> baseExtraBody = base != null ? base.getExtraBody() : null;
+        builder.extraBody(ReasoningRequestPolicy.extraBody(
+                model.getProvider(), baseExtraBody, reasoning.isEnabled()));
+        String effort = ReasoningRequestPolicy.reasoningEffort(
+                model.getProvider(), model.getModelId(), reasoning.isEnabled());
+        if (effort != null) {
+            builder.reasoningEffort(effort);
         }
         return builder.build();
     }

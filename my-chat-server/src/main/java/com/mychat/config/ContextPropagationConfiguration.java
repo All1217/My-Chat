@@ -20,7 +20,8 @@ public class ContextPropagationConfiguration {
     @PostConstruct
     void enableContextPropagation() {
         WorkspaceContext.registerAccessor();
+        com.mychat.utils.TurnStreamContext.registerAccessor();
         Hooks.enableAutomaticContextPropagation();
-        log.info("Reactor 自动上下文传播已启用，WorkspaceContext ThreadLocal 已注册");
+        log.info("Reactor 自动上下文传播已启用，WorkspaceContext / TurnStreamContext ThreadLocal 已注册");
     }
 }

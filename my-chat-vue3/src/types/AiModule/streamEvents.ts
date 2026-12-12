@@ -153,7 +153,7 @@ export type MessagePart =
     type: 'step'
     id: string
     stepIndex: number
-    /** retrieve_kb | file | search | general | finish | evaluate_optimize */
+    /** retrieve_kb | file | search | general | finish | evaluate_optimize | planner */
     action: string
     reasoning?: string
     instruction?: string
@@ -163,6 +163,10 @@ export type MessagePart =
     status?: ActivityStatus
     displayName?: string
     elapsedMs?: number
+    /** 该步骤的模型思考原文（thinking_delta 按 stepId 累积） */
+    thinking?: string
+    /** 思考是否被截断 */
+    thinkingTruncated?: boolean
   }
   | {
     type: 'tool'

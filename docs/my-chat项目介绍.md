@@ -885,7 +885,9 @@ public void init() {
 | 浅层骨架注入      | WorkspacePromptBuilder（depth≤2 + 最近修改） | 项目概要注入 | ✅    |
 | 路径安全校验      | 6 层校验矩阵            | 工作区沙箱              | ✅    |
 | 多方式目录选择    | 手动 + 浏览 + 联想      | 文件树 + 最近项目       | ✅    |
-| 流式响应 + 思考链 | NDJSON 时间线           | Streaming with thinking | ⚠️ 思考未接线 |
+| 流式响应 + 思考链 | NDJSON 时间线 + `thinking_delta` | Streaming with thinking | ⚠️ 思考已接线，答复仍是整段（见下） |
+
+> 2026-12-12：思考与工具明细已接线。`AssistantMessage.getReasoning()` 提取 → `thinking_delta`（带 `stepId`）→ 前端按步骤折叠展示 → 落 `chat_assistant_turns.parts[].thinking`；工具调用明细恢复由 `GuardedToolCallback` 发 `tool_call`/`tool_result`。**仍未做**：真 token 流式——`AnswerPolicy` 返回 `String`，Planner 是阻塞结构化调用，整轮没有流式模型调用，`text_delta` 仍是一条整段（根因见 `docs/requirements/chat-agent-trace-thinking/plan.md` §2.3）。
 
 **关键差距和改进方向**
 

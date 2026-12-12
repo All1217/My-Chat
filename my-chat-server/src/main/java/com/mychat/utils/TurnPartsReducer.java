@@ -12,10 +12,16 @@ import java.util.UUID;
 /**
  * 将本轮 NDJSON {@link ChatStreamEvent} 归约为可落库的 parts / thinking / 正文。
  * <p>
- * 与前端 {@code useChatStream.applyStreamEvent} 语义对齐，但不把 text/thinking 再塞进 parts。
- * 支持 {@code route} / {@code step} 片段（与工具一并进入时间线）。
+ * 与前端 {@code useChatStream.applyStreamEvent} 语义对齐，但不把 text / thinking 再塞进 parts 的正文。
+ * 支持 {@code route} / {@code step} / {@code tool} / {@code thinking_delta} 片段。
+ * <p>
+ * 思考的归属规则：{@code thinking_delta.stepId} 指向哪一步就挂哪一步；为空则记到回合级 thinking。
+ * 思考可能先于 step 事件到达，所以先按 id 累积，收尾时再统一写入 part（含截断）。
  */
 public final class TurnPartsReducer {
+
+    /** 单步思考默认上限，与 app.chat.reasoning.max-chars-per-step 默认值一致。 */
+    public static final int DEFAULT_MAX_THINKING_CHARS = 8_000;
 
     private TurnPartsReducer() {
     }
@@ -24,9 +30,20 @@ public final class TurnPartsReducer {
      * @param markRunningAsCancelled 流被取消或出错时，将仍为 running 的工具标为 cancelled
      */
     public static TurnSnapshot reduce(List<ChatStreamEvent> events, boolean markRunningAsCancelled) {
+        return reduce(events, markRunningAsCancelled, DEFAULT_MAX_THINKING_CHARS);
+    }
+
+    /**
+     * @param maxThinkingChars 单步思考落库上限；超出截断并置 thinkingTruncated
+     */
+    public static TurnSnapshot reduce(List<ChatStreamEvent> events, boolean markRunningAsCancelled,
+                                      int maxThinkingChars) {
         List<MessagePartVO> ordered = new ArrayList<>();
         Map<String, MessagePartVO> toolsById = new LinkedHashMap<>();
         Map<String, MessagePartVO> stepsById = new LinkedHashMap<>();
+        // 先按 stepId 累积思考，收尾时统一写入 part：思考常先于 step 事件到达
+        Map<String, StringBuilder> thinkingByStep = new LinkedHashMap<>();
+        StringBuilder turnThinking = new StringBuilder();
         StringBuilder text = new StringBuilder();
 
         if (events != null) {
@@ -40,7 +57,8 @@ public final class TurnPartsReducer {
                             text.append(e.text());
                         }
                     }
-                    case ChatStreamEvent.TYPE_THINKING_DELTA -> { /* Phase 3 不持久化模型思考 */ }
+                    case ChatStreamEvent.TYPE_THINKING_DELTA -> applyThinking(
+                            thinkingByStep, turnThinking, e);
                     case ChatStreamEvent.TYPE_ROUTE -> applyRoute(ordered, e);
                     case ChatStreamEvent.TYPE_STEP -> applyStep(ordered, stepsById, e);
                     case ChatStreamEvent.TYPE_TOOL_CALL -> applyToolCall(ordered, toolsById, e);
@@ -52,6 +70,18 @@ public final class TurnPartsReducer {
             }
         }
 
+        // 收尾一：把累积的思考写回对应步骤；只有思考、没有 step 事件的（finish 决策）补一个占位步骤
+        thinkingByStep.forEach((stepId, builder) -> {
+            MessagePartVO part = stepsById.get(stepId);
+            if (part == null) {
+                part = placeholderStep(stepId, markRunningAsCancelled ? "cancelled" : "done");
+                stepsById.put(stepId, part);
+                ordered.add(part);
+            }
+            applyThinkingText(part, builder, maxThinkingChars);
+        });
+
+        // 收尾二：仍为 running 的片段统一关闭，避免刷新后永远转圈
         if (markRunningAsCancelled) {
             for (MessagePartVO part : toolsById.values()) {
                 if ("running".equals(part.getStatus())) {
@@ -63,13 +93,82 @@ public final class TurnPartsReducer {
                     part.setStatus("cancelled");
                 }
             }
+        } else {
+            for (MessagePartVO part : toolsById.values()) {
+                if ("running".equals(part.getStatus())) {
+                    part.setStatus("done");
+                }
+            }
+            for (MessagePartVO part : stepsById.values()) {
+                if ("running".equals(part.getStatus())) {
+                    part.setStatus("done");
+                }
+            }
         }
 
-        return new TurnSnapshot(
-                ordered,
-                null,
-                text.toString()
-        );
+        return new TurnSnapshot(ordered, joinThinking(ordered, turnThinking), text.toString());
+    }
+
+    /** 累积思考增量：按 stepId 归并，无 stepId 记回合级。 */
+    private static void applyThinking(Map<String, StringBuilder> thinkingByStep,
+                                      StringBuilder turnThinking,
+                                      ChatStreamEvent e) {
+        if (e.text() == null || e.text().isEmpty()) {
+            return;
+        }
+        String stepId = e.stepId() != null ? e.stepId() : e.id();
+        if (stepId == null || stepId.isBlank()) {
+            turnThinking.append(e.text());
+            return;
+        }
+        thinkingByStep.computeIfAbsent(stepId, ignored -> new StringBuilder()).append(e.text());
+    }
+
+    /** 写入 part 的 thinking 字段，超限截断。 */
+    private static void applyThinkingText(MessagePartVO part, StringBuilder builder, int maxChars) {
+        String full = builder.toString();
+        if (full.isBlank()) {
+            return;
+        }
+        int limit = maxChars > 0 ? maxChars : DEFAULT_MAX_THINKING_CHARS;
+        if (full.length() > limit) {
+            part.setThinking(full.substring(0, limit));
+            part.setThinkingTruncated(true);
+            return;
+        }
+        part.setThinking(full);
+    }
+
+    /** 只有思考、没有 step 事件时补的占位步骤（如 finish 决策）。 */
+    private static MessagePartVO placeholderStep(String stepId, String status) {
+        MessagePartVO part = new MessagePartVO();
+        part.setType("step");
+        part.setId(stepId);
+        part.setName("planner");
+        part.setDisplayName("思考与决策");
+        part.setStatus(status);
+        return part;
+    }
+
+    /** 回合级 thinking 字段：各步思考按序拼接，保留旧字段语义。 */
+    private static String joinThinking(List<MessagePartVO> ordered, StringBuilder turnThinking) {
+        StringBuilder joined = new StringBuilder();
+        for (MessagePartVO part : ordered) {
+            if (part.getThinking() == null || part.getThinking().isBlank()) {
+                continue;
+            }
+            if (!joined.isEmpty()) {
+                joined.append("\n\n");
+            }
+            joined.append(part.getThinking());
+        }
+        if (!turnThinking.isEmpty()) {
+            if (!joined.isEmpty()) {
+                joined.append("\n\n");
+            }
+            joined.append(turnThinking);
+        }
+        return joined.isEmpty() ? null : joined.toString();
     }
 
     private static void applyRoute(List<MessagePartVO> ordered, ChatStreamEvent e) {

@@ -1,0 +1,349 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>原型 · 主聊天思考与逐步执行明细</title>
+<style>
+  :root {
+    --fg:#1f2328; --muted:#59636e; --line:#d1d9e0; --soft:#f6f8fa;
+    --accent:#4f46e5; --warn:#9a6700; --warn-bg:#fff8c5;
+    --ok:#1a7f37; --ok-bg:#dafbe1; --bad:#cf222e; --bad-bg:#ffebe9; --info:#0969da;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin:0; padding:24px; background:var(--soft); color:var(--fg);
+    font:14px/1.6 -apple-system,"Segoe UI","Microsoft YaHei","PingFang SC",sans-serif;
+  }
+  .banner {
+    max-width:1080px; margin:0 auto 20px; padding:10px 16px; border-radius:8px;
+    background:var(--warn-bg); color:var(--warn); border:1px solid #d4a72c; font-weight:600;
+  }
+  .meta { max-width:1080px; margin:0 auto 24px; color:var(--muted); font-size:13px; }
+  .meta h1 { font-size:22px; margin:0 0 6px; color:var(--fg); }
+  .meta strong { color:var(--fg); }
+  h2 { font-size:15px; margin:0 0 10px; }
+  .screen { max-width:1080px; margin:0 auto 24px; background:#fff; border:1px solid var(--line); border-radius:10px; overflow:hidden; }
+  .screen > header { padding:10px 16px; background:#fbfcfd; border-bottom:1px solid var(--line); font-size:12px; color:var(--muted); display:flex; justify-content:space-between; gap:12px; }
+  .screen > .body { padding:18px 20px; }
+  .btn { display:inline-block; padding:6px 13px; border-radius:6px; background:var(--accent); color:#fff; font:inherit; font-size:13px; border:0; cursor:pointer; }
+  .btn.ghost { background:#fff; color:var(--fg); border:1px solid var(--line); }
+  .btn[disabled] { opacity:.45; cursor:not-allowed; }
+
+  /* 消息 */
+  .msg { display:flex; flex-direction:column; max-width:100%; margin-bottom:18px; }
+  .msg.user { align-self:flex-end; align-items:flex-end; }
+  .bubble-user { padding:10px 13px; background:#edf3fe; border-radius:12px; color:#1f2328; max-width:70%; }
+  .ai-body { padding:2px 0; }
+
+  /* 时间线 */
+  .timeline { position:relative; padding-left:6px; }
+  .item { position:relative; padding:0 0 14px 20px; border-left:2px solid #e4e7ed; }
+  .item:last-child { border-left-color:transparent; }
+  .dot { position:absolute; left:-7px; top:4px; width:12px; height:12px; border-radius:50%; background:#fff; border:2px solid var(--info); }
+  .item.running .dot { border-color:var(--accent); box-shadow:0 0 0 3px #eef2ff; }
+  .item.done .dot { border-color:var(--ok); background:var(--ok); }
+  .item.error .dot { border-color:var(--bad); background:var(--bad); }
+  .head { display:flex; align-items:center; gap:7px; flex-wrap:wrap; font-size:13px; font-weight:500; }
+  .tag { display:inline-block; padding:0 7px; border-radius:999px; font-size:11px; font-weight:600; line-height:18px; }
+  .tag.run { color:var(--accent); background:#eef2ff; }
+  .tag.ok { color:var(--ok); background:var(--ok-bg); }
+  .tag.info { color:var(--info); background:#ddf4ff; }
+  .tag.err { color:var(--bad); background:var(--bad-bg); }
+  .elapsed { font-size:11px; color:var(--muted); font-weight:400; }
+  .spin { width:11px; height:11px; border:2px solid #c7d2fe; border-top-color:var(--accent); border-radius:50%; display:inline-block; animation:sp .8s linear infinite; }
+  @keyframes sp { to { transform:rotate(360deg); } }
+
+  /* 折叠块 */
+  .fold { margin-top:5px; border:1px solid var(--line); border-radius:6px; overflow:hidden; }
+  .fold > summary {
+    list-style:none; cursor:pointer; padding:5px 10px; font-size:12px; color:#606266;
+    background:#fbfcfd; display:flex; align-items:center; gap:6px; user-select:none;
+  }
+  .fold > summary::-webkit-details-marker { display:none; }
+  .fold > summary::before { content:"▸"; font-size:10px; color:#909399; transition:transform .15s; }
+  .fold[open] > summary::before { transform:rotate(90deg); }
+  .fold > summary:hover { background:#f2f4f7; }
+  .fold .content { padding:8px 10px; border-top:1px solid var(--line); }
+  .thinking {
+    margin:0; padding:9px 10px; font:12px/1.6 ui-monospace,Consolas,"Courier New",monospace;
+    white-space:pre-wrap; word-break:break-word; color:#5c6470; background:#fafbfc;
+    max-height:240px; overflow:auto;
+  }
+  .thinking-live { color:#7a8494; }
+  .trunc { margin-top:5px; font-size:11px; color:var(--warn); }
+  .lbl { font-size:11px; color:#909399; margin-bottom:3px; }
+  .pre { margin:0; padding:8px; font:12px/1.45 ui-monospace,Consolas,monospace; white-space:pre-wrap; word-break:break-word; background:#f5f7fa; border-radius:6px; max-height:200px; overflow:auto; }
+  .k { color:#8250df; }
+  .s { color:#0a3069; }
+  .n { color:#0550ae; }
+  .cur { color:#909399; }
+
+  /* 工具子项 */
+  .children { margin-top:6px; padding:6px 8px; background:#f7f8fa; border-radius:6px; display:flex; flex-direction:column; gap:5px; }
+  .child { font-size:12px; color:#606266; }
+  .child > summary { list-style:none; cursor:pointer; display:flex; align-items:center; gap:6px; }
+  .child > summary::-webkit-details-marker { display:none; }
+  .child > summary::before { content:"▸"; font-size:10px; color:#909399; transition:transform .15s; }
+  .child[open] > summary::before { transform:rotate(90deg); }
+  .child .box { border-top:1px dashed var(--line); margin-top:5px; padding-top:6px; display:flex; flex-direction:column; gap:5px; }
+
+  .answer { margin-top:4px; font-size:14px; }
+  .answer h3 { font-size:15px; margin:14px 0 6px; }
+  .composer { margin-top:20px; padding:10px 12px; border:1px solid var(--line); border-radius:10px; background:#fff; color:#a0a6ad; font-size:13px; display:flex; justify-content:space-between; }
+  .dotcircle { width:26px; height:26px; border-radius:50%; background:var(--accent); }
+  .note { border-left:3px solid var(--accent); padding:8px 12px; background:#eef2ff; border-radius:0 6px 6px 0; margin:12px 0; font-size:13px; }
+  table { width:100%; border-collapse:collapse; margin:10px 0; font-size:13px; }
+  th,td { border:1px solid var(--line); padding:7px 9px; text-align:left; vertical-align:top; }
+  th { background:#fbfcfd; }
+  code { background:var(--soft); padding:1px 5px; border-radius:4px; }
+  @media print { body { background:#fff; } .banner { border-width:2px; } }
+</style>
+</head>
+<body>
+
+<div class="banner">一次性验证物，不合并 —— 仅用于对齐交互与视觉方向，不进入生产代码，不随需求合入主分支。</div>
+
+<div class="meta">
+  <h1>主聊天「思考 + 逐步执行明细」· 页面原型</h1>
+  <div>
+    <strong>要验证的问题：</strong>思考节点放在步骤行的什么位置最不打断阅读？默认收起是否够用？工具子项与思考折叠是否会互相抢占注意力？<br>
+    <strong>关联需求文档：</strong>requirements.html ｜ <strong>关联计划：</strong>plan.md ｜ <strong>日期：</strong>2026-12-12
+  </div>
+</div>
+
+<!-- 页面清单 -->
+<section class="screen">
+  <header><span>页面清单</span><span>共 1 个改造点</span></header>
+  <div class="body">
+    <table>
+      <thead><tr><th style="width:22%">页面</th><th style="width:30%">入口</th><th>要验证的交互</th></tr></thead>
+      <tbody>
+        <tr>
+          <td>主聊天消息流</td>
+          <td>已有会话，无需新入口</td>
+          <td>思考节点三态（思考中 / 已折叠 / 已展开）、工具子项折叠、步骤与思考的视觉层级</td>
+        </tr>
+      </tbody>
+    </table>
+    <div class="note">
+      本原型只画「助手消息内部的时间线」，不含侧边栏与顶部导航。下方可点「模拟一轮对话」逐步重放，观察运行中 → 完成的过渡。
+    </div>
+  </div>
+</section>
+
+<!-- 主界面 -->
+<section class="screen">
+  <header><span>主聊天 · 消息流（可交互）</span><span>Vite 5173 / 组件 AgentActivityTimeline</span></header>
+  <div class="body">
+
+    <div class="msg user">
+      <div class="bubble-user">帮我看看 MainChatScenario 的 maxSteps 是怎么配的，并说明为什么最多只能 6 步</div>
+    </div>
+
+    <div class="msg">
+      <div class="ai-body">
+        <div class="timeline" id="timeline">
+          <!-- 由脚本注入 -->
+        </div>
+        <div class="answer" id="answer" hidden>
+          <h3>结论</h3>
+          <p><code>MainChatScenario</code> 把 <code>maxSteps</code> 声明为 6、<code>maxToolCalls</code> 声明为 8；真正限制「最多 6 步」的是 <code>AgentLoop.iterate()</code> 的 <code>while (nextStepIndex() &lt;= profile.maxSteps())</code>，超出后以 <code>STEP_BUDGET</code> 终止并用最实质观察兜底收尾。</p>
+        </div>
+      </div>
+    </div>
+
+    <div class="composer">
+      <span>发消息或创建任务，/ 调用指令，@ 文件或对话</span>
+      <span class="dotcircle"></span>
+    </div>
+
+    <div style="display:flex; gap:8px; margin-top:16px;">
+      <button class="btn" id="play">模拟一轮对话</button>
+      <button class="btn ghost" id="reset">重置</button>
+      <button class="btn ghost" id="expandAll">全部展开</button>
+      <button class="btn ghost" id="collapseAll">全部收起</button>
+    </div>
+  </div>
+</section>
+
+<!-- 状态说明 -->
+<section class="screen">
+  <header><span>三态说明</span><span>与实现对齐</span></header>
+  <div class="body">
+    <table>
+      <thead><tr><th style="width:24%">状态</th><th style="width:34%">视觉</th><th>触发时机</th></tr></thead>
+      <tbody>
+        <tr><td>思考中</td><td>节点空心 + 旋转图标 + 「思考中…」，折叠区默认展开</td><td>收到 <code>thinking_delta</code> 但对应 <code>step</code> 事件尚未完成</td></tr>
+        <tr><td>已完成 · 收起</td><td>实心绿点 + 「思考过程 · 312 字」，点击展开</td><td>步骤完成且该步有思考</td></tr>
+        <tr><td>已完成 · 展开</td><td>等宽小字灰底，最大高度 240px 内滚动</td><td>用户点击展开</td></tr>
+        <tr><td>无思考</td><td>不渲染折叠块，其余不变</td><td>开关关闭 / 模型不支持思考</td></tr>
+        <tr><td>思考超长</td><td>折叠块尾部提示「思考过长，已截断」</td><td>单步思考超过 <code>max-chars-per-step</code>（默认 8000）</td></tr>
+        <tr><td>工具失败</td><td>子项 tag 变红「失败」，错误摘要保留</td><td>沿用现有 <code>tool_result.ok=false</code> 渲染，不新增样式</td></tr>
+      </tbody>
+    </table>
+    <div class="note">
+      默认收起是刻意的：推理动辄数百字，全部展开会把「步骤 → 动作」的主干淹没。运行中的那一步例外——它默认展开，让用户立刻看到模型正在想什么。
+    </div>
+  </div>
+</section>
+
+<script>
+(function () {
+  const timeline = document.getElementById('timeline');
+  const answer = document.getElementById('answer');
+
+  /** 一轮的演示数据：思考先于 step 事件到达，工具挂在所属步骤下 */
+  const scene = [
+    {
+      kind: 'thinking', stepId: 'step-1', delay: 0,
+      text: '用户问的是 MainChatScenario 的 maxSteps，需要同时给出「配在哪」和「为什么是 6」两件事。\n先看场景声明里的数值，再看循环里的判断条件，这样两层证据都有。'
+    },
+    {
+      kind: 'step', stepId: 'step-1', delay: 700, index: 1, action: '读取项目文件',
+      children: [
+        { name: '读取 MainChatScenario.java', status: 'done', elapsed: 38, args: '{"path":"my-chat-server/src/main/java/com/mychat/agent/scenario/MainChatScenario.java"}', result: 'package com.mychat.agent.scenario;\n\npublic final class MainChatScenario {\n    ...\n    maxSteps = 6;   // 决策轮次上限\n    maxToolCalls = 8;\n}' }
+      ]
+    },
+    {
+      kind: 'thinking', stepId: 'step-2', delay: 500,
+      text: 'maxSteps=6 只是声明，真正让它生效的是循环条件。需要打开 AgentLoop 确认判断写的是 nextStepIndex <= maxSteps，以及耗尽后的收尾方式。\n如果只是 stepBudget 终止而没有兜底答复，用户会看到「未完成」，这点也要一并说明。'
+    },
+    {
+      kind: 'step', stepId: 'step-2', delay: 700, index: 2, action: '读取项目文件',
+      children: [
+        { name: '读取 AgentLoop.java', status: 'done', elapsed: 44, args: '{"path":"my-chat-server/src/main/java/com/mychat/agent/runtime/AgentLoop.java"}', result: 'while (state.nextStepIndex() <= profile.maxSteps()) { ... }\n// 步预算耗尽\nreturn new Termination(AgentFailureCode.STEP_BUDGET, bestObservation(state.steps()), "超过最大步骤预算");' }
+      ]
+    },
+    {
+      kind: 'thinking', stepId: 'step-3', delay: 500,
+      text: '两层证据齐了：声明的 6 与循环里的 <=。预算耗尽时用 bestObservation 兜底，所以不会出现空答复。\n可以直接作答，不需要再检索。'
+    },
+    {
+      kind: 'step', stepId: 'step-3', delay: 600, index: 3, action: '完成',
+      children: []
+    }
+  ];
+
+  function esc(s) {
+    return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  }
+
+  function childHtml(c) {
+    const tag = c.status === 'done'
+      ? '<span class="tag ok">完成</span>'
+      : '<span class="tag err">失败</span>';
+    return ''
+      + '<details class="child">'
+      +   '<summary>' + esc(c.name) + tag + '<span class="elapsed">' + c.elapsed + ' ms</span></summary>'
+      +   '<div class="box">'
+      +     '<div class="lbl">参数</div>'
+      +     '<pre class="pre">' + esc(c.args) + '</pre>'
+      +     '<div class="lbl">结果摘要</div>'
+      +     '<pre class="pre">' + esc(c.result) + '</pre>'
+      +   '</div>'
+      + '</details>';
+  }
+
+  function stepHtml(ev) {
+    const children = ev.children.length
+      ? '<div class="children">' + ev.children.map(childHtml).join('') + '</div>'
+      : '';
+    return ''
+      + '<div class="item done" data-step="' + ev.stepId + '">'
+      +   '<span class="dot"></span>'
+      +   '<div class="head">步骤 ' + ev.index + ' → ' + esc(ev.action)
+      +     '<span class="tag ok">完成</span></div>'
+      +   '<div class="fold-slot"></div>'
+      +   children
+      + '</div>';
+  }
+
+  function thinkingHtml(stepId, text, live) {
+    const chars = text.length;
+    const head = live
+      ? '<span class="spin"></span>思考中… <span class="elapsed">' + chars + ' 字</span>'
+      : '思考过程 · <span class="elapsed">' + chars + ' 字</span>';
+    return ''
+      + '<details class="fold" data-thinking="' + stepId + '"' + (live ? ' open' : '') + '>'
+      +   '<summary>' + head + '</summary>'
+      +   '<div class="content"><pre class="thinking' + (live ? ' thinking-live' : '') + '">'
+      +     esc(text)
+      +   '</pre></div>'
+      + '</details>';
+  }
+
+  let timer = null;
+
+  function reset() {
+    if (timer) { clearTimeout(timer); timer = null; }
+    timeline.innerHTML = '';
+    answer.hidden = true;
+    document.getElementById('play').disabled = false;
+  }
+
+  function play() {
+    reset();
+    document.getElementById('play').disabled = true;
+    let i = 0;
+
+    function next() {
+      if (i >= scene.length) {
+        document.getElementById('play').disabled = false;
+        answer.hidden = false;
+        return;
+      }
+      const ev = scene[i++];
+
+      if (ev.kind === 'thinking') {
+        // 思考先到：若该 step 还不存在，先插一个「思考中」的占位节点
+        let item = timeline.querySelector('[data-step="' + ev.stepId + '"]');
+        if (!item) {
+          const stepNo = ev.stepId.replace('step-', '');
+          item = document.createElement('div');
+          item.className = 'item running';
+          item.dataset.step = ev.stepId;
+          item.innerHTML = '<span class="dot"></span>'
+            + '<div class="head">步骤 ' + stepNo + ' → 决策中'
+            + '<span class="tag run">执行中</span></div><div class="fold-slot"></div>';
+          timeline.appendChild(item);
+        }
+        item.querySelector('.fold-slot').innerHTML = thinkingHtml(ev.stepId, ev.text, true);
+        timer = setTimeout(next, ev.delay);
+        return;
+      }
+
+      // step 事件：把占位节点升级为完成态，并保留已到达的思考
+      const prev = timeline.querySelector('[data-step="' + ev.stepId + '"]');
+      const existingThinking = prev ? prev.querySelector('.fold') : null;
+      const html = stepHtml(ev);
+      const holder = document.createElement('div');
+      holder.innerHTML = html;
+      const node = holder.firstElementChild;
+      if (existingThinking) {
+        const fold = existingThinking.cloneNode(true);
+        fold.open = false;
+        fold.querySelector('.thinking').classList.remove('thinking-live');
+        fold.querySelector('summary').innerHTML = '思考过程 · <span class="elapsed">'
+          + fold.querySelector('.thinking').textContent.length + ' 字</span>';
+        node.querySelector('.fold-slot').replaceWith(fold);
+      }
+      if (prev) prev.replaceWith(node); else timeline.appendChild(node);
+      timer = setTimeout(next, ev.delay);
+    }
+
+    next();
+  }
+
+  document.getElementById('play').addEventListener('click', play);
+  document.getElementById('reset').addEventListener('click', reset);
+  document.getElementById('expandAll').addEventListener('click', function () {
+    timeline.querySelectorAll('details').forEach(function (d) { d.open = true; });
+  });
+  document.getElementById('collapseAll').addEventListener('click', function () {
+    timeline.querySelectorAll('details').forEach(function (d) { d.open = false; });
+  });
+})();
+</script>
+</body>
+</html>

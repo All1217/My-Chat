@@ -31,6 +31,10 @@ export function activityStatus(
 
 /** 实时事件统一归约器：按稳定 ID 原位新增或更新时间线。 */
 export function applyTimelineEvent(parts: MessagePart[], event: ChatStreamEvent): void {
+  if (event.type === 'thinking_delta') {
+    applyThinking(parts, event)
+    return
+  }
   if (event.type === 'route') {
     upsert(parts, {
       type: 'route',
@@ -87,8 +91,34 @@ export function applyTimelineEvent(parts: MessagePart[], event: ChatStreamEvent)
   }
 }
 
-/** 历史 parts 使用同一数据形态归一化，保证刷新前后结构一致。 */
-export function normalizeTimelineParts(parts?: MessagePart[] | null): MessagePart[] | undefined {
+/**
+ * 思考增量归约到所属步骤：stepId 命中则追加；否则先建占位步骤，
+ * 等真正的 step 事件到达时按同 id 合并（思考总在 step 事件之前到）。
+ */
+function applyThinking(parts: MessagePart[], event: ChatStreamEvent): void {
+  const text = typeof event.text === 'string' ? event.text : ''
+  if (!text) return
+  const id = event.stepId ?? event.id
+  if (!id) return
+  const existing = parts.find(part => part.type === 'step' && part.id === id) as
+    StepMessagePart | undefined
+  if (existing) {
+    upsert(parts, { ...existing, thinking: (existing.thinking ?? '') + text })
+    return
+  }
+  const matched = /-step-(\d+)$/.exec(id)
+  upsert(parts, {
+    type: 'step',
+    id,
+    stepIndex: matched ? Number(matched[1]) : event.seq,
+    action: 'planner',
+    displayName: '思考与决策',
+    thinking: text,
+    status: 'running',
+  })
+}
+
+/** 历史 parts 使用同一数据形态归一化，保证刷新前后结构一致。 */export function normalizeTimelineParts(parts?: MessagePart[] | null): MessagePart[] | undefined {
   if (!parts?.length) return parts ?? undefined
   const normalized: MessagePart[] = []
   for (const part of parts) {
@@ -115,6 +145,8 @@ export function normalizeTimelineParts(parts?: MessagePart[] | null): MessagePar
         status: isActivityStatus(raw.status) ? raw.status : 'done',
         displayName: stringValue(raw.displayName),
         elapsedMs: numberValue(raw.elapsedMs),
+        thinking: stringValue(raw.thinking),
+        thinkingTruncated: raw.thinkingTruncated === true,
       })
     } else {
       upsert(normalized, part)

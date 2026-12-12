@@ -22,6 +22,10 @@ public class AgentArtifactRecorder implements AgentRunListener {
 
     private static final Logger log = LoggerFactory.getLogger(AgentArtifactRecorder.class);
 
+    /** 只读元动作：其观察是检索/回读结果本身，入库会被再次检索到，形成「自我命中」噪声。 */
+    private static final java.util.Set<String> META_ACTIONS =
+            java.util.Set.of("search_evidence", "recall", "read_artifact");
+
     private final ArtifactStore store;
 
     /** 注入证据存储。 */
@@ -37,6 +41,9 @@ public class AgentArtifactRecorder implements AgentRunListener {
         }
         String content = result.observation();
         if (content == null || content.isBlank()) {
+            return;
+        }
+        if (result.actionId() != null && META_ACTIONS.contains(result.actionId())) {
             return;
         }
         try {

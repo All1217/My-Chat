@@ -79,6 +79,7 @@ public class ArtifactStore {
             AgentArtifact row = mapper.selectOne(new LambdaQueryWrapper<AgentArtifact>()
                     .eq(AgentArtifact::getRunId, runId)
                     .eq(AgentArtifact::getStepIndex, stepIndex)
+                    .notIn(AgentArtifact::getKind, META_KINDS)
                     .orderByDesc(AgentArtifact::getCreatedAt)
                     .last("LIMIT 1"));
             return row == null ? null : row.getId();
@@ -119,6 +120,10 @@ public class ArtifactStore {
                 total, hasMore, header);
     }
 
+    /** 只读元动作：不进检索，避免检索结果/回读头被再次命中。 */
+    private static final List<String> META_KINDS =
+            List.of("search_evidence", "recall", "read_artifact");
+
     /**
      * 在本次 Run 的证据库里按关键词检索（PostgreSQL ILIKE），返回截断后的片段。
      * keyword 为空或 limit<=0 直接返回空列表；检索失败 fail-open 返回空列表。
@@ -132,6 +137,7 @@ public class ArtifactStore {
         try {
             List<AgentArtifact> rows = mapper.selectList(new LambdaQueryWrapper<AgentArtifact>()
                     .eq(AgentArtifact::getRunId, runId)
+                    .notIn(AgentArtifact::getKind, META_KINDS)
                     .apply("content ILIKE {0}", pattern)
                     .orderByDesc(AgentArtifact::getCreatedAt)
                     .last("LIMIT " + Math.min(limit, MAX_SEARCH_LIMIT)));

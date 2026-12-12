@@ -355,6 +355,16 @@
   </table>
   <div class="note">D2/D4 机制在真实模型下可用；仍缺一次重启来验证「压缩保开头」「C7 usage 落 span」「E1 token 提示」。</div>
 </section>
+<section>
+  <h2>四·补13：第十五轮 真实模型空检索与证据自索引（2026-12-12）</h2>
+  <table>
+    <thead><tr><th>场景</th><th>结果</th><th>证据</th></tr></thead>
+    <tbody>
+      <tr><td>B6 真实空检索</td><td>run SUCCEEDED、答复无命中；但第二次 search_evidence 返回「命中 1 条」，命中内容是上一轮「无命中」消息本身 → 证据库自我索引</td><td>run main-5cc48039，step2 observation</td></tr>
+      <tr><td>修复</td><td><code>search_evidence</code>/<code>recall</code>/<code>read_artifact</code> 不再入库；检索与 <code>art:sN</code> 解析同时过滤这些 kind，历史数据也不再生效</td><td>新增 <code>AgentArtifactRecorderTest</code>；543 测试全绿</td></tr>
+    </tbody>
+  </table>
+</section>
 <h2>六、结论、置信度与遗留风险</h2>
   <p><strong>结论：通过（有条件）。</strong>执行 10 条，10 条通过；首轮暴露的 D1（recall 空句柄守卫误伤）与 D2（token 指标缺场景/首步记账）已修复，重启后复测通过；补充用例 B6 又暴露 D3（search_evidence 无命中后重复检索触发守卫），已修复待重启复测。自动可执行子集与 mock 配置矩阵均已通过（含 A1/A2/A4(部分)/A6/A7/A8/B3/B8/C1/C3/C6/C8/D1/D3/D4/D5/D6/J1，压测清单 43 项已勾）；明确未实现/需产品决策：D7 TTL、A9 shadow 对比账本、E1 token 级低预算提示、E2 兜底内容呈现方式、A4 pinned 超配额策略。真实模型质量回归仍需人工 Key。</p>
   <ul>

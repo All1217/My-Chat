@@ -365,6 +365,29 @@
     </tbody>
   </table>
 </section>
+<section>
+  <h2>四·补14：第十六轮 C7 tokenizer 偏差实测 / A2 大附件复测（2026-12-12）</h2>
+  <table>
+    <thead><tr><th>样本（附件字符数）</th><th>jtokkit plannerTokens</th><th>供应商 promptTokens</th><th>差值</th></tr></thead>
+    <tbody>
+      <tr><td>1,000</td><td>1,290</td><td>1,725</td><td>—</td></tr>
+      <tr><td>3,000</td><td>3,293</td><td>3,130</td><td>—</td></tr>
+      <tr><td>6,000</td><td>6,293</td><td>5,229</td><td>—</td></tr>
+      <tr><td>10,000</td><td>10,295</td><td>8,031</td><td>—</td></tr>
+      <tr><td>15,000</td><td>15,293</td><td>11,530</td><td>—</td></tr>
+    </tbody>
+  </table>
+  <p>线性拟合：供应商增量 ≈ 0.70 × jtokkit 增量（模板常数约 822 token）。即 <strong>jtokkit 对中文上下文 token 高估约 43%</strong>，远超 C7 的 &lt;10% 目标；方向偏保守（不会撑爆窗口，但会多压缩、少放证据）。</p>
+  <table>
+    <thead><tr><th>A2 大附件复测（修复后）</th><th>结果</th></tr></thead>
+    <tbody>
+      <tr><td>两份大附件（107KB+49KB）</td><td>SUCCEEDED 11.1s；模型已能看到「material-a.txt 105.2KB / material-b.txt 48.4KB」文件清单（修复前完全看不到附件），但仍无法读取 b 的完整正文</td></tr>
+    </tbody>
+  </table>
+  <div class="note warn">
+    C7 不达标：建议把 tokenizer 校准做成配置（如 <code>agent.context.tokenizer-calibration</code>，中文默认约 0.70），或用供应商 tokenizer 在线校准；当前保守估算是安全的，但会让中文长材料被多压约 40%。
+  </div>
+</section>
 <h2>六、结论、置信度与遗留风险</h2>
   <p><strong>结论：通过（有条件）。</strong>执行 10 条，10 条通过；首轮暴露的 D1（recall 空句柄守卫误伤）与 D2（token 指标缺场景/首步记账）已修复，重启后复测通过；补充用例 B6 又暴露 D3（search_evidence 无命中后重复检索触发守卫），已修复待重启复测。自动可执行子集与 mock 配置矩阵均已通过（含 A1/A2/A4(部分)/A6/A7/A8/B3/B8/C1/C3/C6/C8/D1/D3/D4/D5/D6/J1，压测清单 43 项已勾）；明确未实现/需产品决策：D7 TTL、A9 shadow 对比账本、E1 token 级低预算提示、E2 兜底内容呈现方式、A4 pinned 超配额策略。真实模型质量回归仍需人工 Key。</p>
   <ul>

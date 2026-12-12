@@ -226,8 +226,24 @@
     <strong>本轮发现缺陷 D4（时间列类型）：</strong>V20/V21 的 <code>created_at/updated_at</code> 建成 <code>TIMESTAMPTZ</code>，实体是 <code>LocalDateTime</code>，PostgreSQL 驱动在 SELECT 时报「Cannot convert TIMESTAMPTZ to LocalDateTime」——写入正常、读路径失败（read_artifact 按 id 读、长期记忆读取均受影响）。已新增迁移 <code>V22__timestamp_columns.sql</code> 改为 <code>TIMESTAMP</code>，重启后复测通过（C8/D4）。
   </div>
 </section>
+<section>
+  <h2>四·补3：第五轮 mock 长 prompt / 长证据 / 去重 / 长期记忆（2026-12-12）</h2>
+  <table>
+    <thead><tr><th>场景</th><th>结果</th><th>证据</th></tr></thead>
+    <tbody>
+      <tr><td>A4 超长 prompt（328KB）</td><td>压缩到 context tokens=4,218（预算 24,000），SUCCEEDED；超出 pinned 配额时目标本身会被压缩</td><td>metric MAX=4218</td></tr>
+      <tr><td>B3 6 万字证据</td><td>2 次 <code>read_artifact</code> 拿到首尾；头「0-8000 / 共 60232」「52000-60000」</td><td>run mock-b3</td></tr>
+      <tr><td>C3/D1 重复证据</td><td>发现并修复：产物区与最近步骤重复注入同一观察。修复后 promptOccurrences=[0,1,1]（每 prompt 仅 1 次）</td><td>mock /state</td></tr>
+      <tr><td>D5 记忆编辑</td><td>写 <code>user_profile.preferences</code> 后下一轮 prompt 出现「偏好：」</td><td>sawLongTermDetail=true</td></tr>
+      <tr><td>D6 遗忘</td><td>删除 profile 后同会话 prompt 不再出现「偏好：」</td><td>sawLongTermDetail=false</td></tr>
+    </tbody>
+  </table>
+  <div class="note">
+    <strong>新缺陷 D5（重复观察）已修复：</strong><code>WorkingMemoryAssembler</code> 在 token 装配时按「产物步骤号 + 观察正文」去重，避免同一证据同时出现在产物区与最近步骤。单测覆盖产物/最近步骤重复与产物重复。
+  </div>
+</section>
 <h2>六、结论、置信度与遗留风险</h2>
-  <p><strong>结论：通过（有条件）。</strong>执行 10 条，10 条通过；首轮暴露的 D1（recall 空句柄守卫误伤）与 D2（token 指标缺场景/首步记账）已修复，重启后复测通过；补充用例 B6 又暴露 D3（search_evidence 无命中后重复检索触发守卫），已修复待重启复测。自动可执行子集与 mock 配置矩阵均已通过（含 A1/A2/A6/A7/A8/B8/C1/C6/C8/D3/D4/J1）；E2 兜底内容非空但 UI 仍以「[未完成]」开头，属产品呈现待定；D5/D6/D7 需要写库/删数据，留给人工或下一轮。真实模型 Key 的完整回归仍需人工。</p>
+  <p><strong>结论：通过（有条件）。</strong>执行 10 条，10 条通过；首轮暴露的 D1（recall 空句柄守卫误伤）与 D2（token 指标缺场景/首步记账）已修复，重启后复测通过；补充用例 B6 又暴露 D3（search_evidence 无命中后重复检索触发守卫），已修复待重启复测。自动可执行子集与 mock 配置矩阵均已通过（含 A1/A2/A4(部分)/A6/A7/A8/B3/B8/C1/C3/C6/C8/D1/D3/D4/D5/D6/J1，压测清单 33 项已勾）；明确未实现/需产品决策：D7 TTL、A9 shadow 对比账本、E1 token 级低预算提示、E2 兜底内容呈现方式、A4 pinned 超配额策略。真实模型质量回归仍需人工 Key。</p>
   <ul>
     <li><strong>置信度：中等偏高。</strong>核心链路有 DB+指标强证据；但超长输入（1 万字）未跑、recall 分页头未单独验证、日志文件未落盘（仅 IDEA 控制台），且 <code>plannerTokens</code> 数值被 MCP 脱敏，只有聚合指标可读。</li>
     <li><strong>环境差异：</strong>测试使用真实模型（用户 IDEA 注入 Key）与本机 PG；未验证生产配置与慢网络。</li>

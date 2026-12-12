@@ -78,6 +78,50 @@ class WorkingMemoryTokenAssemblerTest {
         assertThat(set.text()).contains("GOAL").contains("EVIDENCE");
     }
 
+    /** 同一观察既在产物区又在最近步骤时，上下文只出现一次。 */
+    @Test
+    void shouldDedupeArtifactAndRecentStep() {
+        String observation = "同一条观察正文";
+        RunWorkingMemory memory = new RunWorkingMemory("run-1");
+        memory.add(new MemoryItem(MemoryKind.ARTIFACT, "a1", 1, MemoryStatus.ACTIVE,
+                observation, Map.of(), 10));
+        memory.addRecent(new RunWorkingMemory.RecentStep(1, "general", "SUCCEEDED", observation));
+
+        WorkingSet set = assembler(Set.of("MAIN_CHAT")).assemble(
+                context(), profile(AgentScenarioId.MAIN_CHAT), memory, 2,
+                ContextBudgetPolicy.workingMemory(4_000));
+
+        assertThat(count(set.text(), observation)).isEqualTo(1);
+    }
+
+    /** 两条内容相同的产物只保留一份。 */
+    @Test
+    void shouldDedupeDuplicateArtifacts() {
+        String observation = "重复的产物正文";
+        RunWorkingMemory memory = new RunWorkingMemory("run-1");
+        memory.add(new MemoryItem(MemoryKind.ARTIFACT, "a1", 1, MemoryStatus.ACTIVE,
+                observation, Map.of(), 10));
+        memory.add(new MemoryItem(MemoryKind.ARTIFACT, "a2", 2, MemoryStatus.ACTIVE,
+                observation, Map.of(), 9));
+
+        WorkingSet set = assembler(Set.of("MAIN_CHAT")).assemble(
+                context(), profile(AgentScenarioId.MAIN_CHAT), memory, 3,
+                ContextBudgetPolicy.workingMemory(4_000));
+
+        assertThat(count(set.text(), observation)).isEqualTo(1);
+    }
+
+    /** 子串出现次数。 */
+    private static int count(String text, String needle) {
+        int total = 0;
+        int index = text.indexOf(needle);
+        while (index >= 0) {
+            total++;
+            index = text.indexOf(needle, index + needle.length());
+        }
+        return total;
+    }
+
     /** 含目标与一条最近步骤的工作记忆。 */
     private static RunWorkingMemory memory(String observation) {
         RunWorkingMemory memory = new RunWorkingMemory("run-1");

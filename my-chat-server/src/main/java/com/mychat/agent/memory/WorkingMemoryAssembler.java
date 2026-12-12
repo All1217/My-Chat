@@ -126,13 +126,20 @@ public class WorkingMemoryAssembler {
     private WorkingSet assembleTokens(AgentScenarioProfile profile, RunWorkingMemory memory,
                                       int nextStepIndex, int tailSteps) {
         List<ContextItem> items = new ArrayList<>();
+        java.util.Set<String> seenText = new java.util.HashSet<>();
         items.add(ContextItem.of("run.goal", ContextItem.Kind.GOAL, 100, goal(profile, memory)));
         for (MemoryItem fact : memory.activeNewest(MemoryKind.FACT)) {
+            if (!seenText.add(fact.text())) {
+                continue;
+            }
             items.add(new ContextItem(fact.memKey(), ContextItem.Kind.CLAIM,
                     ContextBlock.Role.USER, "memory", 90, 0, fact.text(), null,
                     ContextItem.Trust.DIRECT, fact.stepIndex()));
         }
         for (MemoryItem artifact : memory.activeNewest(MemoryKind.ARTIFACT)) {
+            if (!seenText.add(artifact.text())) {
+                continue;
+            }
             items.add(new ContextItem(artifact.memKey(), ContextItem.Kind.EVIDENCE,
                     ContextBlock.Role.USER, "artifact", 85, 0, artifact.text(),
                     artifact.memKey(), ContextItem.Trust.DIRECT, artifact.stepIndex()));
@@ -151,7 +158,15 @@ public class WorkingMemoryAssembler {
         if (tailSteps > 0 && recent.size() > tailSteps) {
             recent = recent.subList(recent.size() - tailSteps, recent.size());
         }
+        // 产物区已带全文的步骤不再进「最近步骤」，避免同一观察在上下文出现两次
+        java.util.Set<Integer> artifactSteps = memory.activeNewest(MemoryKind.ARTIFACT).stream()
+                .map(MemoryItem::stepIndex)
+                .filter(java.util.Objects::nonNull)
+                .collect(java.util.stream.Collectors.toSet());
         for (RunWorkingMemory.RecentStep step : recent) {
+            if (artifactSteps.contains(step.index()) || !seenText.add(step.observation())) {
+                continue;
+            }
             int age = Math.max(0, nextStepIndex - step.index());
             int priority = Math.max(1, 75 - age);
             items.add(new ContextItem("run.recent." + step.index(), ContextItem.Kind.EVIDENCE,

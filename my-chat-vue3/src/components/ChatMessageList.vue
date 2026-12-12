@@ -8,7 +8,7 @@
       <MessageItem v-for="(msg, index) in messages" :key="index" :message="msg" :actions="actions"
         @action="(id, m) => $emit('action', id, m)" />
 
-      <MessageItem v-if="isStreaming" :message="streamingMessage" :actions="[]" />
+      <MessageItem v-if="isStreaming" :message="streamingMessage" :actions="[]" :streaming="true" />
     </div>
 
     <div v-if="showScrollbar" class="custom-scrollbar" @mousedown="startDrag">

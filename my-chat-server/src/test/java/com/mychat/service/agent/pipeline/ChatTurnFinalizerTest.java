@@ -48,6 +48,23 @@ class ChatTurnFinalizerTest {
     }
 
     @Test
+    void cancelWithPartialAnswerPersistsMemory() {
+        OrchestrateTurnPersistence persistence = mock(OrchestrateTurnPersistence.class);
+        ChatAssistantTurnService turns = mock(ChatAssistantTurnService.class);
+        ChatTurnFinalizer finalizer = new ChatTurnFinalizer(persistence, turns);
+        ChatTurnContext ctx = ChatTurnContext.open("in", "mem", "p", "chat-1", null, false, null);
+        ctx.setAgentRunResult(new com.mychat.agent.api.AgentRunResult(
+                com.mychat.agent.api.AgentRunResult.Status.CANCELLED,
+                "已输出的部分答复", java.util.List.of(), "", java.util.Map.of()));
+
+        finalizer.finalizeTurn(ctx, SignalType.CANCEL);
+
+        verify(persistence).persist(ctx);
+        verify(turns, timeout(1000)).saveTurnFromEvents(
+                anyString(), anyString(), anyList(), eq(true));
+    }
+
+    @Test
     void errorDoesNotPersistMemoryButStillSavesTurn() {
         OrchestrateTurnPersistence persistence = mock(OrchestrateTurnPersistence.class);
         ChatAssistantTurnService turns = mock(ChatAssistantTurnService.class);

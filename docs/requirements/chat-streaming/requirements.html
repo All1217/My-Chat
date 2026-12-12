@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>需求文档 · 主聊天最终答复流式输出</title>
+<style>
+  :root{--fg:#1f2328;--muted:#59636e;--line:#d1d9e0;--soft:#f6f8fa;--accent:#0969da;--ok:#1a7f37;--okbg:#dafbe1;--warn:#9a6700;--warnbg:#fff8c5}
+  *{box-sizing:border-box}
+  body{margin:0;padding:36px 20px 72px;background:#fff;color:var(--fg);font:14px/1.7 -apple-system,"Segoe UI","Microsoft YaHei",sans-serif}
+  main{max-width:980px;margin:0 auto}
+  h1{font-size:26px;margin:0 0 10px}
+  h2{font-size:19px;margin:34px 0 12px;padding-bottom:6px;border-bottom:1px solid var(--line)}
+  h3{font-size:15px;margin:20px 0 8px}
+  .meta{color:var(--muted);font-size:13px;display:flex;flex-wrap:wrap;gap:6px 18px;margin-bottom:8px}
+  table{width:100%;border-collapse:collapse;margin:10px 0;font-size:13px}
+  th,td{border:1px solid var(--line);padding:8px 10px;text-align:left;vertical-align:top}
+  th{background:var(--soft);font-weight:600}
+  code{background:var(--soft);padding:1px 5px;border-radius:4px;font-size:12px}
+  .note{border-left:3px solid var(--accent);background:#ddf4ff;padding:9px 13px;border-radius:0 6px 6px 0;margin:14px 0;font-size:13px}
+  .note.warn{border-color:var(--warn);background:var(--warnbg)}
+  ul,ol{margin:8px 0;padding-left:22px}
+  .flow{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}
+  .flow span{border:1px solid var(--line);border-radius:8px;padding:6px 10px;font-size:12.5px;background:#fcfcfd}
+  .flow span.hot{border-color:#c9c4ff;background:#f5f3ff}
+  footer{margin-top:44px;padding-top:14px;border-top:1px solid var(--line);color:var(--muted);font-size:12px}
+</style>
+</head>
+<body>
+<main>
+<header>
+  <h1>需求文档 · 主聊天最终答复流式输出</h1>
+  <div class="meta">
+    <span>版本：v1.0</span><span>日期：2026-12-13</span>
+    <span>分类：新增功能</span><span>范围：MAIN_CHAT 最终答复</span><span>状态：已实施（2026-12-13）</span>
+  </div>
+</header>
+
+<section>
+  <h2>一、背景</h2>
+  <p>主聊天协议已经是 NDJSON 事件流，但最终答复由 Planner 的结构化 <code>finish.finalOutput</code> 一次性生成，后端只把完整字符串作为一个 <code>text_delta</code> 推送。结果就是：用户要等完整答案生成完才看到第一个字，长回答体感“卡住”。</p>
+  <p>参考主流的聊天产品（DeepSeek、ChatGPT），最终答复应该逐 token 到达、边生成边渲染。</p>
+</section>
+
+<section>
+  <h2>二、目标与成功判据</h2>
+  <ul>
+    <li>开启后，答复以多个 <code>text_delta</code> 逐步到达，前端逐字增长；</li>
+    <li>首 token 时间明显早于完整答复时间（记录样本，作为观察指标）；</li>
+    <li>流式失败不倒退：无增量时回退完整答复，已有增量时保留已输出；</li>
+    <li>停止生成保留已输出部分，刷新后历史仍可见；</li>
+    <li>关闭开关后行为与现状完全一致。</li>
+  </ul>
+</section>
+
+<section>
+  <h2>三、已确认的取舍</h2>
+  <table>
+    <thead><tr><th>项</th><th>决定</th></tr></thead>
+    <tbody>
+      <tr><td>流式方式</td><td>真·模型逐 token，新增一次最终答复流式调用</td></tr>
+      <tr><td>覆盖范围</td><td>仅最终答复；工具/步骤继续用现有 step 事件</td></tr>
+      <tr><td>质量环</td><td>先流式正文，结束后照旧追加质量环摘要</td></tr>
+      <tr><td>停止生成</td><td>保留已输出部分并正常落库</td></tr>
+      <tr><td>生成策略</td><td>Planner 答复作为事实草稿，流式调用只做逐字重写/润色，不新增事实</td></tr>
+      <tr><td>失败回退</td><td>无 token 时回退完整答复；已有部分则保留、不补发</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section>
+  <h2>四、目标流程</h2>
+  <div class="flow">
+    <span>用户提问</span><span>读上下文</span><span>Planner 编排 / 工具</span><span class="hot">Planner finish 草稿</span><span class="hot">流式重写（逐 chunk）</span><span class="hot">text_delta × N</span><span>质量环摘要</span><span>落库 / done</span>
+  </div>
+  <p>流式调用使用无工具的 workflow ChatClient，提示词只包含“用户问题 + 答复草稿 + 润色约束”，避免重新检索和事实漂移。</p>
+  <div class="note warn">已知成本：每轮多一次模型调用。开关 <code>agent.stream.final-answer-enabled</code> 可随时关闭回退；本期不把流式调用 token 计入 usage 展示，作为已知项记录。</div>
+</section>
+
+<section>
+  <h2>五、边界与失败语义</h2>
+  <table>
+    <thead><tr><th>场景</th><th>行为</th></tr></thead>
+    <tbody>
+      <tr><td>流式成功</td><td>逐 chunk 发 text_delta，完整正文回写 result 并落库</td></tr>
+      <tr><td>流为空</td><td>回退完整草稿一次推送</td></tr>
+      <tr><td>首个 chunk 前失败</td><td>回退完整草稿一次推送</td></tr>
+      <tr><td>中途失败</td><td>保留已输出，不补发、不重复</td></tr>
+      <tr><td>用户停止</td><td>取消上游流，保留已输出；Finalizer 在 CANCEL 时落库</td></tr>
+      <tr><td>开关关闭</td><td>完全走旧逻辑（一次 text_delta）</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section>
+  <h2>六、用户故事</h2>
+  <table>
+    <thead><tr><th>角色</th><th>诉求</th><th>价值</th></tr></thead>
+    <tbody>
+      <tr><td>聊天用户</td><td>长回答立刻看到开头，边生成边读</td><td>不用盯着空白等完整答案</td></tr>
+      <tr><td>长任务用户</td><td>停止生成时保留已生成的内容</td><td>不白等、可复制部分结论</td></tr>
+      <tr><td>维护者</td><td>流式有问题时可一键关闭</td><td>开关回退，不影响主流程</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section>
+  <h2>七、验收标准</h2>
+  <ol>
+    <li>开启时真实模型答复分多次 <code>text_delta</code> 到达，前端逐字增长；</li>
+    <li>首 token 时间明显早于完整答复时间（记录样本）；</li>
+    <li>流式失败按“已输出程度”回退，不重复不丢内容；</li>
+    <li>停止生成后当前页面保留部分答复，刷新后历史仍有；</li>
+    <li>质量环开启时正文后仍追加摘要；</li>
+    <li>开关关闭与改造前一致；</li>
+    <li><code>mvnw -o test</code> 全绿、<code>npm run build</code> 通过。</li>
+  </ol>
+</section>
+
+<section>
+  <h2>八、明确不做</h2>
+  <ul>
+    <li>不流式暴露模型思考过程 / Planner JSON；</li>
+    <li>不做 paper、角色扮演等场景；</li>
+    <li>不做自动重试、断点续流；</li>
+    <li>不改 NDJSON 协议版本、不新增依赖。</li>
+  </ul>
+</section>
+
+<section>
+  <h2>九、风险</h2>
+  <table>
+    <thead><tr><th>风险</th><th>应对</th></tr></thead>
+    <tbody>
+      <tr><td>每轮多一次调用，成本/尾部延迟上升</td><td>开关可关；仅主聊天；提示词短</td></tr>
+      <tr><td>草稿润色可能改写事实</td><td>提示词强约束“不新增事实”，保留数字/引用；失败回退草稿</td></tr>
+      <tr><td>供应商流式不可用/断流</td><td>按已输出程度回退并记录 fallback 指标</td></tr>
+      <tr><td>取消与阻塞调用冲突</td><td>全程 Flux，取消可传导到上游</td></tr>
+      <tr><td>流式调用 token 未计入 usage</td><td>本期已知项，后续补记</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<footer>
+  配套：<code>plan.md</code>（可执行步骤与判据）、<code>prototype.html</code>（流式光标/停止效果原型）。
+</footer>
+</main>
+</body>
+</html>

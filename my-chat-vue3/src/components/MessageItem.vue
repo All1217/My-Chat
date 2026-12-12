@@ -12,6 +12,7 @@
       </details>
       <MarkdownRenderer v-if="message.text" :content="message.text" />
       <KbCitationTags :citations="uniqueKbCitations(message.parts)" />
+      <span v-if="streaming" class="streaming-caret" />
     </div>
 
     <div v-if="actions.length || $slots.actions" class="msg-actions">
@@ -38,6 +39,7 @@ import type { Message } from '@/types/AiModule/types'
 const props = defineProps<{
   message: Message
   actions: MessageAction[]
+  streaming?: boolean
 }>()
 defineEmits<{ (e: 'action', id: string, message: Message): void }>()
 
@@ -58,6 +60,16 @@ const showTurnThinking = computed(() => {
   flex-direction: column;
   max-width: 82%;
   font-size: 14px;
+
+  .streaming-caret {
+    display: inline-block;
+    width: 2px;
+    height: 15px;
+    margin-left: 2px;
+    vertical-align: -2px;
+    background: #7c5cff;
+    animation: caret-blink 1s steps(2, start) infinite;
+  }
 
   &.msg-user {
     align-self: flex-end;
@@ -172,6 +184,11 @@ const showTurnThinking = computed(() => {
     word-break: break-word;
     max-height: 240px;
     overflow: auto;
+  }
+}
+@keyframes caret-blink {
+  to {
+    opacity: 0;
   }
 }
 </style>

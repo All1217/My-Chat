@@ -4,6 +4,7 @@ import com.mychat.common.ChatStreamEvent;
 import com.mychat.service.chat.ChatAssistantTurnService;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
+import org.springframework.util.StringUtils;
 import reactor.core.publisher.Mono;
 import reactor.core.publisher.SignalType;
 import reactor.core.scheduler.Schedulers;
@@ -52,7 +53,11 @@ public class ChatTurnFinalizer {
     public void finalizeTurn(ChatTurnContext ctx, SignalType signal) {
         // 读路径：dialogueHistory 注入 ContextBundle；动作 Memory 为 ephemeral，不写 chatId。
         // 写路径：回合结束显式落库短 USER+ASSISTANT（不含附件正文）。
-        if (signal == SignalType.ON_COMPLETE) {
+        // 流式停止（CANCEL）且已有部分正文时也落库，保证刷新后能看到已输出内容。
+        boolean cancelledWithPartial = signal == SignalType.CANCEL
+                && ctx.getAgentRunResult() != null
+                && StringUtils.hasText(ctx.getAgentRunResult().output());
+        if (signal == SignalType.ON_COMPLETE || cancelledWithPartial) {
             persistence.persist(ctx);
         }
         completeSink(ctx, signal);

@@ -300,6 +300,17 @@
     </tbody>
   </table>
 </section>
+<section>
+  <h2>四·补9：第十一轮 场景隔离探查（2026-12-12）</h2>
+  <table>
+    <thead><tr><th>场景</th><th>结果</th><th>证据</th></tr></thead>
+    <tbody>
+      <tr><td>A10 main-chat 侧</td><td>run scenario=MAIN_CHAT、SUCCEEDED，标签正确</td><td>DB agent_run</td></tr>
+      <tr><td>A10 paper_trader 侧</td><td>触发 <code>POST /ai/apps/paper-trade/ai/run</code> 后返回 noop（无候选），只写 <code>paper_ai_run</code>，未创建 <code>agent_run</code> → 隔离无法对比</td><td>paper_ai_run raw_response=<code>{"decisions":[],"noop":true}</code></td></tr>
+    </tbody>
+  </table>
+  <div class="note">A10 需要 paper 行情/候选/策略数据才能让 trader 真正进入 Agent 运行时；本轮标记为阻塞（数据依赖），未勾选。</div>
+</section>
 <h2>六、结论、置信度与遗留风险</h2>
   <p><strong>结论：通过（有条件）。</strong>执行 10 条，10 条通过；首轮暴露的 D1（recall 空句柄守卫误伤）与 D2（token 指标缺场景/首步记账）已修复，重启后复测通过；补充用例 B6 又暴露 D3（search_evidence 无命中后重复检索触发守卫），已修复待重启复测。自动可执行子集与 mock 配置矩阵均已通过（含 A1/A2/A4(部分)/A6/A7/A8/B3/B8/C1/C3/C6/C8/D1/D3/D4/D5/D6/J1，压测清单 43 项已勾）；明确未实现/需产品决策：D7 TTL、A9 shadow 对比账本、E1 token 级低预算提示、E2 兜底内容呈现方式、A4 pinned 超配额策略。真实模型质量回归仍需人工 Key。</p>
   <ul>

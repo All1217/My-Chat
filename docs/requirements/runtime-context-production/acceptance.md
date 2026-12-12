@@ -3,7 +3,7 @@
 - **分支**：`runtime-context-pipeline`（提交 `a9f31fd` 之后）
 - **日期**：2026-12-12
 - **验证方式**：`mvnw -o test` + 本地 OpenAI 兼容 mock + 本机 PostgreSQL + 临时配置矩阵
-- **未覆盖前提**：本机无真实模型 Key、无 paper 行情数据、无 embedding Key；相关项需人工环境
+- **未覆盖前提**：真实模型/embedding/paper 数据已由用户在 IDEA 环境提供；遗留人工项主要是「配置重启」与产品取舍
 
 ## 9 条验收标准
 
@@ -21,7 +21,7 @@
 
 ## 压测清单
 
-`压测场景清单.md` 共 **43/67** 项已勾选（剩余 24 项）；未勾项均标注原因：真实模型 Key、paper 数据、embedding Key、产品决策（TTL/shadow/摘要/E2/E3）或未实现功能（H3 续跑、H4 回退、I4/I5）。
+`压测场景清单.md` 共 **44/67** 项已勾选（剩余 23 项）；未勾项均标注原因：真实模型 Key、paper 数据、embedding Key、产品决策（TTL/shadow/摘要/E2/E3）或未实现功能（H3 续跑、H4 回退、I4/I5）。
 
 ## 结论
 

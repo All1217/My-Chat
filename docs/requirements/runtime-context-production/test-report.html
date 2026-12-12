@@ -401,6 +401,20 @@
     E1 需产品决策：把 dialogue 注入 nice 层，或把提示阈值下调到可用层级比例；当前实现只在单测层有效。
   </div>
 </section>
+<section>
+  <h2>四·补16：第十八轮 附件+记忆+知识库多源（2026-12-12）</h2>
+  <table>
+    <thead><tr><th>场景</th><th>结果</th><th>证据</th></tr></thead>
+    <tbody>
+      <tr><td>KB 创建/入库/检索</td><td>真实 embedding Key 可用：文档 READY（1 chunk），retrieve_kb 命中 kb-a5.txt，score 0.75~0.79，答案正确</td><td>run main-855a429f / main-685c75dd</td></tr>
+      <tr><td>附件 + KB 同轮</td><td>两者均可见，回答正确</td><td>run main-685c75dd</td></tr>
+      <tr><td>记忆 + KB + 附件同轮</td><td>仅 KB 可见；模型报告「工作区无附件」，也未复述记忆中的测试编号 → 多源压缩/优先级问题</td><td>run real-a5 c64288ce</td></tr>
+    </tbody>
+  </table>
+  <div class="note warn">
+    A5 未通过：多源同时存在时 upload/记忆块被压缩或降级丢失。测试用知识库已删除，未污染环境。
+  </div>
+</section>
 <h2>六、结论、置信度与遗留风险</h2>
   <p><strong>结论：通过（有条件）。</strong>执行 10 条，10 条通过；首轮暴露的 D1（recall 空句柄守卫误伤）与 D2（token 指标缺场景/首步记账）已修复，重启后复测通过；补充用例 B6 又暴露 D3（search_evidence 无命中后重复检索触发守卫），已修复待重启复测。自动可执行子集与 mock 配置矩阵均已通过（含 A1/A2/A4(部分)/A6/A7/A8/B3/B8/C1/C3/C6/C8/D1/D3/D4/D5/D6/J1，压测清单 43 项已勾）；明确未实现/需产品决策：D7 TTL、A9 shadow 对比账本、E1 token 级低预算提示、E2 兜底内容呈现方式、A4 pinned 超配额策略。真实模型质量回归仍需人工 Key。</p>
   <ul>

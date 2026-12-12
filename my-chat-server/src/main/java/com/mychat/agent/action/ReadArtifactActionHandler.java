@@ -33,15 +33,28 @@ public class ReadArtifactActionHandler implements AgentActionHandler {
                 AgentAction.SideEffectLevel.READ_ONLY);
     }
 
+    private static final java.util.regex.Pattern HANDLE =
+            java.util.regex.Pattern.compile("art:s(\\d+)(?:#[^\\s，。；;]*)?");
+
     /**
      * 从 parameters 取 id/offset/limit，返回「header + 空行 + 正文」。
-     * 未命中或 offset 越界时返回失败观察，header 里写明原因与合法区间。
+     * id 支持证据 id 或工作集句柄 art:sN；未命中或 offset 越界时返回失败观察。
      */
     @Override
     public AgentStepResult handle(AgentRunRequest request, AgentDecision decision, int stepIndex) {
         String id = text(decision.parameters().get("id"));
         if (id.isBlank()) {
-            return failure(stepIndex, id, "缺少证据 id（参数 id，示例 {\"id\":\"<32位id>\"}）");
+            return failure(stepIndex, id, "缺少证据 id（参数 id，示例 {\"id\":\"<32位id>\"} 或 art:s3）");
+        }
+        java.util.regex.Matcher matcher = HANDLE.matcher(id);
+        if (matcher.find()) {
+            int sourceStep = Integer.parseInt(matcher.group(1));
+            String resolved = store.findIdByRunStep(request.context().runId(), sourceStep);
+            if (resolved == null || resolved.isBlank()) {
+                return failure(stepIndex, id, "未找到 " + matcher.group()
+                        + " 对应的证据；该步骤没有入库证据，换 id 或先执行产生证据的动作");
+            }
+            id = resolved;
         }
         int offset = nonNegativeInt(decision.parameters().get("offset"), 0);
         int limit = nonNegativeInt(decision.parameters().get("limit"),

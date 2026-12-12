@@ -209,8 +209,25 @@
     mock 只验证上下文装配/预算/回读链路，不代表真实模型答复质量；DB 临时指向 mock 属测试操作，已 restore 回 <code>https://api.deepseek.com</code>。
   </div>
 </section>
+<section>
+  <h2>四·补2：第四轮 mock 附件/回读/长期记忆（2026-12-12）</h2>
+  <table>
+    <thead><tr><th>场景</th><th>结果</th><th>证据</th></tr></thead>
+    <tbody>
+      <tr><td>A1 长材料附件（107KB）</td><td>一次 run 完成；context tokens=15,310 ≤ 24,000；SUCCEEDED</td><td>metric agent.context.tokens MAX=15310</td></tr>
+      <tr><td>A2 两份附件</td><td>两份合并 15,316 tokens 内完成；SUCCEEDED</td><td>metric COUNT=2 / TOTAL=30626</td></tr>
+      <tr><td>C8 无损回读</td><td>read_artifact（art:s1）分页头「字符 0-8000 / 共 200232｜后续 offset=8000」，artifact 原文 200,232 字</td><td>run mock-chat-13 step 头 + DB artifact</td></tr>
+      <tr><td>B8 跨 run 句柄</td><td>新 run recall art:s5 → 「未找到对应步骤」，run SUCCEEDED（拒绝且降级）</td><td>run mock-chat-14</td></tr>
+      <tr><td>D3 长期记忆写入</td><td>performance_history 22 行；scenario_state lastStatus=SUCCEEDED</td><td>SQL count / state</td></tr>
+      <tr><td>D4 长期记忆召回</td><td>prompt 含「场景状态：」（mock sawLongTerm=true）</td><td>mock /state</td></tr>
+    </tbody>
+  </table>
+  <div class="note warn">
+    <strong>本轮发现缺陷 D4（时间列类型）：</strong>V20/V21 的 <code>created_at/updated_at</code> 建成 <code>TIMESTAMPTZ</code>，实体是 <code>LocalDateTime</code>，PostgreSQL 驱动在 SELECT 时报「Cannot convert TIMESTAMPTZ to LocalDateTime」——写入正常、读路径失败（read_artifact 按 id 读、长期记忆读取均受影响）。已新增迁移 <code>V22__timestamp_columns.sql</code> 改为 <code>TIMESTAMP</code>，重启后复测通过（C8/D4）。
+  </div>
+</section>
 <h2>六、结论、置信度与遗留风险</h2>
-  <p><strong>结论：通过（有条件）。</strong>执行 10 条，10 条通过；首轮暴露的 D1（recall 空句柄守卫误伤）与 D2（token 指标缺场景/首步记账）已修复，重启后复测通过；补充用例 B6 又暴露 D3（search_evidence 无命中后重复检索触发守卫），已修复待重启复测。自动可执行子集与 mock 配置矩阵均已通过（含 A6/A7/A8/C1/C6/J1）；E2 兜底内容非空但 UI 仍以「[未完成]」开头，属产品呈现待定。剩余需人工配合的是真实模型 Key 的完整回归与需要造数/故障注入的组。</p>
+  <p><strong>结论：通过（有条件）。</strong>执行 10 条，10 条通过；首轮暴露的 D1（recall 空句柄守卫误伤）与 D2（token 指标缺场景/首步记账）已修复，重启后复测通过；补充用例 B6 又暴露 D3（search_evidence 无命中后重复检索触发守卫），已修复待重启复测。自动可执行子集与 mock 配置矩阵均已通过（含 A1/A2/A6/A7/A8/B8/C1/C6/C8/D3/D4/J1）；E2 兜底内容非空但 UI 仍以「[未完成]」开头，属产品呈现待定；D5/D6/D7 需要写库/删数据，留给人工或下一轮。真实模型 Key 的完整回归仍需人工。</p>
   <ul>
     <li><strong>置信度：中等偏高。</strong>核心链路有 DB+指标强证据；但超长输入（1 万字）未跑、recall 分页头未单独验证、日志文件未落盘（仅 IDEA 控制台），且 <code>plannerTokens</code> 数值被 MCP 脱敏，只有聚合指标可读。</li>
     <li><strong>环境差异：</strong>测试使用真实模型（用户 IDEA 注入 Key）与本机 PG；未验证生产配置与慢网络。</li>

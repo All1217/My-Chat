@@ -68,6 +68,28 @@ public class ArtifactStore {
      * 按 id 读取证据，offset/limit 以字符计。
      * 找不到或 offset 越界时 found=false，header 里写明合法区间，模型可据此改参数。
      */
+    /**
+     * 按 run + 步骤号查证据 id；供 read_artifact 解析工作集里的 art:sN 句柄。
+     */
+    public String findIdByRunStep(String runId, int stepIndex) {
+        if (runId == null || runId.isBlank()) {
+            return null;
+        }
+        try {
+            AgentArtifact row = mapper.selectOne(new LambdaQueryWrapper<AgentArtifact>()
+                    .eq(AgentArtifact::getRunId, runId)
+                    .eq(AgentArtifact::getStepIndex, stepIndex)
+                    .orderByDesc(AgentArtifact::getCreatedAt)
+                    .last("LIMIT 1"));
+            return row == null ? null : row.getId();
+        } catch (RuntimeException exception) {
+            log.warn("解析证据句柄失败 runId={} step={}: {}", runId, stepIndex,
+                    exception.getMessage());
+            return null;
+        }
+    }
+
+    /** 按 id 读取一段正文；未命中或下标非法时返回 found=false 与原因。 */
     public Slice read(String id, int offsetChars, int limitChars) {
         if (id == null || id.isBlank()) {
             return notFound("");

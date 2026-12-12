@@ -95,4 +95,32 @@ class ReadArtifactActionHandlerTest {
         assertThat(handler.action().sideEffectLevel())
                 .isEqualTo(com.mychat.agent.api.AgentAction.SideEffectLevel.READ_ONLY);
     }
+
+    /** 工作集句柄 art:sN 解析到对应步骤的证据 id 后读取。 */
+    @Test
+    void shouldResolveArtHandleToArtifactId() {
+        when(store.findIdByRunStep("run-1", 3)).thenReturn("uuid-3");
+        when(store.read("uuid-3", 0, ArtifactStore.DEFAULT_LIMIT_CHARS)).thenReturn(
+                new ArtifactStore.Slice(true, "正文", 0, 2, 2, false,
+                        "【证据 uuid-3｜共 2 字｜已返回全文】"));
+
+        AgentStepResult result = handler.handle(request,
+                AgentDecision.action("read_artifact", "读证据", Map.of("id", "art:s3")), 2);
+
+        assertThat(result.status()).isEqualTo(AgentStepResult.Status.SUCCEEDED);
+        verify(store).findIdByRunStep("run-1", 3);
+        verify(store).read("uuid-3", 0, ArtifactStore.DEFAULT_LIMIT_CHARS);
+    }
+
+    /** art:sN 对应步骤没有入库证据时，给出明确失败而不是 NPE。 */
+    @Test
+    void shouldFailWhenArtHandleUnresolved() {
+        when(store.findIdByRunStep("run-1", 9)).thenReturn(null);
+
+        AgentStepResult result = handler.handle(request,
+                AgentDecision.action("read_artifact", "读证据", Map.of("id", "art:s9")), 2);
+
+        assertThat(result.status()).isEqualTo(AgentStepResult.Status.FAILED);
+        assertThat(result.observation()).contains("未找到 art:s9");
+    }
 }

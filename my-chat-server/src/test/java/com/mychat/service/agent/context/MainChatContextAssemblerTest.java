@@ -49,6 +49,8 @@ class MainChatContextAssemblerTest {
         assertTrue(assembly.bundle().blocks().stream()
                 .anyMatch(block -> "memory.recent".equals(block.slot())));
         assertEquals(1, occurrences(assembly.renderedPrompt(), "附件唯一正文"));
+        assertTrue(assembly.renderedPrompt().contains("upload.turn"));
+        assertTrue(assembly.renderedPrompt().contains("不要假设工作区存在该文件"));
     }
 
     /** 统计文本出现次数。 */

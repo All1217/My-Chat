@@ -460,6 +460,19 @@ java.lang.IllegalStateException: agent_artifact 表不可用，拒绝启动以�
   </table>
   <div class="note">G1/G2 判定通过。说明：working-set 延迟样本为此前同端点 20 次短问答采集，非与 legacy 同一时刻；token 比为同用例真实 provider input tokens。</div>
 </section>
+<section>
+  <h2>四·补21：第二十三轮 A5 三源同轮复测通过（2026-12-12）</h2>
+  <p>12:18 重启后的构建包含 system.policy 附件/记忆约定；真实模型复测「KB + 附件 + 长会话记忆」同轮：</p>
+  <table>
+    <thead><tr><th>来源</th><th>模型实际使用</th></tr></thead>
+    <tbody>
+      <tr><td>知识库</td><td>retrieve_kb 命中 kb-a5.txt（score 0.739），回答预算上限 50 万元</td></tr>
+      <tr><td>附件</td><td>引用 upload.turn：small-a.txt「苹果三箱，单价 10 元」</td></tr>
+      <tr><td>会话记忆</td><td>复述 memory.recent：A5-MEM-777，并标注“已确认事实”</td></tr>
+    </tbody>
+  </table>
+  <p>三源同轮全部生效，run SUCCEEDED；测试 KB 已删除。结合 DEBUG 日志（upload.turn/memory 均注入），A5 通过。</p>
+</section>
 <h2>六、结论、置信度与遗留风险</h2>
   <p><strong>结论：通过（有条件）。</strong>执行 10 条，10 条通过；首轮暴露的 D1（recall 空句柄守卫误伤）与 D2（token 指标缺场景/首步记账）已修复，重启后复测通过；补充用例 B6 又暴露 D3（search_evidence 无命中后重复检索触发守卫），已修复待重启复测。自动可执行子集与 mock 配置矩阵均已通过（含 A1/A2/A4(部分)/A6/A7/A8/B3/B8/C1/C3/C6/C8/D1/D3/D4/D5/D6/J1，压测清单 43 项已勾）；明确未实现/需产品决策：D7 TTL、A9 shadow 对比账本、E1 token 级低预算提示、E2 兜底内容呈现方式、A4 pinned 超配额策略。真实模型质量回归仍需人工 Key。</p>
   <ul>

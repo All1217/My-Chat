@@ -1,4 +1,4 @@
-import { ref, nextTick, onMounted, onUnmounted, type Ref } from 'vue'
+import { ref, nextTick, watch, type Ref } from 'vue'
 
 /**
  * 聊天滚动控制 — 自动滚底 / 跳转按钮 / 滚动事件
@@ -55,13 +55,13 @@ export function useChatScroll(onScroll?: () => void) {
         onScroll?.()
     }
 
-    onMounted(() => {
-        const ul = chatBoxulRef.value
-        if (ul) ul.addEventListener('scroll', onUlScroll)
-    })
-    onUnmounted(() => {
-        const ul = chatBoxulRef.value
-        if (ul) ul.removeEventListener('scroll', onUlScroll)
+    // 滚动容器由子组件渲染，挂载后再绑定；ref 变化时自动重绑
+    watch(chatBoxulRef, (el, old) => {
+        if (old) old.removeEventListener('scroll', onUlScroll)
+        if (el) {
+            el.addEventListener('scroll', onUlScroll)
+            updateIsAtBottom()
+        }
     })
 
     return {

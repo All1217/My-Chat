@@ -200,19 +200,20 @@ async function handleConfirmDirectory() {
 }
 
 .component-slide {
-    transform: translateX(-100%);
+    transform: none;
 }
 
 .chat-component {
-    position: fixed;
-    width: 300px;
-    height: 100vh;
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    height: 100%;
     background-color: #f9fafb;
     overflow: hidden;
-    transition: transform .5s;
-    z-index: 10;
 
     .chat-header {
+        flex-shrink: 0;
         height: 120px;
 
         .chat-header-up {
@@ -282,13 +283,16 @@ async function handleConfirmDirectory() {
     }
 
     .chat-body {
-        height: 76vh;
+        flex: 1;
+        min-height: 0;
+        height: auto;
 
         ul {
             padding-top: 10px;
             padding-bottom: 10px;
             padding-left: 10px;
-            max-height: 76vh;
+            max-height: 100%;
+            height: 100%;
             overflow: auto;
 
             .chat-item {
@@ -336,9 +340,10 @@ async function handleConfirmDirectory() {
 
     .chat-footer {
         display: flex;
+        flex-shrink: 0;
         align-items: center;
         padding-left: 20px;
-        height: calc(24vh - 120px);
+        height: 52px;
         box-shadow: 3px 3px 13px rgba(0, 0, 0, 0.3);
         cursor: pointer;
 

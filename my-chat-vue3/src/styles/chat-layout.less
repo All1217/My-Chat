@@ -1,0 +1,13 @@
+/* 主聊天布局设计 token：尺寸、间距、层级集中在这里，组件内不要再写魔法值。 */
+:root {
+  --chat-sidebar-width: 300px;
+  --chat-header-height: 56px;
+  --chat-content-max-width: 860px;
+  --chat-composer-radius: 14px;
+  --chat-gap: 16px;
+  --chat-textarea-min-height: 56px;
+  --chat-textarea-max-height: 180px;
+  /* 只有真正浮层（下拉/弹窗）才用 z-index，布局本身不再抢层级 */
+  --z-popover: 100;
+  --z-dialog: 1000;
+}

@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>需求文档 · 主聊天前端布局重构</title>
+<style>
+  :root{--fg:#1f2328;--muted:#59636e;--line:#d1d9e0;--soft:#f6f8fa;--accent:#0969da;--ok:#1a7f37;--okbg:#dafbe1;--warn:#9a6700;--warnbg:#fff8c5}
+  *{box-sizing:border-box}
+  body{margin:0;padding:36px 20px 72px;background:#fff;color:var(--fg);font:14px/1.7 -apple-system,"Segoe UI","Microsoft YaHei",sans-serif}
+  main{max-width:980px;margin:0 auto}
+  h1{font-size:26px;margin:0 0 10px}
+  h2{font-size:19px;margin:34px 0 12px;padding-bottom:6px;border-bottom:1px solid var(--line)}
+  h3{font-size:15px;margin:20px 0 8px}
+  .meta{color:var(--muted);font-size:13px;display:flex;flex-wrap:wrap;gap:6px 18px;margin-bottom:8px}
+  table{width:100%;border-collapse:collapse;margin:10px 0;font-size:13px}
+  th,td{border:1px solid var(--line);padding:8px 10px;text-align:left;vertical-align:top}
+  th{background:var(--soft);font-weight:600}
+  code{background:var(--soft);padding:1px 5px;border-radius:4px;font-size:12px}
+  .note{border-left:3px solid var(--accent);background:#ddf4ff;padding:9px 13px;border-radius:0 6px 6px 0;margin:14px 0;font-size:13px}
+  .note.warn{border-color:var(--warn);background:var(--warnbg)}
+  ul,ol{margin:8px 0;padding-left:22px}
+  .layout{border:1px solid var(--line);border-radius:10px;overflow:hidden;font-size:12px;margin:12px 0}
+  .lrow{display:flex;min-height:36px}
+  .lrow > div{border-right:1px solid var(--line);border-bottom:1px solid var(--line);padding:8px 10px;display:flex;align-items:center}
+  .lrow > div:last-child{border-right:0}
+  .sidebar{width:200px;background:#fafbfc;color:var(--muted)}
+  .main-col{flex:1;display:flex;flex-direction:column;padding:0!important}
+  .main-col .h{padding:8px 10px;border-bottom:1px solid var(--line);background:#fafbfc}
+  .main-col .m{flex:1;min-height:90px;padding:8px 10px;color:var(--muted)}
+  .main-col .c{padding:8px 10px;background:#fcfcfd}
+  .composer-sketch{border:1px solid #c9c4ff;border-radius:8px;background:#fff;padding:6px;font-size:11px}
+  .composer-sketch .u{color:#6b7280;padding:2px 4px;border-bottom:1px dashed #e5e7eb}
+  .composer-sketch .f{display:flex;gap:4px;padding:4px}
+  .chip{background:#eef0ff;border:1px solid #dcd8ff;border-radius:6px;padding:1px 6px}
+  .composer-sketch .t{padding:6px 4px;color:#9ca3af}
+  .composer-sketch .b{display:flex;justify-content:space-between;color:#6b7280;padding:2px 4px}
+  .grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+  @media(max-width:760px){.grid{grid-template-columns:1fr}}
+  footer{margin-top:44px;padding-top:14px;border-top:1px solid var(--line);color:var(--muted);font-size:12px}
+</style>
+</head>
+<body>
+<main>
+<header>
+  <h1>需求文档 · 主聊天前端布局重构</h1>
+  <div class="meta">
+    <span>版本：v1.0</span><span>日期：2026-12-12</span>
+    <span>分类：BUG 修复 + 前端业务调整</span><span>范围：整个 ChatView</span><span>状态：已实施（2026-12-12）</span>
+  </div>
+</header>
+
+<section>
+  <h2>一、背景</h2>
+  <p>主聊天新增上下文用量条后，出现三处遮挡：</p>
+  <ol>
+    <li>用量条压住输入框右下角原有的浮动按钮（图 1）；</li>
+    <li>“待发送文件”浮层盖住用量条（图 2）；</li>
+    <li>用量条盖住最新一条消息底部的复制按钮（图 3）。</li>
+  </ol>
+  <p>根因是现有布局用 <code>position:absolute</code> + <code>padding-bottom:165px</code> 模拟固定底栏，新增元素只能继续绝对定位，遮挡属于结构性问题。决定允许重构整个主聊天页布局。</p>
+</section>
+
+<section>
+  <h2>二、目标与成功判据</h2>
+  <ul>
+    <li>输入区、用量、文件、消息操作在 1024/1280/1920 宽度下互不遮挡；</li>
+    <li>输入卡片高度由内容决定，用量明细行内展开，消息区自动收缩；</li>
+    <li>原有聊天行为（发送、流式、附件、复制、跳转、压缩/撤销）不变。</li>
+  </ul>
+</section>
+
+<section>
+  <h2>三、目标布局</h2>
+  <div class="layout">
+    <div class="lrow"><div class="sidebar">左侧会话栏 300px（可折叠）</div><div class="main-col">
+      <div class="h">顶部 header：logo · 新对话 · 打开目录 · 标题</div>
+      <div class="m">消息滚动区（flex:1，仅这里滚动）<br>最后一条消息与复制按钮完整可见</div>
+      <div class="c">
+        <div class="composer-sketch">
+          <div class="u">◔ 上下文 8.6K / 32.0K · 27% ▴（点击行内展开）</div>
+          <div class="f"><span class="chip">📄 管理系统该学什么.md ×</span></div>
+          <div class="t">输入你的问题……</div>
+          <div class="b"><span>＋ 目录/知识库</span><span>发送 ↑</span></div>
+        </div>
+      </div>
+    </div></div>
+  </div>
+  <div class="note">关键：消息区与输入区是 flex 兄弟；输入区永远不覆盖消息；文件/用量都在卡片内部撑高，不再浮层。</div>
+</section>
+
+<section>
+  <h2>四、改动范围</h2>
+  <table>
+    <thead><tr><th>文件/组件</th><th>改动</th></tr></thead>
+    <tbody>
+      <tr><td><code>views/ChatView.vue</code></td><td>flex 全高骨架、静态 header、消息区/输入区分层、侧栏折叠</td></tr>
+      <tr><td><code>components/ChatBox.vue</code></td><td>拆分消息列表与输入卡片；删除 absolute 底栏与 padding 魔法值</td></tr>
+      <tr><td><code>components/ChatComposer.vue</code>（新）</td><td>用量行、文件 chips、textarea、工具栏</td></tr>
+      <tr><td><code>components/ContextUsageBar.vue</code></td><td>改为卡片内一行 + 行内展开，不再悬浮</td></tr>
+      <tr><td><code>useChatScroll / 自定义滚动条</code></td><td>绑定新的消息滚动容器</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section>
+  <h2>五、扩展性要求</h2>
+  <p>这个页面后续会持续加东西（模型选择、引用面板、重试/分支、附件预览、压缩历史）。重构必须预留扩展点，但不能引入插件框架或新依赖。</p>
+  <ul>
+    <li><strong>组件分层</strong>：ChatView 只做骨架；消息列表、消息项、输入卡片、用量行/明细、附件 chips 各自独立；</li>
+    <li><strong>插槽</strong>：header 的 <code>#header-extra</code>、输入卡片的 <code>#before-textarea / #toolbar-left / #toolbar-right</code>、消息项的 <code>#actions</code>；</li>
+    <li><strong>配置化</strong>：工具栏和消息操作接收 <code>actions</code> 数组，新增按钮只加配置；用量明细按 <code>sections</code> 渲染；</li>
+    <li><strong>设计 token</strong>：侧栏宽、header 高、内容最大宽度、间距、圆角、真正浮层的 z-index 全部集中在 <code>chat-layout.less</code>，不再写 <code>calc(100vw - 300px)</code> 或魔法 padding；</li>
+    <li><strong>示例扩展验收</strong>：用配置加一个“模型”标签、用插槽加一个“引用”按钮，不改骨架即可生效。</li>
+  </ul>
+</section>
+
+<section>
+  <h2>六、用户故事</h2>
+  <table>
+    <thead><tr><th>角色</th><th>诉求</th></tr></thead>
+    <tbody>
+      <tr><td>聊天用户</td><td>看用量、选文件时，输入框和消息按钮都还能正常点</td></tr>
+      <tr><td>重度用户</td><td>长会话里最后一条消息与复制按钮不被底栏挡住</td></tr>
+      <tr><td>上传用户</td><td>选中的文件以 chips 展示，可逐个删除，不再弹来弹去</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section>
+  <h2>七、验收标准</h2>
+  <ol>
+    <li>图 1/2/3 三处遮挡在 1024/1280/1920 宽度下全部消失；</li>
+    <li>用量明细在输入卡片内展开/收起，消息区自动收缩且可滚到最后一条；</li>
+    <li>文件 chips 支持删除、发送后清空；</li>
+    <li>发送、附件、停止、复制、跳转、压缩/撤销均无回归；</li>
+    <li><code>npm run build</code> 通过，控制台无报错；</li>
+    <li>扩展性：配置加工具栏动作、插槽加消息动作均无需改骨架；尺寸全部来自 token。</li>
+  </ol>
+</section>
+
+<section>
+  <h2>八、明确不做</h2>
+  <ul>
+    <li>不改后端接口、NDJSON、上下文压缩逻辑；</li>
+    <li>不重写 <code>useChatStream</code> 业务；</li>
+    <li>不做移动端布局；</li>
+    <li>不调整左侧列表数据逻辑与路由。</li>
+  </ul>
+</section>
+
+<section>
+  <h2>九、风险</h2>
+  <table>
+    <thead><tr><th>风险</th><th>应对</th></tr></thead>
+    <tbody>
+      <tr><td>拆分组件导致聊天状态回归</td><td>状态留在 ChatBox/useChatStream，子组件只收 props/emit</td></tr>
+      <tr><td>自定义滚动条依赖旧的 chatBoxulRef</td><td>保留 expose 名称或同步调整 ChatView</td></tr>
+      <tr><td>侧栏 fixed 改 flex 影响其他页面</td><td>样式 scoped，检查 ChatList 复用方</td></tr>
+      <tr><td>输入卡片变高造成跳动</td><td>展开动画 + 保持滚动底部锚定</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<footer>
+  配套：<code>plan.md</code>（可执行步骤与判据）、<code>prototype.html</code>（新布局原型）。
+</footer>
+</main>
+</body>
+</html>

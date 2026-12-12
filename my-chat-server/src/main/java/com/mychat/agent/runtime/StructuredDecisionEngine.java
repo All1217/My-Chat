@@ -177,7 +177,17 @@ public class StructuredDecisionEngine implements DecisionEngine {
                 .call()
                 .responseEntity(DecisionPayload.class);
         recordUsage(context, response.getResponse());
-        return new PromptResult(response.getEntity(), view.metadata(), view.workerBrief());
+        Map<String, Object> metadata = new LinkedHashMap<>(view.metadata());
+        Usage usage = response.getResponse() == null || response.getResponse().getMetadata() == null
+                ? null : response.getResponse().getMetadata().getUsage();
+        if (usage != null) {
+            // 与 jtokkit 的 plannerTokens 对照，量化 tokenizer 偏差（C7）
+            metadata.put("promptUsage", usage.getPromptTokens() == null ? 0 : usage.getPromptTokens());
+            metadata.put("completionUsage",
+                    usage.getCompletionTokens() == null ? 0 : usage.getCompletionTokens());
+            metadata.put("promptChars", prompt.length());
+        }
+        return new PromptResult(response.getEntity(), metadata, view.workerBrief());
     }
 
     /** 场景开放了 recall 时才注入回读参数说明，避免把未注册动作写进提示。 */

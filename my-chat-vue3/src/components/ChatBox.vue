@@ -62,8 +62,10 @@
                 </div>
             </div>
         </div>
-        <ContextUsageBar :usage="contextUsage" :busy="compacting"
-            @compress="compressContext" @undo="undoCompression" />
+        <div class="usage-slot">
+            <ContextUsageBar :usage="contextUsage" :busy="compacting"
+                @compress="compressContext" @undo="undoCompression" />
+        </div>
         <div class="chat-box">
             <textarea v-model="inputText" placeholder="输入你的问题……" @keydown.enter.exact.prevent="sendMessage"
                 :disabled="isStreaming"></textarea>
@@ -432,11 +434,19 @@ function copyText(text: string) {
         }
     }
 
+    /* 输入框上方的上下文用量条：绝对定位到 chat-box 之上 */
+    .usage-slot {
+        position: absolute;
+        left: 0;
+        right: 0;
+        bottom: 172px;
+        z-index: 11;
+    }
+
     .chat-box {
         position: absolute;
         left: 0;
-        bottom: 15px;
-        width: 100%;
+        bottom: 15px;        width: 100%;
         height: 150px;
         background-color: #ffffff;
         box-shadow: 2px 2px 8px rgba(0, 0, 0, 0.1);

@@ -19,9 +19,42 @@ public class ChatUploadEnrichment {
     private static final int DOC_CONTENT_MAX_CHARS = 50_000;
 
     private final DocumentService documentService;
+    private final ChatUploadStore uploadStore;
 
+    /** 兼容既有测试：不落附件存档。 */
     public ChatUploadEnrichment(DocumentService documentService) {
+        this(documentService, null);
+    }
+
+    /** 生产装配：额外注入附件存档。 */
+    @org.springframework.beans.factory.annotation.Autowired
+    public ChatUploadEnrichment(DocumentService documentService, ChatUploadStore uploadStore) {
         this.documentService = documentService;
+        this.uploadStore = uploadStore;
+    }
+
+    /** 把本轮附件正文按文件存档，供后续轮次继续引用；失败不影响本轮。 */
+    public void persistAttachments(String chatId, List<MultipartFile> files) {
+        if (uploadStore == null || chatId == null || chatId.isBlank()) {
+            return;
+        }
+        for (MultipartFile file : nonEmptyDocuments(files)) {
+            String filename = file.getOriginalFilename();
+            if (filename == null) {
+                continue;
+            }
+            try {
+                String text = documentService.extractPlainText(file.getInputStream(), filename);
+                if (text != null && !text.isBlank()) {
+                    if (text.length() > DOC_CONTENT_MAX_CHARS) {
+                        text = text.substring(0, DOC_CONTENT_MAX_CHARS) + "\n\n... [内容过长已截断]";
+                    }
+                    uploadStore.save(chatId, filename, text);
+                }
+            } catch (Exception exception) {
+                log.warn("存档附件正文失败: {}", filename, exception);
+            }
+        }
     }
 
     /**

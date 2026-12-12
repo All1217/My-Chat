@@ -103,6 +103,8 @@ public class ChatController {
         }
         // 注入文件全文内容。同时让刷新后的文件上传历史只显示文件名列表而非全文
         String agentInput = chatUploadEnrichment.enrichPromptWithUploadedDocuments(prompt, files);
+        // 存档正文，供后续追问继续引用（第二轮起不再“找不到文章”）
+        chatUploadEnrichment.persistAttachments(chatId, files);
         // 将上传文件内容录入数据库（仅文件名列表加原问题）
         String memoryUserText = chatUploadEnrichment.buildMemoryUserText(prompt, files);
 

@@ -176,12 +176,21 @@
 - `api/chat.ts` 三个接口；`streamEvents.ts` 类型与解析。
 
 **验收证据**
-- `mvnw -o test`：**551 passed / 0 failed / 1 skipped**；
+- `mvnw -o test`：**552 passed / 0 failed / 1 skipped**；
 - `npm run build`（vue-tsc + vite）：通过；
 - 本机 8199（mock 模型 + PostgreSQL）端到端：聊天返回 `usage` 事件（total 590，四类拆分之和=total）→ `GET /usage` 可读；对 8 条消息会话压缩后 8→6、返回 `canUndo=true`；`undo` 后恢复 8 条、`canUndo=false`；
-- 未做：浏览器内实际点击联调（需重启用户 8100 实例加载新构建），以及真实模型下的摘要质量与节省量验证。
+- 浏览器实测（Vite 5173）：状态条显示在输入框正上方，选中历史会话后显示 `43.5K/32K` 等真实数据；
+- 跨轮附件：第一轮上传文章、第二轮不带附件追问，DEBUG 日志出现 `upload.history=97/97`，模型上下文包含上一轮文章正文；
+- 未做：真实模型下的摘要质量与节省量验证。
+
+**联调中修复**
+- 状态条原按普通文档流插入，被绝对定位的 `.chat-box` 遮挡；改为 `.usage-slot` 绝对定位到输入框上方；
+- `V24`：新增 `chat_upload_attachment` 存档附件正文，后续轮次以 `upload.history` 块补充，解决“第二轮就说找不到文章”；
+- 用量 total 改用本轮最后一次 MODEL span 的 `promptUsage`（原 `metrics.promptTokens` 是整轮累加，会显示 136% 这类假高）；
+- 拆分之和超过 total 时按比例收敛（历史快照读取也校正）。
 
 **已知限制**
 - 摘要为一次性生成，失败会返回错误且会话不变；
 - 小会话压缩可能因摘要比原文长而 `tokensSaved=0`（数字如实返回）；
-- 工具定义当前估算为 0（planner 模板/动作指南计入“其他”），后续可细化。
+- 工具定义当前估算为 0（planner 模板/动作指南计入“其他”），后续可细化；
+- 本次修复前上传的旧会话没有附件正文存档，需重新上传一次。

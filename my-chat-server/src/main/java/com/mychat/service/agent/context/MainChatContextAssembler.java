@@ -45,10 +45,11 @@ public class MainChatContextAssembler {
     private final ContextAllocator contextAllocator;
     private final ContextRenderer contextRenderer;
     private final com.mychat.agent.memory.longterm.MemoryFacade memoryFacade;
+    private final com.mychat.service.agent.ChatUploadStore uploadStore;
 
     /** 兼容既有装配（仅字符装配器）。 */
     public MainChatContextAssembler(ContextAssembler assembler) {
-        this(assembler, (AgentContextProperties) null, null, null, null, null);
+        this(assembler, (AgentContextProperties) null, null, null, null, null, null);
     }
 
     /** 生产装配：注入 token 预算组件；切片测试缺 bean 时自动回落 legacy。 */
@@ -58,10 +59,11 @@ public class MainChatContextAssembler {
                                     org.springframework.beans.factory.ObjectProvider<TokenEstimator> tokenEstimator,
                                     org.springframework.beans.factory.ObjectProvider<ContextAllocator> contextAllocator,
                                     org.springframework.beans.factory.ObjectProvider<ContextRenderer> contextRenderer,
-                                    org.springframework.beans.factory.ObjectProvider<com.mychat.agent.memory.longterm.MemoryFacade> memoryFacade) {
+                                    org.springframework.beans.factory.ObjectProvider<com.mychat.agent.memory.longterm.MemoryFacade> memoryFacade,
+                                    org.springframework.beans.factory.ObjectProvider<com.mychat.service.agent.ChatUploadStore> uploadStore) {
         this(assembler, contextProperties.getIfAvailable(), tokenEstimator.getIfAvailable(),
                 contextAllocator.getIfAvailable(), contextRenderer.getIfAvailable(),
-                memoryFacade.getIfAvailable());
+                memoryFacade.getIfAvailable(), uploadStore.getIfAvailable());
     }
 
     /** 内部装配：显式依赖。 */
@@ -70,13 +72,15 @@ public class MainChatContextAssembler {
                                      TokenEstimator tokenEstimator,
                                      ContextAllocator contextAllocator,
                                      ContextRenderer contextRenderer,
-                                     com.mychat.agent.memory.longterm.MemoryFacade memoryFacade) {
+                                     com.mychat.agent.memory.longterm.MemoryFacade memoryFacade,
+                                     com.mychat.service.agent.ChatUploadStore uploadStore) {
         this.assembler = assembler;
         this.contextProperties = contextProperties;
         this.tokenEstimator = tokenEstimator;
         this.contextAllocator = contextAllocator;
         this.contextRenderer = contextRenderer;
         this.memoryFacade = memoryFacade;
+        this.uploadStore = uploadStore;
     }
 
     /** token 模式是否启用（mode + 场景白名单，主聊天固定 MAIN_CHAT）。 */
@@ -89,6 +93,20 @@ public class MainChatContextAssembler {
         java.util.Set<String> scenarios = contextProperties.getScenarios();
         return scenarios == null || scenarios.isEmpty()
                 || scenarios.contains(AgentScenarioId.MAIN_CHAT.name());
+    }
+
+    /** 本轮无新附件时，补充本会话最近一份附件正文，支持跨轮追问。 */
+    private void addPriorUpload(List<ContextBlock> blocks, ChatTurnContext turn, String currentUpload) {
+        if (uploadStore == null || (currentUpload != null && !currentUpload.isBlank())) {
+            return;
+        }
+        String prior = uploadStore.latestContent(turn.getChatId());
+        if (prior == null || prior.isBlank()) {
+            return;
+        }
+        add(blocks, "upload.history", ContextBlock.Role.USER, 94, 14_000,
+                "【本会话此前上传的文档正文｜供后续追问参考】\n" + prior,
+                ContextBlock.Source.DERIVED);
     }
 
     /** 从回合输入构建显式 RunContext 与不可变 ContextBundle。 */
@@ -115,8 +133,10 @@ public class MainChatContextAssembler {
                 ContextBlock.Source.READ_ONLY);
         add(blocks, "user.goal", ContextBlock.Role.USER, 100, 8_000,
                 turn.getOriginalPrompt(), ContextBlock.Source.READ_ONLY);
+        String uploadText = extractUpload(turn);
         add(blocks, "upload.turn", ContextBlock.Role.USER, 95, 16_000,
-                extractUpload(turn), ContextBlock.Source.EPHEMERAL_UPLOAD);
+                uploadText, ContextBlock.Source.EPHEMERAL_UPLOAD);
+        addPriorUpload(blocks, turn, uploadText);
         addDialogue(blocks, turn.getDialogueHistory());
         add(blocks, "memory.longterm", ContextBlock.Role.USER, 85, 2_000,
                 longTermText(), ContextBlock.Source.DERIVED);

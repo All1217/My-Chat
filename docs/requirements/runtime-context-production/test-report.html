@@ -265,8 +265,21 @@
     </tbody>
   </table>
 </section>
+<section>
+  <h2>四·补6：第八轮 故障注入（2026-12-12）</h2>
+  <table>
+    <thead><tr><th>场景</th><th>结果</th><th>证据</th></tr></thead>
+    <tbody>
+      <tr><td>H1 证据入库失败</td><td>注入 <code>agent_artifact</code> 插入触发器后 run 仍 SUCCEEDED，仅 WARN；fail-open 生效</td><td>日志「保存证据全文失败」+ NDJSON done=SUCCEEDED</td></tr>
+      <tr><td>H3 运行中重启</td><td>杀进程后 run 停在 <code>RUNNING</code>，重启不恢复 → 新增启动回收，标记 <code>FAILED/INTERRUPTED</code></td><td>DB status=FAILED、failure_code=INTERRUPTED；日志「启动回收：1 个…」</td></tr>
+    </tbody>
+  </table>
+  <div class="note warn">
+    <strong>新缺陷 H3：</strong>进程中断后 Run 永久停在 RUNNING，前端/监控会一直显示执行中。已加 <code>StaleRunRecovery</code>（单实例启动时把遗留 RUNNING 置为 FAILED/INTERRUPTED），但「断点续跑 + 上下文一致」仍未实现，属后续需求。
+  </div>
+</section>
 <h2>六、结论、置信度与遗留风险</h2>
-  <p><strong>结论：通过（有条件）。</strong>执行 10 条，10 条通过；首轮暴露的 D1（recall 空句柄守卫误伤）与 D2（token 指标缺场景/首步记账）已修复，重启后复测通过；补充用例 B6 又暴露 D3（search_evidence 无命中后重复检索触发守卫），已修复待重启复测。自动可执行子集与 mock 配置矩阵均已通过（含 A1/A2/A4(部分)/A6/A7/A8/B3/B8/C1/C3/C6/C8/D1/D3/D4/D5/D6/J1，压测清单 39 项已勾）；明确未实现/需产品决策：D7 TTL、A9 shadow 对比账本、E1 token 级低预算提示、E2 兜底内容呈现方式、A4 pinned 超配额策略。真实模型质量回归仍需人工 Key。</p>
+  <p><strong>结论：通过（有条件）。</strong>执行 10 条，10 条通过；首轮暴露的 D1（recall 空句柄守卫误伤）与 D2（token 指标缺场景/首步记账）已修复，重启后复测通过；补充用例 B6 又暴露 D3（search_evidence 无命中后重复检索触发守卫），已修复待重启复测。自动可执行子集与 mock 配置矩阵均已通过（含 A1/A2/A4(部分)/A6/A7/A8/B3/B8/C1/C3/C6/C8/D1/D3/D4/D5/D6/J1，压测清单 40 项已勾）；明确未实现/需产品决策：D7 TTL、A9 shadow 对比账本、E1 token 级低预算提示、E2 兜底内容呈现方式、A4 pinned 超配额策略。真实模型质量回归仍需人工 Key。</p>
   <ul>
     <li><strong>置信度：中等偏高。</strong>核心链路有 DB+指标强证据；但超长输入（1 万字）未跑、recall 分页头未单独验证、日志文件未落盘（仅 IDEA 控制台），且 <code>plannerTokens</code> 数值被 MCP 脱敏，只有聚合指标可读。</li>
     <li><strong>环境差异：</strong>测试使用真实模型（用户 IDEA 注入 Key）与本机 PG；未验证生产配置与慢网络。</li>

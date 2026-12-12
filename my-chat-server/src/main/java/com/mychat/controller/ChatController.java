@@ -1,14 +1,22 @@
 package com.mychat.controller;
 
+import com.mychat.common.result.Result;
 import com.mychat.config.WorkspaceContext;
 import com.mychat.service.agent.ChatOrchestrateStreamService;
 import com.mychat.service.agent.ChatUploadEnrichment;
+import com.mychat.service.agent.context.ChatContextUsage;
+import com.mychat.service.agent.context.ChatContextUsageService;
+import com.mychat.service.chat.ChatCompactionService;
 import com.mychat.service.chat.ChatSessionsService;
 import com.mychat.utils.WorkspaceUtil;
 import jakarta.servlet.http.HttpServletResponse;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
 import org.springframework.util.StringUtils;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -36,16 +44,22 @@ public class ChatController {
     private final ChatUploadEnrichment chatUploadEnrichment;
     private final ChatSessionsService chatSessionsService;
     private final WorkspaceUtil workspaceUtil;
+    private final ChatContextUsageService contextUsageService;
+    private final ChatCompactionService compactionService;
 
     public ChatController(
             ChatOrchestrateStreamService chatOrchestrateStreamService,
             ChatUploadEnrichment chatUploadEnrichment,
             ChatSessionsService chatSessionsService,
-            WorkspaceUtil workspaceUtil) {
+            WorkspaceUtil workspaceUtil,
+            ChatContextUsageService contextUsageService,
+            ChatCompactionService compactionService) {
         this.chatOrchestrateStreamService = chatOrchestrateStreamService;
         this.chatUploadEnrichment = chatUploadEnrichment;
         this.chatSessionsService = chatSessionsService;
         this.workspaceUtil = workspaceUtil;
+        this.contextUsageService = contextUsageService;
+        this.compactionService = compactionService;
     }
 
     /**
@@ -97,8 +111,43 @@ public class ChatController {
                 .doFinally(signalType -> WorkspaceContext.clear());
     }
 
-    private String resolveKbId(String chatId, String requestKbId) {
-        if (StringUtils.hasText(requestKbId)) {
+    /** 读取会话最近一轮上下文用量快照；无记录返回 null。 */
+    @GetMapping("/usage")
+    public Result<ChatContextUsage> usage(@RequestParam("chatId") String chatId) {
+        return Result.ok(contextUsageService.latest(chatId));
+    }
+
+    /** 手动压缩会话上下文（默认保留最近 20 个事件）。 */
+    @PostMapping("/{chatId}/compress")
+    public Result<ChatCompactionService.CompactionResponse> compress(
+            @PathVariable String chatId,
+            @RequestBody(required = false) CompressRequest request) {
+        int keep = request == null || request.keepRecentEvents() == null
+                ? 20 : Math.max(2, request.keepRecentEvents());
+        try {
+            return Result.ok(compactionService.compress(chatId, keep));
+        } catch (IllegalArgumentException exception) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, exception.getMessage());
+        }
+    }
+
+    /** 撤销最近一次压缩（compactionId 可省略）。 */
+    @PostMapping("/{chatId}/compress/undo")
+    public Result<Boolean> undo(@PathVariable String chatId,
+                                @RequestBody(required = false) UndoRequest request) {
+        String compactionId = request == null ? null : request.compactionId();
+        return Result.ok(compactionService.undo(chatId, compactionId));
+    }
+
+    /** 压缩请求。 */
+    public record CompressRequest(Integer keepRecentEvents) {
+    }
+
+    /** 撤销请求。 */
+    public record UndoRequest(String compactionId) {
+    }
+
+    private String resolveKbId(String chatId, String requestKbId) {        if (StringUtils.hasText(requestKbId)) {
             return requestKbId.trim();
         }
         String sessionKb = chatSessionsService.getKbId(chatId);

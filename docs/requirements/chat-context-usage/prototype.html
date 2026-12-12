@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>原型 · 上下文用量与手动压缩</title>
+<style>
+  :root{--bg:#f6f7f9;--card:#fff;--fg:#1f2328;--muted:#6b7280;--line:#e5e7eb;--accent:#7c5cff;--accent2:#a78bfa;--ok:#16a34a;--warn:#d97706;--bar:#e9e7ff}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.6 -apple-system,"Segoe UI","Microsoft YaHei",sans-serif;display:flex;justify-content:center;padding:28px 16px}
+  .app{width:min(920px,100%);background:var(--card);border:1px solid var(--line);border-radius:14px;overflow:hidden;box-shadow:0 12px 40px rgba(15,23,42,.08)}
+  .top{display:flex;align-items:center;gap:10px;padding:14px 18px;border-bottom:1px solid var(--line);font-weight:600}
+  .logo{width:26px;height:26px;border-radius:8px;background:linear-gradient(135deg,var(--accent),var(--accent2));display:flex;align-items:center;justify-content:center;color:#fff;font-size:14px}
+  .chat{padding:18px;display:flex;flex-direction:column;gap:14px;min-height:330px}
+  .msg{max-width:78%;padding:10px 14px;border-radius:12px;font-size:13.5px}
+  .msg.user{align-self:flex-end;background:#eef0ff;border:1px solid #e0e3ff}
+  .msg.ai{align-self:flex-start;background:#fafafa;border:1px solid var(--line)}
+  .msg.summary{align-self:stretch;max-width:100%;background:#f5f3ff;border:1px dashed #cdc4ff}
+  .msg .label{font-size:11px;color:var(--muted);margin-bottom:4px}
+  .composer-wrap{position:relative;padding:10px 18px 16px;border-top:1px solid var(--line);background:#fff}
+  .usage-bar{display:flex;align-items:center;gap:10px;padding:7px 10px;margin-bottom:8px;border:1px solid var(--line);border-radius:10px;background:#fcfcfd;cursor:pointer;user-select:none}
+  .usage-bar:hover{border-color:#cfc8ff}
+  .ring{width:16px;height:16px;border-radius:50%;border:3px solid var(--bar);border-top-color:var(--accent);transform:rotate(45deg)}
+  .usage-text{font-size:12.5px;color:#374151}
+  .usage-text b{font-weight:600}
+  .track{flex:1;height:6px;border-radius:999px;background:var(--bar);overflow:hidden}
+  .track > i{display:block;height:100%;width:75%;background:linear-gradient(90deg,var(--accent),var(--accent2));transition:width .35s}
+  .caret{color:var(--muted);font-size:12px;transition:transform .2s}
+  .usage-bar.open .caret{transform:rotate(180deg)}
+  .panel{position:absolute;left:18px;right:18px;bottom:96px;background:#fff;border:1px solid var(--line);border-radius:12px;box-shadow:0 12px 30px rgba(15,23,42,.14);padding:14px;display:none;z-index:5}
+  .panel.show{display:block}
+  .panel h4{margin:0 0 10px;font-size:13px;font-weight:600;color:#374151}
+  .row{display:grid;grid-template-columns:74px 1fr 56px;gap:8px;align-items:center;font-size:12.5px;margin:7px 0}
+  .row .sw{width:9px;height:9px;border-radius:2px;display:inline-block;margin-right:6px;vertical-align:middle}
+  .row .num{text-align:right;color:var(--muted);font-variant-numeric:tabular-nums}
+  .row .mini{height:5px;background:#f1f0fb;border-radius:999px;overflow:hidden}
+  .row .mini i{display:block;height:100%;background:#c9c1ff}
+  .panel .actions{display:flex;gap:10px;margin-top:12px;align-items:center}
+  .btn{border:1px solid var(--line);background:#fff;color:var(--fg);border-radius:9px;padding:7px 12px;font-size:12.5px;cursor:pointer}
+  .btn.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+  .btn:disabled{opacity:.45;cursor:not-allowed}
+  .hint{font-size:11.5px;color:var(--muted);margin-left:auto}
+  .composer{display:flex;gap:10px;align-items:flex-end;border:1px solid #d8d5e8;border-radius:14px;padding:10px 12px;background:#fff}
+  .composer textarea{flex:1;border:0;outline:0;resize:none;height:44px;font:inherit;color:var(--fg);background:transparent}
+  .send{width:36px;height:36px;border-radius:50%;border:0;background:linear-gradient(135deg,var(--accent),var(--accent2));color:#fff;font-size:16px;cursor:pointer}
+  .modal-mask{position:fixed;inset:0;background:rgba(15,23,42,.36);display:none;align-items:center;justify-content:center;z-index:20}
+  .modal-mask.show{display:flex}
+  .modal{width:min(440px,92vw);background:#fff;border-radius:14px;padding:20px;box-shadow:0 20px 60px rgba(15,23,42,.25)}
+  .modal h3{margin:0 0 8px;font-size:16px}
+  .modal p{margin:8px 0;font-size:13px;color:#4b5563}
+  .modal .modal-actions{display:flex;justify-content:flex-end;gap:10px;margin-top:16px}
+  .toast{position:fixed;left:50%;bottom:34px;transform:translateX(-50%) translateY(14px);background:#111827;color:#fff;padding:9px 14px;border-radius:10px;font-size:13px;opacity:0;transition:.25s;z-index:30;pointer-events:none}
+  .toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+  .legend{font-size:12px;color:var(--muted);margin-top:10px;text-align:center}
+</style>
+</head>
+<body>
+<div class="app">
+  <div class="top"><span class="logo">◔</span> My Chat <span style="margin-left:auto;font-weight:400;color:#6b7280;font-size:12px">上下文用量原型</span></div>
+
+  <div class="chat" id="messages">
+    <div class="msg user">帮我把这份 800 模块的设计说明整理成三条结论。</div>
+    <div class="msg ai">1. 材料高度模板化；2. 缺少实现细节与量化指标；3. 需补充链路拓扑与 SLA 后才能决策。</div>
+    <div class="msg user">再对比一下两份附件，给出差异。</div>
+    <div class="msg ai">两份附件同构，差异主要在条目数量与体积（a 约为 b 的 2.2 倍），正文语义没有差异。</div>
+  </div>
+
+  <div class="composer-wrap">
+    <div class="usage-bar" id="usageBar">
+      <span class="ring"></span>
+      <span class="usage-text">上下文 <b id="totalText">24K / 32K</b> · <b id="pctText">75%</b></span>
+      <span class="track"><i id="trackFill"></i></span>
+      <span class="caret">▴</span>
+    </div>
+
+    <div class="panel" id="panel">
+      <h4>上下文构成（估算）</h4>
+      <div class="row"><span><span class="sw" style="background:#8b5cf6"></span>系统提示</span><span class="mini"><i style="width:34%"></i></span><span class="num">4.3K</span></div>
+      <div class="row"><span><span class="sw" style="background:#22c55e"></span>工具定义</span><span class="mini"><i style="width:10%;background:#86efac"></i></span><span class="num">1.2K</span></div>
+      <div class="row"><span><span class="sw" style="background:#3b82f6"></span>对话与记忆</span><span class="mini"><i style="width:76%;background:#93c5fd"></i></span><span class="num" id="dialogNum">18.2K</span></div>
+      <div class="row"><span><span class="sw" style="background:#f59e0b"></span>工具结果</span><span class="mini"><i style="width:2%;background:#fcd34d"></i></span><span class="num">0.2K</span></div>
+      <div class="row"><span><span class="sw" style="background:#cbd5e1"></span>其他</span><span class="mini"><i style="width:2%;background:#e2e8f0"></i></span><span class="num">0.1K</span></div>
+      <div class="actions">
+        <button class="btn primary" id="compressBtn">压缩上下文</button>
+        <button class="btn" id="undoBtn" style="display:none">撤销本次压缩</button>
+        <span class="hint" id="hint">建议保留最近对话，压缩早期工具结果</span>
+      </div>
+    </div>
+
+    <div class="composer">
+      <textarea placeholder="输入你的问题……"></textarea>
+      <button class="send">↑</button>
+    </div>
+    <div class="legend">点击上方状态条展开明细；压缩按钮原型可点击体验</div>
+  </div>
+</div>
+
+<div class="modal-mask" id="modal">
+  <div class="modal">
+    <h3>压缩上下文</h3>
+    <p>将把较早的对话与工具结果总结为一段摘要，保留最近 20 个事件，预计节省 <b>8.0K token</b>。</p>
+    <p style="color:#6b7280">摘要由模型生成，可能丢失细节；压缩后可撤销一次。</p>
+    <div class="modal-actions">
+      <button class="btn" id="cancelBtn">取消</button>
+      <button class="btn primary" id="confirmBtn">开始压缩</button>
+    </div>
+  </div>
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+  const bar = document.getElementById('usageBar');
+  const panel = document.getElementById('panel');
+  const totalText = document.getElementById('totalText');
+  const pctText = document.getElementById('pctText');
+  const trackFill = document.getElementById('trackFill');
+  const messages = document.getElementById('messages');
+  const modal = document.getElementById('modal');
+  const toastEl = document.getElementById('toast');
+  const undoBtn = document.getElementById('undoBtn');
+  const compressBtn = document.getElementById('compressBtn');
+  let compressed = false;
+
+  function setUsage(k, pct) {
+    totalText.textContent = k + ' / 32K';
+    pctText.textContent = pct + '%';
+    trackFill.style.width = pct + '%';
+  }
+  function toast(text) {
+    toastEl.textContent = text;
+    toastEl.classList.add('show');
+    clearTimeout(window.__toastTimer);
+    window.__toastTimer = setTimeout(() => toastEl.classList.remove('show'), 2200);
+  }
+  bar.addEventListener('click', () => {
+    panel.classList.toggle('show');
+    bar.classList.toggle('open');
+  });
+  compressBtn.addEventListener('click', () => modal.classList.add('show'));
+  document.getElementById('cancelBtn').addEventListener('click', () => modal.classList.remove('show'));
+  document.getElementById('confirmBtn').addEventListener('click', () => {
+    modal.classList.remove('show');
+    compressBtn.disabled = true;
+    compressBtn.textContent = '压缩中…';
+    setTimeout(() => {
+      compressed = true;
+      messages.innerHTML = `
+        <div class="msg summary">
+          <div class="label">会话摘要 · 已压缩</div>
+          用户先要求把 800 模块设计说明整理为三条结论（模板化、缺细节、需补 SLA），随后要求对比两份附件（同构、差异主要在规模）。早期工具结果与本轮附件正文已折叠。
+        </div>
+        <div class="msg user">继续：把结论落成待办清单。</div>`;
+      setUsage('16K', 50);
+      document.getElementById('dialogNum').textContent = '10.2K';
+      compressBtn.textContent = '压缩上下文';
+      compressBtn.disabled = false;
+      undoBtn.style.display = 'inline-block';
+      document.getElementById('hint').textContent = '已节省 8.0K token';
+      toast('已压缩，节省 8.0K token');
+    }, 900);
+  });
+  undoBtn.addEventListener('click', () => {
+    if (!compressed) return;
+    compressed = false;
+    messages.innerHTML = `
+      <div class="msg user">帮我把这份 800 模块的设计说明整理成三条结论。</div>
+      <div class="msg ai">1. 材料高度模板化；2. 缺少实现细节与量化指标；3. 需补充链路拓扑与 SLA 后才能决策。</div>
+      <div class="msg user">再对比一下两份附件，给出差异。</div>
+      <div class="msg ai">两份附件同构，差异主要在条目数量与体积（a 约为 b 的 2.2 倍），正文语义没有差异。</div>`;
+    setUsage('24K', 75);
+    document.getElementById('dialogNum').textContent = '18.2K';
+    undoBtn.style.display = 'none';
+    document.getElementById('hint').textContent = '已撤销，恢复到压缩前状态';
+    toast('已撤销压缩');
+  });
+</script>
+</body>
+</html>

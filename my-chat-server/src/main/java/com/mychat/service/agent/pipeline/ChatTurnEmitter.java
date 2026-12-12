@@ -51,4 +51,11 @@ public final class ChatTurnEmitter {
     public static void emitDone(ChatTurnContext ctx) {
         emit(ctx, ChatStreamEvent.done(ctx.getTurnId(), ctx.getSeq()));
     }
+
+    /** 推本轮上下文用量快照（done 之前）。 */
+    public static void emitUsage(ChatTurnContext ctx, Object usage) {
+        if (usage != null) {
+            emit(ctx, ChatStreamEvent.usage(ctx.getTurnId(), ctx.getSeq(), usage));
+        }
+    }
 }

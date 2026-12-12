@@ -120,6 +120,10 @@ public class ChatTurnContext {
     @Setter
     private volatile int contextTokenBudget;
 
+    /** 本轮上下文用量快照（装配时估算，回合结束时按供应商 usage 校准）。 */
+    @Setter
+    private volatile com.mychat.service.agent.context.ChatContextUsage contextUsage;
+
     /** 本回合 Runtime 结果。 */
     @Setter
     private volatile AgentRunResult agentRunResult;

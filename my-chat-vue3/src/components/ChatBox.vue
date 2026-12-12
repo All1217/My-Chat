@@ -62,6 +62,8 @@
                 </div>
             </div>
         </div>
+        <ContextUsageBar :usage="contextUsage" :busy="compacting"
+            @compress="compressContext" @undo="undoCompression" />
         <div class="chat-box">
             <textarea v-model="inputText" placeholder="输入你的问题……" @keydown.enter.exact.prevent="sendMessage"
                 :disabled="isStreaming"></textarea>
@@ -95,6 +97,7 @@
 import MarkdownRenderer from '@/components/MarkdownRenderer.vue'
 import AgentActivityTimeline from '@/components/AgentActivityTimeline.vue'
 import KbCitationTags from '@/components/KbCitationTags.vue'
+import ContextUsageBar from '@/components/ContextUsageBar.vue'
 import { MessageType } from '@/types/AiModule/enums'
 import { uniqueKbCitations } from '@/types/AiModule/streamEvents'
 import { watch, nextTick } from 'vue'
@@ -142,6 +145,10 @@ const {
     isStreaming,
     streamingContent,
     streamingParts,
+    contextUsage,
+    compacting,
+    compressContext,
+    undoCompression,
     sendMessage,
     stopStreaming,
 } = useChatStream(scrollToBottom, consumeFiles, formatFileSize)

@@ -37,6 +37,10 @@ public class ChatSessions {
     @TableField(value = "work_dir")
     private String workDir;
 
+    @Schema(description = "最近一轮上下文用量快照 JSON")
+    @TableField(value = "context_usage")
+    private String contextUsage;
+
     @Schema(description = "更新时间")
     @TableField(value = "updated_at", fill = FieldFill.INSERT_UPDATE)
     @JsonFormat(pattern = "yyyy-MM-dd HH:mm:ss", timezone = "GMT+8")

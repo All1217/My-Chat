@@ -128,7 +128,9 @@ public class MainChatContextAssembler {
         }
         ContextBundle bundle = assembler.assemble(
                 runContext, blocks, ContextBudgetPolicy.mainChat());
-        return new Assembly(runContext, bundle, render(bundle));
+        String rendered = render(bundle);
+        return new Assembly(runContext, bundle, rendered, 0, 0,
+                usageFor(rendered, bundle.blocks()));
     }
 
     /** token 预算装配：块→ContextItem→按 token 分配→渲染回 ContextBundle。 */
@@ -171,8 +173,44 @@ public class MainChatContextAssembler {
         String text = contextRenderer.render(allocation.retained());
         ContextBundle bundle = new ContextBundle(retainedBlocks,
                 new ContextBudgetReport(originalChars, retainedChars, entries), fingerprint(text));
-        return new Assembly(runContext, bundle, render(bundle),
-                tokenEstimator.estimate(text), tokenBudgetForMainChat());
+        String rendered = render(bundle);
+        return new Assembly(runContext, bundle, rendered,
+                tokenEstimator.estimate(text), tokenBudgetForMainChat(),
+                usageFor(rendered, retainedBlocks));
+    }
+
+    /** 按槽位归类估算 token，生成用量快照；“其他”用于吸收模板/渲染头等固定开销。 */
+    private ChatContextUsage usageFor(String rendered, List<ContextBlock> retained) {
+        if (tokenEstimator == null || contextProperties == null) {
+            return null;
+        }
+        Map<String, Integer> breakdown = ChatContextUsage.emptyBreakdown();
+        for (ContextBlock block : retained) {
+            int tokens = Math.max(0, tokenEstimator.estimate(block.content()));
+            if (tokens == 0) {
+                continue;
+            }
+            String slot = block.slot() == null ? "" : block.slot();
+            String category;
+            if (slot.startsWith("system.")) {
+                category = ChatContextUsage.SYSTEM;
+            } else if (slot.startsWith("user.goal") || slot.startsWith("upload.")
+                    || slot.startsWith("memory.")) {
+                category = ChatContextUsage.DIALOGUE;
+            } else if (slot.startsWith("run.") || slot.contains("evidence")) {
+                category = ChatContextUsage.TOOL_RESULTS;
+            } else {
+                category = ChatContextUsage.OTHER;
+            }
+            breakdown.merge(category, tokens, Integer::sum);
+        }
+        int total = Math.max(0, tokenEstimator.estimate(rendered));
+        int known = breakdown.entrySet().stream()
+                .filter(e -> !ChatContextUsage.OTHER.equals(e.getKey()))
+                .mapToInt(Map.Entry::getValue)
+                .sum();
+        breakdown.put(ChatContextUsage.OTHER, Math.max(0, total - known));
+        return ChatContextUsage.estimated(total, contextProperties.getWindowTokens(), breakdown);
     }
 
     /** 主聊天输入预算：显式 scenario-budgets 覆盖时换算回 window。 */
@@ -327,14 +365,9 @@ public class MainChatContextAssembler {
         }
     }
 
-    /** MAIN_CHAT Runtime 装配结果；token 字段仅在 token 模式下非 0。 */
+    /** MAIN_CHAT Runtime 装配结果；token 与用量字段仅在 token 模式下有值。 */
     public record Assembly(AgentRunContext runContext, ContextBundle bundle,
                            String renderedPrompt, int contextTokens,
-                           int contextTokenBudget) {
-
-        /** 兼容字符模式：token 记账缺省为 0。 */
-        public Assembly(AgentRunContext runContext, ContextBundle bundle, String renderedPrompt) {
-            this(runContext, bundle, renderedPrompt, 0, 0);
-        }
+                           int contextTokenBudget, ChatContextUsage usage) {
     }
 }

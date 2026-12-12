@@ -59,6 +59,8 @@ public record ChatStreamEvent(
      * </ul>
      */
     public static final String TYPE_STEP = "step";
+    /** 本轮上下文用量快照（含四类拆分、窗口占比、压缩状态）。 */
+    public static final String TYPE_USAGE = "usage";
     public static final String TYPE_ERROR = "error";
     public static final String TYPE_DONE = "done";
 
@@ -71,6 +73,13 @@ public record ChatStreamEvent(
     public static ChatStreamEvent textDelta(String turnId, AtomicInteger seq, String text) {
         return new ChatStreamEvent(VERSION, TYPE_TEXT_DELTA, turnId, seq.incrementAndGet(),
                 text, null, null, null, null, null, null, null,
+                null, null, null, null, null, null, null, null);
+    }
+
+    /** 上下文用量快照；payload 放 args，前端按 type=usage 解析。 */
+    public static ChatStreamEvent usage(String turnId, AtomicInteger seq, Object usage) {
+        return new ChatStreamEvent(VERSION, TYPE_USAGE, turnId, seq.incrementAndGet(),
+                null, null, null, usage, null, null, null, null,
                 null, null, null, null, null, null, null, null);
     }
 

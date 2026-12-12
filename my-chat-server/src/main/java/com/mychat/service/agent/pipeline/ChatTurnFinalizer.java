@@ -22,12 +22,25 @@ public class ChatTurnFinalizer {
 
     private final OrchestrateTurnPersistence persistence;
     private final ChatAssistantTurnService chatAssistantTurnService;
+    private final com.mychat.service.agent.context.ChatContextUsageService usageService;
 
+    /** 兼容既有测试装配：不注入用量服务。 */
     public ChatTurnFinalizer(
             OrchestrateTurnPersistence persistence,
             ChatAssistantTurnService chatAssistantTurnService) {
+        this(persistence, chatAssistantTurnService,
+                (com.mychat.service.agent.context.ChatContextUsageService) null);
+    }
+
+    /** 生产装配：额外注入上下文用量服务。 */
+    @org.springframework.beans.factory.annotation.Autowired
+    public ChatTurnFinalizer(
+            OrchestrateTurnPersistence persistence,
+            ChatAssistantTurnService chatAssistantTurnService,
+            com.mychat.service.agent.context.ChatContextUsageService usageService) {
         this.persistence = persistence;
         this.chatAssistantTurnService = chatAssistantTurnService;
+        this.usageService = usageService;
     }
 
     /**
@@ -50,6 +63,13 @@ public class ChatTurnFinalizer {
      */
     private void completeSink(ChatTurnContext ctx, SignalType signal) {
         if (signal == SignalType.ON_COMPLETE) {
+            if (usageService != null) {
+                try {
+                    ChatTurnEmitter.emitUsage(ctx, usageService.finalizeUsage(ctx));
+                } catch (Exception exception) {
+                    log.warn("上下文用量收尾失败 turnId={}", ctx.getTurnId(), exception);
+                }
+            }
             ChatTurnEmitter.emitDone(ctx);
         }
         ctx.getSink().tryEmitComplete();

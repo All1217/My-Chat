@@ -5,7 +5,8 @@ import { chatApi } from '@/api/chat'
 import { ElMessage } from 'element-plus'
 import { MessageType } from '@/types/AiModule/enums'
 import type { Message } from '@/types/AiModule/types'
-import type { ChatStreamEvent, MessagePart } from '@/types/AiModule/streamEvents'
+import type { ChatStreamEvent, ContextUsage, MessagePart } from '@/types/AiModule/streamEvents'
+import { parseContextUsage } from '@/types/AiModule/streamEvents'
 import { applyTimelineEvent, normalizeTimelineParts } from '@/utils/agentTimelineReducer'
 
 /**
@@ -27,6 +28,10 @@ export function useChatStream(
     const streamingThinking = ref('')
     /** 本轮工具时间线 parts */
     const streamingParts = ref<MessagePart[]>([])
+    /** 上下文用量快照（输入框上方状态条） */
+    const contextUsage = ref<ContextUsage | null>(null)
+    /** 压缩请求进行中 */
+    const compacting = ref(false)
 
     const visibleMessages = computed(() =>
         messages.value.filter(m => m.messageType !== 'system'),
@@ -44,12 +49,24 @@ export function useChatStream(
                     return
                 }
                 getMessages(newId)
+                void refreshUsage(newId)
             } else {
                 messages.value = []
+                contextUsage.value = null
             }
         },
         { immediate: true },
     )
+
+    /** 拉取最近一轮用量；失败静默，不影响聊天。 */
+    async function refreshUsage(chatId: string) {
+        try {
+            const raw = await chatApi.getContextUsage(chatId)
+            contextUsage.value = parseContextUsage(raw)
+        } catch {
+            /* 忽略：用量是辅助信息 */
+        }
+    }
 
     async function sendMessage() {
         const text = inputText.value.trim()
@@ -120,6 +137,9 @@ export function useChatStream(
                     streamingContent.value += event.text
                 }
                 break
+            case 'usage':
+                contextUsage.value = parseContextUsage(event.args)
+                break
             case 'error':
                 if (event.message) {
                     ElMessage.warning(event.message)
@@ -160,6 +180,8 @@ export function useChatStream(
                 commitAssistantMessage()
                 resetStreamingState()
                 scrollToBottom()
+                // 事件可能因断线缺失，完成后兜底拉一次快照
+                void refreshUsage(chatId)
             },
             onError: (error) => {
                 if (error.message?.includes('不支持图片') || error.message?.includes('400')) {
@@ -241,6 +263,48 @@ export function useChatStream(
         }
     }
 
+    /** 手动压缩上下文：成功后刷新消息与用量。 */
+    async function compressContext() {
+        const chatId = chatStore.currentChatId
+        if (!chatId || compacting.value) return
+        compacting.value = true
+        try {
+            const result = await chatApi.compressContext(chatId)
+            if (result?.canUndo) {
+                ElMessage.success(`已压缩，节省 ${result.tokensSaved} token`)
+                await getMessages(chatId)
+                await refreshUsage(chatId)
+            } else {
+                ElMessage.info('当前没有可压缩的内容')
+            }
+        } catch (error: unknown) {
+            const message = (error as { response?: { data?: { message?: string } } })
+                ?.response?.data?.message
+            ElMessage.error(message || '压缩失败，请稍后重试')
+        } finally {
+            compacting.value = false
+        }
+    }
+
+    /** 撤销最近一次压缩：恢复消息并刷新用量。 */
+    async function undoCompression() {
+        const chatId = chatStore.currentChatId
+        if (!chatId || !contextUsage.value?.canUndo || compacting.value) return
+        compacting.value = true
+        try {
+            await chatApi.undoCompaction(chatId)
+            await getMessages(chatId)
+            await refreshUsage(chatId)
+            ElMessage.success('已撤销压缩')
+        } catch (error: unknown) {
+            const message = (error as { response?: { data?: { message?: string } } })
+                ?.response?.data?.message
+            ElMessage.error(message || '撤销失败，请稍后重试')
+        } finally {
+            compacting.value = false
+        }
+    }
+
     return {
         messages,
         visibleMessages,
@@ -249,6 +313,10 @@ export function useChatStream(
         streamingContent,
         streamingThinking,
         streamingParts,
+        contextUsage,
+        compacting,
+        compressContext,
+        undoCompression,
         sendMessage,
         stopStreaming,
     }

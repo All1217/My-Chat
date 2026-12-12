@@ -9,6 +9,7 @@ export type ChatStreamEventType =
   | 'tool_result'
   | 'route'
   | 'step'
+  | 'usage'
   | 'error'
   | 'done'
 
@@ -37,9 +38,54 @@ export interface ChatStreamEvent {
   elapsedMs?: number
 }
 
+/** 上下文用量四类拆分（与后端 ChatContextUsage 对齐） */
+export interface ContextUsageBreakdown {
+  systemPrompt?: number
+  toolDefinitions?: number
+  dialogueMemory?: number
+  toolResults?: number
+  other?: number
+}
+
+/** 主聊天上下文用量快照 */
+export interface ContextUsage {
+  totalTokens: number
+  windowTokens: number
+  percent: number
+  source: 'provider' | 'estimated' | string
+  estimated: boolean
+  breakdown: ContextUsageBreakdown
+  canUndo: boolean
+  tokensSaved: number
+}
+
+/** 解析 usage 事件/接口返回值；非法结构返回 null */
+export function parseContextUsage(raw: unknown): ContextUsage | null {
+  if (!raw || typeof raw !== 'object') return null
+  const o = raw as Record<string, unknown>
+  const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : 0)
+  const b = (o.breakdown && typeof o.breakdown === 'object')
+    ? o.breakdown as Record<string, unknown> : {}
+  return {
+    totalTokens: num(o.totalTokens),
+    windowTokens: num(o.windowTokens),
+    percent: num(o.percent),
+    source: typeof o.source === 'string' ? o.source : 'estimated',
+    estimated: o.estimated !== false,
+    breakdown: {
+      systemPrompt: num(b.systemPrompt),
+      toolDefinitions: num(b.toolDefinitions),
+      dialogueMemory: num(b.dialogueMemory),
+      toolResults: num(b.toolResults),
+      other: num(b.other),
+    },
+    canUndo: o.canUndo === true,
+    tokensSaved: num(o.tokensSaved),
+  }
+}
+
 /** 与后端 KnowledgeRetrieveHit 对齐的聊天引用来源 */
-export interface KbCitation {
-  filename?: string
+export interface KbCitation {  filename?: string
   documentId?: string
   score?: number | null
   kind?: 'chunk' | 'catalog'

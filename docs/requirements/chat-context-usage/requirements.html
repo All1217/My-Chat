@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>需求文档 · 主聊天上下文用量披露与手动压缩</title>
+<style>
+  :root{--fg:#1f2328;--muted:#59636e;--line:#d1d9e0;--soft:#f6f8fa;--accent:#0969da;--ok:#1a7f37;--okbg:#dafbe1;--warn:#9a6700;--warnbg:#fff8c5;--bad:#cf222e;--badbg:#ffebe9}
+  *{box-sizing:border-box}
+  body{margin:0;padding:36px 20px 72px;background:#fff;color:var(--fg);font:14px/1.7 -apple-system,"Segoe UI","Microsoft YaHei",sans-serif}
+  main{max-width:980px;margin:0 auto}
+  h1{font-size:26px;margin:0 0 10px}
+  h2{font-size:19px;margin:34px 0 12px;padding-bottom:6px;border-bottom:1px solid var(--line)}
+  h3{font-size:15px;margin:20px 0 8px}
+  .meta{color:var(--muted);font-size:13px;display:flex;flex-wrap:wrap;gap:6px 18px;margin-bottom:8px}
+  table{width:100%;border-collapse:collapse;margin:10px 0;font-size:13px}
+  th,td{border:1px solid var(--line);padding:8px 10px;text-align:left;vertical-align:top}
+  th{background:var(--soft);font-weight:600}
+  code{background:var(--soft);padding:1px 5px;border-radius:4px;font-size:12px}
+  .note{border-left:3px solid var(--accent);background:#ddf4ff;padding:9px 13px;border-radius:0 6px 6px 0;margin:14px 0;font-size:13px}
+  .note.warn{border-color:var(--warn);background:var(--warnbg)}
+  .tag{display:inline-block;padding:1px 8px;border-radius:999px;font-size:12px;font-weight:600}
+  .tag.ok{color:var(--ok);background:var(--okbg)} .tag.warn{color:var(--warn);background:var(--warnbg)}
+  ul{margin:8px 0;padding-left:22px}
+  .grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+  @media(max-width:760px){.grid{grid-template-columns:1fr}}
+  footer{margin-top:44px;padding-top:14px;border-top:1px solid var(--line);color:var(--muted);font-size:12px}
+</style>
+</head>
+<body>
+<main>
+<header>
+  <h1>需求文档 · 主聊天上下文用量披露与手动压缩</h1>
+  <div class="meta">
+    <span>版本：v1.0</span><span>日期：2026-12-12</span>
+    <span>分类：新增功能</span><span>状态：已实施（2026-12-12），待浏览器联调</span>
+  </div>
+</header>
+
+<section>
+  <h2>一、背景与目标</h2>
+  <p>主聊天已接入 token 预算管线，但用户看不到“这一轮到底用了多少上下文、由什么组成”。长会话只能体感变慢或报错。参考 DeepSeek Harness 输入框下方的上下文/用量披露，本需求在 <strong>输入框上方</strong> 增加一条使用量状态，并提供 <strong>手动压缩</strong>：把较早的对话与工具结果总结掉，换成摘要，立即释放上下文，并允许一次撤销。</p>
+  <div class="note">只做主聊天（MAIN_CHAT）。paper、角色扮演等场景不在本期。</div>
+</section>
+
+<section>
+  <h2>二、用户故事</h2>
+  <table>
+    <thead><tr><th>角色</th><th>诉求</th><th>价值</th></tr></thead>
+    <tbody>
+      <tr><td>普通聊天用户</td><td>发消息前知道当前上下文占比与主要来源</td><td>避免长会话突然变慢/失败，知道该不该压缩</td></tr>
+      <tr><td>重度用户</td><td>一键把旧对话与工具结果压缩成摘要</td><td>不换会话继续长任务，保留结论不丢</td></tr>
+      <tr><td>误操作用户</td><td>压缩后能撤销</td><td>摘要质量不满意时可恢复原文</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section>
+  <h2>三、界面与流程</h2>
+  <h3>状态条（输入框上方）</h3>
+  <ul>
+    <li>常态：<code>◔ 上下文 24K / 32K · 75%</code> + 细进度条；</li>
+    <li>点击展开面板：四类拆分（系统提示 / 工具定义 / 对话与记忆 / 工具结果）、总计与百分比、“压缩上下文”按钮；</li>
+    <li>每轮回复结束刷新；切换会话时读取最近一次快照；旧会话没有数据显示“暂无”。</li>
+  </ul>
+  <h3>压缩流程</h3>
+  <ol>
+    <li>点击“压缩上下文” → 确认弹窗：预计保留最近 20 个事件、说明“将用摘要替换较早对话与工具结果”；</li>
+    <li>确认后按钮进入 loading；成功则消息列表出现摘要条目、状态条数字下降、toast 显示“已节省 N token”；</li>
+    <li>面板出现“撤销本次压缩”（仅最近一次有效）；撤销后消息恢复原样、数字恢复；</li>
+    <li>失败：明确提示原因（模型超时/摘要失败/不可压缩），会话不变，下一轮可正常发送。</li>
+  </ol>
+</section>
+
+<section>
+  <h2>四、用量口径</h2>
+  <table>
+    <thead><tr><th>字段</th><th>来源</th><th>说明</th></tr></thead>
+    <tbody>
+      <tr><td>总 token / 百分比</td><td>该轮 MODEL span 的供应商 <code>promptUsage</code>；缺失时用估算</td><td>百分比 = 总 token ÷ 上下文窗口（当前 32000）</td></tr>
+      <tr><td>系统提示</td><td><code>system.*</code> 块 + 模板固定开销估算</td><td>含角色、策略</td></tr>
+      <tr><td>工具定义</td><td>动作列表/场景指南估算</td><td>与供应商 tool schema 可能有偏差，标注“估算”</td></tr>
+      <tr><td>对话与记忆</td><td>目标、会话摘要/最近对话、长期记忆、附件正文</td><td>压缩主要针对这部分</td></tr>
+      <tr><td>工具结果</td><td>证据/最近步骤观察</td><td>压缩时可一并摘要</td></tr>
+      <tr><td>其他</td><td>总计减去以上各项</td><td>差值归入“其他”，负值归零</td></tr>
+    </tbody>
+  </table>
+  <div class="note warn">已知 C7 结论：jtokkit 对中文高估约 43%，因此拆分项标注“估算”；总 token 优先用供应商 usage，不用估算值做硬熔断。</div>
+</section>
+
+<section>
+  <h2>五、可复用程度</h2>
+  <div class="grid">
+    <div>
+      <h3>后端（约 60–75%）</h3>
+      <ul>
+        <li>✅ token 估算/预算/装配块（已有 545 测试覆盖）</li>
+        <li>✅ span 已记录 <code>promptUsage/compressionRatio</code></li>
+        <li>✅ NDJSON 流与事件工厂</li>
+        <li>✅ Spring AI 2.1 自带 <code>SessionService.compact</code> + <code>ChatModelSummarizer</code> + <code>WindowCompactionStrategy</code></li>
+        <li>⚠️ 撤销：框架无公开 uncompact，需要快照/事件表操作</li>
+      </ul>
+    </div>
+    <div>
+      <h3>前端（约 50%）</h3>
+      <ul>
+        <li>✅ 输入区（<code>ChatBox.vue</code>）、流解析（<code>useChatStream.ts</code>）</li>
+        <li>✅ 步骤“查看结果摘要”弹层样式</li>
+        <li>⚠️ 状态条、面板、压缩确认、撤销 toast 为新增</li>
+      </ul>
+    </div>
+  </div>
+  <p><strong>综合：约 60–65% 可复用</strong>，主要新增在“压缩撤销”和前端面板。</p>
+</section>
+
+<section>
+  <h2>六、验收标准</h2>
+  <ol>
+    <li>状态条显示总 token、百分比、四类拆分；每轮刷新、切换会话可加载；无数据时显示“暂无”；</li>
+    <li>面板可展开，压缩按钮可用性正确（无历史时禁用）；</li>
+    <li>压缩后：消息列表出现摘要、数字下降、节省量可见、可撤销；撤销后消息与压缩前一致；</li>
+    <li>失败有明确提示，不破坏会话、不阻塞发送；</li>
+    <li>后端测试全绿、前端 <code>npm run build</code> 通过。</li>
+  </ol>
+</section>
+
+<section>
+  <h2>七、明确不做</h2>
+  <ul>
+    <li>自动阈值压缩、压缩历史列表、费用/缓存命中；</li>
+    <li>非主聊天场景；</li>
+    <li>修改现有装配/压缩算法与 tokenizer 校准。</li>
+  </ul>
+</section>
+
+<section>
+  <h2>八、风险</h2>
+  <table>
+    <thead><tr><th>风险</th><th>应对</th></tr></thead>
+    <tbody>
+      <tr><td>框架 compaction 在 JDBC 存储上未实测</td><td>先做最小闭环验证；失败改用自研摘要+事件重写</td></tr>
+      <tr><td>撤销依赖删除 synthetic 事件</td><td>先验证；不行则按快照重建事件</td></tr>
+      <tr><td>摘要模型超时/费用</td><td>手动触发、失败不重试、显示预计节省</td></tr>
+      <tr><td>估算与供应商偏差</td><td>标注“估算”，总计优先 provider usage</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<footer>
+  配套：<code>plan.md</code>（可执行计划）、<code>prototype.html</code>（界面原型）。本需求按用户确认采用：总 token+百分比+四类拆分 / 手动压缩+摘要替换+可撤销 / 输入框上方状态条。
+</footer>
+</main>
+</body>
+</html>

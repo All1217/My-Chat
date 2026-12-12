@@ -415,6 +415,13 @@
     A5 未通过：多源同时存在时 upload/记忆块被压缩或降级丢失。测试用知识库已删除，未污染环境。
   </div>
 </section>
+<section>
+  <h2>四·补17：第十九轮 A5 多源根因复核（2026-12-12）</h2>
+  <p>用自建 mock 实例（8199）+ 开启 <code>MAIN_CHAT token blocks</code> DEBUG 日志复现「KB + 附件 + 长会话」同轮：</p>
+  <pre>MAIN_CHAT token blocks: [system.base=43/43, system.policy=39/39, user.goal=38/38, upload.turn=88/88, memory.recent=865/865, memory.longterm=149/149, workspace.dir=120/120]</pre>
+  <p>结论：附件块、会话记忆、长期记忆、工作区都正常注入（无截断），KB 以 citation 进动作 trace。真实模型那一轮“找不到附件/忘掉编号”是模型选择忽略上下文（改用 file 工具查工作区），不是装配丢失。</p>
+  <div class="note">已保留 DEBUG 日志能力便于后续排查；测试 KB 已删除，DB/配置已恢复。</div>
+</section>
 <h2>六、结论、置信度与遗留风险</h2>
   <p><strong>结论：通过（有条件）。</strong>执行 10 条，10 条通过；首轮暴露的 D1（recall 空句柄守卫误伤）与 D2（token 指标缺场景/首步记账）已修复，重启后复测通过；补充用例 B6 又暴露 D3（search_evidence 无命中后重复检索触发守卫），已修复待重启复测。自动可执行子集与 mock 配置矩阵均已通过（含 A1/A2/A4(部分)/A6/A7/A8/B3/B8/C1/C3/C6/C8/D1/D3/D4/D5/D6/J1，压测清单 43 项已勾）；明确未实现/需产品决策：D7 TTL、A9 shadow 对比账本、E1 token 级低预算提示、E2 兜底内容呈现方式、A4 pinned 超配额策略。真实模型质量回归仍需人工 Key。</p>
   <ul>

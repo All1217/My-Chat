@@ -14,6 +14,8 @@ import com.mychat.agent.context.TokenEstimator;
 import com.mychat.config.AgentContextProperties;
 import com.mychat.service.agent.pipeline.ChatTurnContext;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
 
@@ -28,6 +30,8 @@ import java.util.UUID;
 /** 为正式 MAIN_CHAT Runtime 装配唯一 ContextBundle 输入。 */
 @Component
 public class MainChatContextAssembler {
+
+    private static final Logger log = LoggerFactory.getLogger(MainChatContextAssembler.class);
 
     private static final String SUMMARY_HEADER = "【会话摘要｜较早轮次压缩，可能有损】";
     private static final String RECENT_HEADER = "【近期对话原文】";
@@ -152,6 +156,13 @@ public class MainChatContextAssembler {
                         ContextBlock.Source.READ_ONLY, item.priority(),
                         Math.max(1, content.length()), content));
             }
+        }
+        if (log.isDebugEnabled()) {
+            log.debug("MAIN_CHAT token blocks: {}", entries.stream()
+                    .map(e -> e.slot() + "=" + e.retainedChars() + "/" + e.originalChars()
+                            + (e.truncated() ? "(T)" : "")
+                            + (e.reason() == null ? "" : "[" + e.reason() + "]"))
+                    .toList());
         }
         int originalChars = entries.stream().mapToInt(ContextBudgetReport.Entry::originalChars).sum();
         int retainedChars = entries.stream().mapToInt(ContextBudgetReport.Entry::retainedChars).sum();

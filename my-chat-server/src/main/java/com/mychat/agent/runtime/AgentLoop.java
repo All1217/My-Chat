@@ -9,16 +9,28 @@ import com.mychat.agent.api.AgentStepResult;
 import com.mychat.agent.trace.AgentTraceEvent;
 import com.mychat.agent.trace.AgentTracePublisher;
 import com.mychat.config.AgentApprovalProperties;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
-import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-/** 执行 Planner-Action-Observation 循环并统一收敛终态。 */
+/**
+ * 执行 Planner-Action-Observation 循环并统一收敛终态。
+ * <p>
+ * 怎么读：{@link #run} 只做「建状态 → 跑循环 → 收口」三件事；终止裁决统一产出
+ * {@link Termination}，token 只在决策入账与动作入账两处累加，避免每条退出路径各写一份。
+ */
 @Component
 public class AgentLoop {
+
+    private static final Logger log = LoggerFactory.getLogger(AgentLoop.class);
+
+    /** 兜底答复跳过的回读类动作：它们只搬运证据，不代表任务结论。 */
+    private static final List<String> REPLAY_ACTIONS =
+            List.of("recall", "read_artifact", "search_evidence");
 
     private final ActionRegistry actions;
     private final AnswerPolicyRegistry answerPolicies;
@@ -29,6 +41,7 @@ public class AgentLoop {
     private final AgentApprovalProperties approvalProperties;
     private final ActionOutputContractRegistry outputContracts;
     private final AgentTracePublisher tracePublisher;
+    private final TerminationPolicy terminationPolicy = new TerminationPolicy();
 
     /** 兼容既有测试/调用方：无输出契约与 Trace 发布器时行为不变。 */
     public AgentLoop(ActionRegistry actions, AnswerPolicyRegistry answerPolicies,
@@ -83,125 +96,119 @@ public class AgentLoop {
     public AgentRunResult run(AgentRunRequest request, AgentScenarioProfile profile,
                               DecisionEngine decisionEngine, List<AgentStepResult> completedSteps) {
         long startedAt = System.currentTimeMillis();
-        List<AgentStepResult> steps = new ArrayList<>(
-                completedSteps == null ? List.of() : completedSteps);
-        List<AgentDecision> decisions = new ArrayList<>();
-        UsageTotals totals = new UsageTotals();
-        if (hasResumeBaseline(request)) {
-            totals.add(number(request.parameters().get("resumePromptTokens")),
-                    number(request.parameters().get("resumeCompletionTokens")),
-                    text(request.parameters().get("resumeModelName")));
-        } else {
-            totals.addSteps(steps);
-        }
-        int toolCalls = steps.stream().mapToInt(step -> number(step.metadata().get("toolCalls"))).sum();
+        RunState state = RunState.start(completedSteps, request);
         notifyRunStarted(request, profile);
+        Termination termination = iterate(request, profile, decisionEngine, state, startedAt);
+        return finish(request, termination, state, startedAt);
+    }
 
-        // 1. 每轮先检查外部终止信号和预算。
-        for (int stepIndex = steps.size() + 1; stepIndex <= profile.maxSteps(); stepIndex++) {
-            AgentRunResult interrupted = checkInterruption(request, steps, startedAt, toolCalls, totals);
+    /** 主循环：每处终止都只产出一个 {@link Termination}，不再各自记账。 */
+    private Termination iterate(AgentRunRequest request, AgentScenarioProfile profile,
+                                DecisionEngine decisionEngine, RunState state, long startedAt) {
+        while (state.nextStepIndex() <= profile.maxSteps()) {
+            // 1. 外部信号与预算优先裁决，避免白花一次模型调用。
+            Termination interrupted = terminationPolicy.check(
+                    request, runControl, state.usage(), startedAt);
             if (interrupted != null) {
-                return complete(request, interrupted);
+                return interrupted;
             }
 
-            // 2. 获取并校验结构化决策；同时收集本次 Planner 调用的 usage。
-            int[] plannerUsage = new int[2];
-            String[] plannerModel = {""};
-            AgentDecision decision;
-            try {
-                decision = decisionEngine.decide(new AgentDecisionContext(
-                        request, profile, List.copyOf(steps), stepIndex,
-                        System.currentTimeMillis() - startedAt,
-                        (promptTokens, completionTokens, modelName) -> {
-                            plannerUsage[0] += Math.max(0, promptTokens);
-                            plannerUsage[1] += Math.max(0, completionTokens);
-                            if (modelName != null && !modelName.isBlank()) {
-                                plannerModel[0] = modelName;
-                            }
-                        }));
-            } catch (Exception exception) {
-                totals.add(plannerUsage[0], plannerUsage[1], plannerModel[0]);
-                return complete(request, result(AgentRunResult.Status.FAILED, "", steps,
-                        "决策失败: " + exception.getMessage(), startedAt, toolCalls, totals,
-                        AgentFailureCode.DECISION_ERROR));
+            // 2. 取一次结构化决策；本次 planner usage 在这里入账一次。
+            PlannerCall call = new PlannerCall();
+            Termination decisionFailure = decide(
+                    request, profile, decisionEngine, state, call, startedAt);
+            if (decisionFailure != null) {
+                return decisionFailure;
             }
-            if (decision == null) {
-                totals.add(plannerUsage[0], plannerUsage[1], plannerModel[0]);
-                return complete(request, result(AgentRunResult.Status.FAILED, "", steps,
-                        "决策器返回空结果", startedAt, toolCalls, totals,
-                        AgentFailureCode.DECISION_ERROR));
-            }
+            AgentDecision decision = call.decision();
             if (decision.finish()) {
-                totals.add(plannerUsage[0], plannerUsage[1], plannerModel[0]);
-                String output = answerPolicies.require(profile.answerPolicy()).answer(request, decision, steps);
-                return complete(request, result(AgentRunResult.Status.SUCCEEDED, output, steps,
-                        null, startedAt, toolCalls, totals, AgentFailureCode.DECISION_FINISH));
+                return Termination.finished(answerPolicies.require(profile.answerPolicy())
+                        .answer(request, decision, state.steps()));
             }
 
-            LoopGuard.Detection detection = loopGuard.detect(decision, decisions, steps);
+            // 3. 守卫拦重复动作；命中即暂停，不进入动作解析。
+            LoopGuard.Detection detection = loopGuard.detect(
+                    decision, state.decisions(), state.steps());
             if (detection.hit()) {
-                totals.add(plannerUsage[0], plannerUsage[1], plannerModel[0]);
-                publishGuardrail(request, detection, decision, stepIndex);
-                return complete(request, result(AgentRunResult.Status.PAUSED, "", steps,
-                        detection.message(), startedAt, toolCalls, totals,
-                        AgentFailureCode.GUARD_PAUSED));
+                publishGuardrail(request, detection, decision, state.nextStepIndex());
+                return new Termination(AgentFailureCode.GUARD_PAUSED, "", detection.message());
             }
-            decisions.add(decision);
+            state.addDecision(decision);
 
             AgentActionHandler handler;
             try {
                 handler = requireAllowedAction(profile, decision.actionId());
             } catch (IllegalArgumentException exception) {
-                totals.add(plannerUsage[0], plannerUsage[1], plannerModel[0]);
-                return complete(request, result(AgentRunResult.Status.FAILED, "", steps,
-                        exception.getMessage(), startedAt, toolCalls, totals,
-                        AgentFailureCode.ACTION_NOT_ALLOWED));
+                return new Termination(AgentFailureCode.ACTION_NOT_ALLOWED, "",
+                        exception.getMessage());
             }
-            ActionExecutionJournal.Preparation preparation =
-                    executionJournal.prepare(request, decision, handler.action(), stepIndex);
+
+            // 4. 幂等 journal：已完成的写动作直接回放，被拒则暂停。
+            ActionExecutionJournal.Preparation preparation = executionJournal.prepare(
+                    request, decision, handler.action(), state.nextStepIndex());
             if (preparation.replayResult() != null) {
-                totals.add(plannerUsage[0], plannerUsage[1], plannerModel[0]);
                 AgentStepResult replay = preparation.replayResult();
-                totals.addStep(replay);
-                steps.add(replay);
+                state.addReplayStep(replay);
                 notifyStepCompleted(request, replay);
                 continue;
             }
             if (!preparation.proceed()) {
-                totals.add(plannerUsage[0], plannerUsage[1], plannerModel[0]);
-                return complete(request, result(AgentRunResult.Status.PAUSED, "", steps,
-                        preparation.blockedReason(), startedAt, toolCalls, totals,
-                        AgentFailureCode.PREPARE_BLOCKED));
-            }
-            if (requiresApproval(handler, request, decision, stepIndex)) {
-                totals.add(plannerUsage[0], plannerUsage[1], plannerModel[0]);
-                executionJournal.requestApproval(request, decision, handler.action(),
-                        stepIndex, preparation.idempotencyKey());
-                return complete(request, result(AgentRunResult.Status.WAITING_APPROVAL, "", steps,
-                        "动作等待批准: " + decision.actionId(), startedAt, toolCalls, totals,
-                        AgentFailureCode.APPROVAL_WAIT));
+                return new Termination(AgentFailureCode.PREPARE_BLOCKED, "",
+                        preparation.blockedReason());
             }
 
-            // 3. 执行动作；失败作为结构化观察回灌，允许 Planner 改选动作。
+            // 5. 高危动作先落审批再暂停；恢复时从同一步继续，不重放已完成动作。
+            if (requiresApproval(handler, request, decision, state.nextStepIndex())) {
+                executionJournal.requestApproval(request, decision, handler.action(),
+                        state.nextStepIndex(), preparation.idempotencyKey());
+                return new Termination(AgentFailureCode.APPROVAL_WAIT, "",
+                        "动作等待批准: " + decision.actionId());
+            }
+
+            // 6. 执行动作；失败作为结构化观察回灌，允许 Planner 改选动作。
+            int stepIndex = state.nextStepIndex();
             notifyStepStarted(request, decision, stepIndex);
-            AgentStepResult step = withPlannerUsage(
-                    execute(handler, request, decision, stepIndex), plannerUsage, plannerModel[0]);
-            step = outputContracts.apply(step);
-            steps.add(step);
+            AgentStepResult step = outputContracts.apply(
+                    withPlannerUsage(execute(handler, request, decision, stepIndex), call));
+            state.addStep(step, call.promptTokens(), call.completionTokens());
             notifyStepCompleted(request, step);
-            toolCalls += number(step.metadata().get("toolCalls"));
-            totals.addStep(step);
             // 预算仍按「动作步数」计数，避免真实工具次数改变五条 paper 链路的默认预算语义。
-            if (steps.size() > profile.maxToolCalls()) {
-                return complete(request, result(AgentRunResult.Status.BUDGET_EXHAUSTED, "", steps,
-                        "超过最大工具调用预算", startedAt, toolCalls, totals,
-                        AgentFailureCode.TOOL_BUDGET));
+            if (state.stepCount() > profile.maxToolCalls()) {
+                return new Termination(AgentFailureCode.TOOL_BUDGET, "",
+                        "超过最大工具调用预算");
             }
         }
-        // 步预算耗尽：用已收集到的最实质观察做一次「强制收尾」，避免拿到证据却只回[未完成]
-        return complete(request, result(AgentRunResult.Status.BUDGET_EXHAUSTED,
-                bestObservation(steps), steps,
-                "超过最大步骤预算", startedAt, toolCalls, totals, AgentFailureCode.STEP_BUDGET));
+        // 7. 步预算耗尽：用已收集到的最实质观察做一次「强制收尾」，避免只回[未完成]。
+        return new Termination(AgentFailureCode.STEP_BUDGET, bestObservation(state.steps()),
+                "超过最大步骤预算");
+    }
+
+    /** 调一次决策器；本次 Planner usage 无论成败都入账，失败时返回终止结论。 */
+    private Termination decide(AgentRunRequest request, AgentScenarioProfile profile,
+                               DecisionEngine decisionEngine, RunState state, PlannerCall call,
+                               long startedAt) {
+        AgentUsageSink sink = (promptTokens, completionTokens, modelName) -> {
+            call.promptTokens += Math.max(0, promptTokens);
+            call.completionTokens += Math.max(0, completionTokens);
+            if (modelName != null && !modelName.isBlank()) {
+                call.modelName = modelName;
+            }
+        };
+        try {
+            call.decision = decisionEngine.decide(new AgentDecisionContext(
+                    request, profile, state.steps(), state.nextStepIndex(),
+                    System.currentTimeMillis() - startedAt, sink));
+        } catch (Exception exception) {
+            log.warn("决策失败 runId={}: {}", request.context().runId(), exception.getMessage());
+            return new Termination(AgentFailureCode.DECISION_ERROR, "",
+                    "决策失败: " + exception.getMessage());
+        } finally {
+            state.usage().add(call.promptTokens, call.completionTokens, call.modelName);
+        }
+        if (call.decision == null) {
+            return new Termination(AgentFailureCode.DECISION_ERROR, "", "决策器返回空结果");
+        }
+        return null;
     }
 
     /** 取已成功步骤里最实质的观察（跳过回读类动作），作为预算耗尽时的兜底答复。 */
@@ -212,8 +219,7 @@ public class AgentLoop {
                 continue;
             }
             String action = step.actionId() == null ? "" : step.actionId();
-            if ("recall".equals(action) || "read_artifact".equals(action)
-                    || "search_evidence".equals(action)) {
+            if (REPLAY_ACTIONS.contains(action)) {
                 continue;
             }
             String observation = step.observation();
@@ -264,90 +270,48 @@ public class AgentLoop {
         }
     }
 
-    /** 把本轮 Planner usage 合并进动作步骤的元数据。 */
-    private AgentStepResult withPlannerUsage(AgentStepResult step, int[] plannerUsage,
-                                             String plannerModel) {
-        if (plannerUsage[0] == 0 && plannerUsage[1] == 0
-                && (plannerModel == null || plannerModel.isBlank())) {
+    /** 把本轮 Planner usage 合并进动作步骤的元数据，供按步排查。 */
+    private AgentStepResult withPlannerUsage(AgentStepResult step, PlannerCall call) {
+        if (call.promptTokens == 0 && call.completionTokens == 0
+                && (call.modelName == null || call.modelName.isBlank())) {
             return step;
         }
         Map<String, Object> metadata = new LinkedHashMap<>(step.metadata());
-        int promptTokens = number(metadata.get("promptTokens")) + plannerUsage[0];
-        int completionTokens = number(metadata.get("completionTokens")) + plannerUsage[1];
+        int promptTokens = UsageLedger.number(metadata.get("promptTokens")) + call.promptTokens;
+        int completionTokens = UsageLedger.number(metadata.get("completionTokens"))
+                + call.completionTokens;
         metadata.put("promptTokens", promptTokens);
         metadata.put("completionTokens", completionTokens);
         metadata.put("tokenUsage", promptTokens + completionTokens);
-        String modelName = text(metadata.get("modelName"));
-        if (modelName.isBlank() && plannerModel != null && !plannerModel.isBlank()) {
-            modelName = plannerModel;
+        String modelName = UsageLedger.text(metadata.get("modelName"));
+        if (modelName.isBlank() && call.modelName != null && !call.modelName.isBlank()) {
+            modelName = call.modelName;
         }
         metadata.put("modelName", modelName);
         return new AgentStepResult(step.index(), step.actionId(), step.status(),
                 step.observation(), step.errorMessage(), metadata);
     }
 
-    /** 恢复请求是否携带 Run 级 token 基线。 */
-    private boolean hasResumeBaseline(AgentRunRequest request) {
-        return request.parameters().containsKey("resumePromptTokens")
-                || request.parameters().containsKey("resumeCompletionTokens");
-    }
-
-    /** 检查取消、暂停、耗时和 token 预算。 */
-    private AgentRunResult checkInterruption(AgentRunRequest request, List<AgentStepResult> steps,
-                                             long startedAt, int toolCalls, UsageTotals totals) {
-        if (Boolean.TRUE.equals(request.parameters().get("cancelled"))
-                || runControl.isCancelled(request.context().runId())) {
-            return result(AgentRunResult.Status.CANCELLED, "", steps, "运行已取消",
-                    startedAt, toolCalls, totals, AgentFailureCode.CANCELLED);
-        }
-        if (Boolean.TRUE.equals(request.parameters().get("paused"))) {
-            return result(AgentRunResult.Status.PAUSED, "", steps, "运行已暂停",
-                    startedAt, toolCalls, totals, AgentFailureCode.PAUSED_BY_SIGNAL);
-        }
-        long elapsed = System.currentTimeMillis() - startedAt;
-        if (elapsed > longNumber(request.parameters().get("maxDurationMs"), Long.MAX_VALUE)) {
-            return result(AgentRunResult.Status.BUDGET_EXHAUSTED, "", steps, "超过耗时预算",
-                    startedAt, toolCalls, totals, AgentFailureCode.DURATION_BUDGET);
-        }
-        if (Boolean.TRUE.equals(request.parameters().get("enforceTokens"))
-                && totals.tokens() > longNumber(request.parameters().get("maxTokens"), Long.MAX_VALUE)) {
-            return result(AgentRunResult.Status.BUDGET_EXHAUSTED, "", steps, "超过 token 预算",
-                    startedAt, toolCalls, totals, AgentFailureCode.TOKEN_BUDGET);
-        }
-        return null;
-    }
-
-    /** 构造统一运行结果和指标；终止原因同时写历史字符串与契约枚举名。 */
-    private AgentRunResult result(AgentRunResult.Status status, String output,
-                                  List<AgentStepResult> steps, String error, long startedAt,
-                                  int toolCalls, UsageTotals totals, AgentFailureCode failureCode) {
+    /** 统一收口：按终止结论生成指标，补齐 runId / scenario 后通知监听器。 */
+    private AgentRunResult finish(AgentRunRequest request, Termination termination,
+                                  RunState state, long startedAt) {
         Map<String, Object> metrics = new LinkedHashMap<>();
         metrics.put("elapsedMs", System.currentTimeMillis() - startedAt);
-        metrics.put("stepCount", steps.size());
-        metrics.put("toolCalls", toolCalls);
-        metrics.put("tokenUsage", totals.tokens());
-        metrics.put("promptTokens", totals.promptTokens());
-        metrics.put("completionTokens", totals.completionTokens());
-        metrics.put("modelName", totals.modelName());
-        metrics.put("actionCount", steps.size());
-        metrics.put("terminationReason", failureCode.name());
-        metrics.put("failureCode", failureCode.name());
-        return new AgentRunResult(status, output, steps, error, metrics);
-    }
-
-    /** 将数值元数据安全转换为整数。 */
-    private int number(Object value) {
-        return value instanceof Number number ? Math.max(0, number.intValue()) : 0;
-    }
-
-    /** 将配置值安全转换为长整数。 */
-    private long longNumber(Object value, long fallback) {
-        return value instanceof Number number ? Math.max(0, number.longValue()) : fallback;
-    }
-
-    /** 将元数据安全转换为文本。 */
-    private String text(Object value) {
-        return value == null ? "" : String.valueOf(value);
+        metrics.put("stepCount", state.stepCount());
+        metrics.put("toolCalls", state.toolCalls());
+        metrics.put("tokenUsage", state.usage().tokens());
+        metrics.put("promptTokens", state.usage().promptTokens());
+        metrics.put("completionTokens", state.usage().completionTokens());
+        metrics.put("modelName", state.usage().modelName());
+        metrics.put("actionCount", state.stepCount());
+        metrics.put("terminationReason", termination.code().name());
+        metrics.put("failureCode", termination.code().name());
+        metrics.put("runId", request.context().runId());
+        metrics.put("scenario", request.context().scenarioId().name());
+        AgentRunResult result = new AgentRunResult(termination.status(),
+                termination.output(), state.steps(), termination.error(), metrics);
+        notifyRunCompleted(request, result);
+        return result;
     }
 
     /** 通知运行开始。 */
@@ -365,15 +329,9 @@ public class AgentLoop {
         listeners.forEach(listener -> listener.onStepCompleted(request, result));
     }
 
-    /** 通知运行结束并返回结果；补充 runId 供主链路降级交付与排障使用。 */
-    private AgentRunResult complete(AgentRunRequest request, AgentRunResult result) {
-        Map<String, Object> metrics = new LinkedHashMap<>(result.metrics());
-        metrics.put("runId", request.context().runId());
-        metrics.put("scenario", request.context().scenarioId().name());
-        AgentRunResult enriched = new AgentRunResult(
-                result.status(), result.output(), result.steps(), result.errorMessage(), metrics);
-        listeners.forEach(listener -> listener.onRunCompleted(request, enriched));
-        return enriched;
+    /** 通知运行结束。 */
+    private void notifyRunCompleted(AgentRunRequest request, AgentRunResult result) {
+        listeners.forEach(listener -> listener.onRunCompleted(request, result));
     }
 
     /** 守卫命中时发布 GUARDRAIL Span，保留规则、动作与失败码，不回灌指令原文。 */
@@ -399,60 +357,27 @@ public class AgentLoop {
                         "failureCode", AgentFailureCode.GUARD_PAUSED.name())));
     }
 
-    /** 本轮 Run 的 token 与模型名累计。 */
-    private final class UsageTotals {
+    /** 一次 Planner 调用的结果：决策、usage 与模型名，由决策时填充。 */
+    private static final class PlannerCall {
 
+        private AgentDecision decision;
         private int promptTokens;
         private int completionTokens;
         private String modelName = "";
 
-        /** 累加一次模型调用。 */
-        private void add(int prompt, int completion, String model) {
-            promptTokens += Math.max(0, prompt);
-            completionTokens += Math.max(0, completion);
-            if (model != null && !model.isBlank()) {
-                modelName = model;
-            }
+        /** 决策结果。 */
+        private AgentDecision decision() {
+            return decision;
         }
 
-        /** 从已完成 checkpoint 步骤恢复累计。 */
-        private void addSteps(List<AgentStepResult> steps) {
-            for (AgentStepResult step : steps) {
-                int prompt = number(step.metadata().get("promptTokens"));
-                int completion = number(step.metadata().get("completionTokens"));
-                int total = number(step.metadata().get("tokenUsage"));
-                if (total > prompt + completion) {
-                    completion += total - prompt - completion;
-                }
-                add(prompt, completion, text(step.metadata().get("modelName")));
-            }
-        }
-
-        /** 累加动作步骤的 token。 */
-        private void addStep(AgentStepResult step) {
-            add(number(step.metadata().get("promptTokens")),
-                    number(step.metadata().get("completionTokens")),
-                    text(step.metadata().get("modelName")));
-        }
-
-        /** 总 token。 */
-        private int tokens() {
-            return promptTokens + completionTokens;
-        }
-
-        /** 输入 token。 */
+        /** 本次 Planner 输入 token。 */
         private int promptTokens() {
             return promptTokens;
         }
 
-        /** 输出 token。 */
+        /** 本次 Planner 输出 token。 */
         private int completionTokens() {
             return completionTokens;
-        }
-
-        /** 最近一次非空模型名。 */
-        private String modelName() {
-            return modelName;
         }
     }
 }

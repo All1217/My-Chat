@@ -123,7 +123,7 @@ class DefaultAgentRuntimeResumeTest {
             context.usageSink().record(10, 5, "resume-model");
             return AgentDecision.finish("done");
         };
-        WorkflowRunner runner = new WorkflowRunner(List.of(new ChainStrategy(loop, engine)));
+        WorkflowRunner runner = new WorkflowRunner(List.of(new OrchestratorWorkersStrategy(loop, engine)));
         DefaultAgentRuntime runtime = new DefaultAgentRuntime(
                 profiles, runner, qualityPolicies, repository, mock(AgentRunControl.class));
 
@@ -139,7 +139,7 @@ class DefaultAgentRuntimeResumeTest {
     private AgentScenarioProfile profile() {
         return new AgentScenarioProfile(
                 AgentScenarioId.MAIN_CHAT, "test", Set.of("general"), Set.of(),
-                3, 3, "text", "direct", "chain", "ephemeral", "default", "none");
+                3, 3, "text", "direct", "orchestrator-workers", "ephemeral", "default", "none");
     }
 
     /** 创建测试请求。 */

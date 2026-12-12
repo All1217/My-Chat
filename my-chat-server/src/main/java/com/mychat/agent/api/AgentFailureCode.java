@@ -89,4 +89,23 @@ public enum AgentFailureCode {
         }
         return null;
     }
+
+    /**
+     * 对应的运行终态：状态与失败码同源推导，避免调用方再写一份映射。
+     *
+     * <p>{@link #APPROVAL_WAIT} 映射为 {@code WAITING_APPROVAL}，{@link #STEP_BUDGET} 等预算类
+     * 映射为 {@code BUDGET_EXHAUSTED}；{@link #PREPARE_BLOCKED} 与 {@link #PAUSED_BY_SIGNAL}
+     * 保持暂停语义。
+     */
+    public AgentRunResult.Status status() {
+        return switch (this) {
+            case DECISION_FINISH -> AgentRunResult.Status.SUCCEEDED;
+            case DECISION_ERROR, ACTION_NOT_ALLOWED -> AgentRunResult.Status.FAILED;
+            case GUARD_PAUSED, PREPARE_BLOCKED, PAUSED_BY_SIGNAL -> AgentRunResult.Status.PAUSED;
+            case STEP_BUDGET, TOOL_BUDGET, TOKEN_BUDGET, DURATION_BUDGET ->
+                    AgentRunResult.Status.BUDGET_EXHAUSTED;
+            case APPROVAL_WAIT -> AgentRunResult.Status.WAITING_APPROVAL;
+            case CANCELLED -> AgentRunResult.Status.CANCELLED;
+        };
+    }
 }

@@ -117,16 +117,10 @@ class ScenarioWiringSpringTest {
             return new DirectAnswerPolicy();
         }
 
-        /** 两个被现有 Profile 引用的工作流策略。 */
+        /** 唯一的工作流执行器：四个同义策略合并后所有 Profile 都指向它。 */
         @Bean
         WorkflowStrategy orchestratorWorkersStrategy() {
             return strategy("orchestrator-workers");
-        }
-
-        /** 链式策略。 */
-        @Bean
-        WorkflowStrategy chainStrategy() {
-            return strategy("chain");
         }
 
         /** 覆盖全部 allowedActions 的哑动作注册表。 */

@@ -4,16 +4,12 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mychat.agent.api.AgentScenarioProfile;
 import com.mychat.agent.api.AgentStepResult;
 import com.mychat.agent.api.CompletionRequest;
-import com.mychat.agent.context.ContextBudgetPolicy;
-import com.mychat.agent.memory.RunWorkingMemory;
-import com.mychat.agent.memory.WorkingMemoryAssembler;
-import com.mychat.agent.memory.WorkingMemoryStore;
-import com.mychat.agent.memory.WorkingSet;
+import com.mychat.agent.context.ContextPlanner;
 import com.mychat.agent.trace.AgentTraceEvent;
 import com.mychat.agent.trace.AgentTracePublisher;
 import com.mychat.config.AgentMemoryProperties;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import com.mychat.agent.memory.WorkingMemoryAssembler;
+import com.mychat.agent.memory.WorkingMemoryStore;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.chat.client.ResponseEntity;
 import org.springframework.ai.chat.metadata.ChatResponseMetadata;
@@ -31,7 +27,6 @@ import java.util.Map;
 @Component
 public class StructuredDecisionEngine implements DecisionEngine {
 
-    private static final Logger log = LoggerFactory.getLogger(StructuredDecisionEngine.class);
     private static final int MAX_ATTEMPTS = 2;
     /** recall 动作 id：只在场景开放该动作时才把回读参数说明写进提示。 */
     private static final String RECALL_ACTION = "recall";
@@ -68,9 +63,7 @@ public class StructuredDecisionEngine implements DecisionEngine {
     private final AgentTracePublisher tracePublisher;
     private final ObjectMapper objectMapper;
     private final ScenarioCompletionPolicyRegistry completionPolicies;
-    private final AgentMemoryProperties memoryProperties;
-    private final WorkingMemoryStore memoryStore;
-    private final WorkingMemoryAssembler memoryAssembler;
+    private final ContextPlanner contextPlanner;
 
     /** 兼容既有测试/调用方：无完成契约时保持旧行为。 */
     public StructuredDecisionEngine(
@@ -105,9 +98,7 @@ public class StructuredDecisionEngine implements DecisionEngine {
         this.tracePublisher = tracePublisher;
         this.objectMapper = objectMapper;
         this.completionPolicies = completionPolicies;
-        this.memoryProperties = memoryProperties;
-        this.memoryStore = memoryStore;
-        this.memoryAssembler = memoryAssembler;
+        this.contextPlanner = new ContextPlanner(memoryProperties, memoryStore, memoryAssembler);
     }
 
     /** 生成并验证下一步动作；格式错误时补充错误信息重试一次。 */
@@ -145,7 +136,7 @@ public class StructuredDecisionEngine implements DecisionEngine {
 
     /** 调用模型生成结构化载荷；返回决策载荷与本次 prompt 的账本。 */
     private PromptResult requestDecision(AgentDecisionContext context, String validationError) {
-        MemoryView view = memoryView(context);
+        ContextPlanner.Plan view = contextPlanner.plan(context);
         String prompt = """
                 你是通用 Agent Planner。只决定下一步，不要自行调用工具。
                 可用动作：{actions}
@@ -203,7 +194,8 @@ public class StructuredDecisionEngine implements DecisionEngine {
     }
 
     /** 预算提示：剩余步数、token 占用与收尾要求，降低「拿到证据却耗尽预算」。 */
-    private static String budgetGuidance(AgentDecisionContext context, MemoryView view) {
+    private static String budgetGuidance(AgentDecisionContext context,
+                                         ContextPlanner.Plan view) {
         int maxSteps = context.profile().maxSteps();
         int remaining = Math.max(0, maxSteps - (context.nextStepIndex() - 1));
         String tokenHint = tokenBudgetHint(
@@ -249,149 +241,6 @@ public class StructuredDecisionEngine implements DecisionEngine {
                 parameters, false, decision.finalOutput(), decision.reason());
     }
 
-    /** 按配置决定本次 prompt 用 legacy、shadow 还是工作集；异常一律 fail-open。 */
-    private MemoryView memoryView(AgentDecisionContext context) {
-        String legacyContext = modelContext(context);
-        String legacySteps = LegacyStepFormatter.format(context.completedSteps());
-        int legacyChars = legacyContext.length() + legacySteps.length();
-        if (memoryProperties == null || memoryStore == null || memoryAssembler == null) {
-            return legacyView(context, legacyContext, legacySteps, legacyChars);
-        }
-        boolean workingSet = memoryProperties.useWorkingSet(context.profile().scenarioId())
-                && (!memoryProperties.isFirstStepFull() || context.nextStepIndex() > 1);
-        boolean shadow = memoryProperties.useShadow(context.profile().scenarioId());
-        if (!workingSet && !shadow) {
-            return legacyView(context, legacyContext, legacySteps, legacyChars);
-        }
-        BuildResult built = buildWorkingSet(context);
-        if (built.set() == null) {
-            MemoryView legacy = legacyView(context, legacyContext, legacySteps, legacyChars);
-            Map<String, Object> metadata = new LinkedHashMap<>(legacy.metadata());
-            if (!built.degraded()) {
-                metadata.put("memoryEmpty", true);
-            }
-            return new MemoryView(legacyContext, legacySteps, metadata, null);
-        }
-        WorkingSet working = built.set();
-        if (workingSet) {
-            String steps = "（步骤已并入运行工作集）";
-            return new MemoryView(working.text(), steps,
-                    metadata("working-set", working.text().length() + steps.length(),
-                            working.text().length(), legacyChars, false, working),
-                    working.text());
-        }
-        return new MemoryView(legacyContext, legacySteps,
-                metadata("shadow", legacyChars, working.text().length(), legacyChars,
-                        false, working), null);
-    }
-
-    /** 装配工作集；空记忆返回空结果（非降级），装配失败返回 degraded。 */
-    private BuildResult buildWorkingSet(AgentDecisionContext context) {
-        try {
-            String runId = context.request().context().runId();
-            RunWorkingMemory memory = memoryStore.load(runId);
-            if (memory.size() == 0 && memory.recent().isEmpty()) {
-                return new BuildResult(null, false);
-            }
-            if (memory.recent().isEmpty()) {
-                rebuildRecent(memory, context.completedSteps(),
-                        memoryProperties.getTailSteps());
-            }
-            WorkingSet set = memoryAssembler.assemble(
-                    context.request().context(), context.profile(), memory,
-                    context.nextStepIndex(),
-                    ContextBudgetPolicy.workingMemory(
-                            memoryProperties.budgetFor(context.profile().scenarioId())),
-                    memoryProperties.getTailSteps());
-            return new BuildResult(set, false);
-        } catch (RuntimeException exception) {
-            log.warn("装配运行工作集失败，回落 legacy: {}", exception.getMessage());
-            return new BuildResult(null, true);
-        }
-    }
-
-    /** 恢复/驱逐后用 completedSteps 重建最近窗口，避免 resume 后少一截。 */
-    private static void rebuildRecent(RunWorkingMemory memory,
-                                      List<AgentStepResult> completedSteps, int tailSteps) {
-        if (completedSteps == null || completedSteps.isEmpty()) {
-            return;
-        }
-        int limit = Math.max(1, tailSteps);
-        int from = Math.max(0, completedSteps.size() - limit);
-        for (int index = from; index < completedSteps.size(); index++) {
-            AgentStepResult step = completedSteps.get(index);
-            memory.addRecent(new RunWorkingMemory.RecentStep(step.index(), step.actionId(),
-                    step.status().name(), step.observation()));
-        }
-    }
-
-    /** legacy 视图 + 主聊天首步 token 账本（由 Assembly 通过 request.parameters 传入）。 */
-    private MemoryView legacyView(AgentDecisionContext context, String ctx,
-                                  String steps, int chars) {
-        Map<String, Object> metadata = new LinkedHashMap<>(
-                metadata("legacy", chars, 0, chars, false));
-        Object tokens = context.request().parameters().get("contextTokens");
-        Object budget = context.request().parameters().get("contextTokenBudget");
-        if (tokens instanceof Number number) {
-            metadata.put("plannerTokens", number.intValue());
-        }
-        if (budget instanceof Number number) {
-            metadata.put("plannerTokenBudget", number.intValue());
-        }
-        return new MemoryView(ctx, steps, metadata, null);
-    }
-
-    /** 构造 legacy 视图。 */
-    private static MemoryView legacy(String context, String steps, int chars) {
-        return new MemoryView(context, steps,
-                metadata("legacy", chars, 0, chars, false), null);
-    }
-
-    /** 账本只记长度、裁剪原因与指纹，不记正文。 */
-    private static Map<String, Object> metadata(String mode, int plannerChars,
-                                                int workingChars, int legacyChars,
-                                                boolean degraded) {
-        return metadata(mode, plannerChars, workingChars, legacyChars, degraded, null);
-    }
-
-    /** 带工作集诊断的账本。 */
-    private static Map<String, Object> metadata(String mode, int plannerChars,
-                                                int workingChars, int legacyChars,
-                                                boolean degraded, WorkingSet working) {
-        Map<String, Object> metadata = new LinkedHashMap<>();
-        metadata.put("memoryMode", mode);
-        metadata.put("plannerChars", plannerChars);
-        metadata.put("plannerWorkingChars", workingChars);
-        metadata.put("plannerLegacyChars", legacyChars);
-        if (working != null) {
-            metadata.put("memoryFingerprint", working.fingerprint());
-            metadata.put("memoryOriginalChars", working.budgetReport().originalChars());
-            metadata.put("memoryRetainedChars", working.budgetReport().retainedChars());
-            String truncated = working.budgetReport().entries().stream()
-                    .filter(entry -> entry.truncated())
-                    .map(entry -> entry.slot())
-                    .distinct()
-                    .collect(java.util.stream.Collectors.joining(","));
-            if (!truncated.isBlank()) {
-                metadata.put("memoryTruncatedSlots", truncated);
-            }
-            if (working.budgetReport().originalChars() > 0) {
-                metadata.put("compressionRatio", Math.round(
-                        (double) working.budgetReport().retainedChars()
-                                / working.budgetReport().originalChars() * 1000.0) / 1000.0);
-                metadata.put("compressionStrategy", "tail-aware");
-            }
-            // token 口径：字符字段保留兼容，新增 token 预算/占用便于监测
-            if (working.tokens() > 0) {
-                metadata.put("plannerTokens", working.tokens());
-                metadata.put("plannerTokenBudget", working.tokenBudget());
-            }
-        }
-        if (degraded) {
-            metadata.put("memoryDegraded", true);
-        }
-        return metadata;
-    }
 
     /** 把本次模型调用的 usage 与模型名回传给调用方；缺失时按 0 记录。 */
     private void recordUsage(AgentDecisionContext context, ChatResponse response) {
@@ -444,14 +293,6 @@ public class StructuredDecisionEngine implements DecisionEngine {
         return "";
     }
 
-    /** 优先使用 ContextBundle 渲染文本，Demo 请求回退原始 input。 */
-    private String modelContext(AgentDecisionContext context) {
-        Object rendered = context.request().parameters().get("contextText");
-        return rendered != null && !String.valueOf(rendered).isBlank()
-                ? String.valueOf(rendered)
-                : context.request().input();
-    }
-
     /** 发布不含模型 reasoning 和系统提示的模型 Span。 */
     private void publishTrace(AgentDecisionContext context, String traceId,
                               AgentStepResult.Status status, String output,
@@ -477,15 +318,6 @@ public class StructuredDecisionEngine implements DecisionEngine {
     /** 一次 prompt 渲染结果：载荷 + 账本 + Worker 摘要。 */
     private record PromptResult(DecisionPayload payload, Map<String, Object> metadata,
                                 String workerBrief) {
-    }
-
-    /** 装配结果：工作集或空/降级。 */
-    private record BuildResult(WorkingSet set, boolean degraded) {
-    }
-
-    /** 本次发送的上下文/步骤文本；workerBrief 仅工作集模式非空。 */
-    private record MemoryView(String context, String steps, Map<String, Object> metadata,
-                              String workerBrief) {
     }
 
     /** Structured Output 载荷。 */

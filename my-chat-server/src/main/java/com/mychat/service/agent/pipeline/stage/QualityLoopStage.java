@@ -7,6 +7,8 @@ import com.mychat.agent.api.PublicProgressEvent;
 import com.mychat.agent.quality.MainChatQualityPolicy;
 import com.mychat.agent.runtime.ScenarioProfileRegistry;
 import com.mychat.agent.tool.ChatClientProfileFactory;
+import com.mychat.agent.trace.AgentTraceEvent;
+import com.mychat.agent.trace.AgentTracePublisher;
 import com.mychat.entity.dto.EvaluateOptimizeRequest;
 import com.mychat.service.agent.pipeline.ChatTurnContext;
 import com.mychat.service.agent.pipeline.ChatTurnEmitter;
@@ -22,6 +24,9 @@ import org.springframework.util.StringUtils;
 import reactor.core.publisher.Mono;
 import reactor.core.scheduler.Schedulers;
 
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 /**
@@ -39,19 +44,34 @@ public class QualityLoopStage implements ChatTurnStage {
     private final MainChatQualityPolicy qualityPolicy;
     private final ChatClientProfileFactory clientFactory;
     private final ScenarioProfileRegistry profileRegistry;
+    private final AgentTracePublisher tracePublisher;
 
-    /** 注入质量服务、工作区以及 MAIN_CHAT Profile 客户端。 */
+    /** 兼容既有测试/调用方：无 Trace 发布器时不落 EVALUATOR span。 */
     public QualityLoopStage(
             AgentEvaluatorOptimizerService agentEvaluatorOptimizerService,
             WorkspaceUtil workspaceUtil,
             MainChatQualityPolicy qualityPolicy,
             ChatClientProfileFactory clientFactory,
             ScenarioProfileRegistry profileRegistry) {
+        this(agentEvaluatorOptimizerService, workspaceUtil, qualityPolicy, clientFactory,
+                profileRegistry, null);
+    }
+
+    /** 注入质量服务、工作区、MAIN_CHAT Profile 客户端与 Trace 发布器。 */
+    @org.springframework.beans.factory.annotation.Autowired
+    public QualityLoopStage(
+            AgentEvaluatorOptimizerService agentEvaluatorOptimizerService,
+            WorkspaceUtil workspaceUtil,
+            MainChatQualityPolicy qualityPolicy,
+            ChatClientProfileFactory clientFactory,
+            ScenarioProfileRegistry profileRegistry,
+            AgentTracePublisher tracePublisher) {
         this.agentEvaluatorOptimizerService = agentEvaluatorOptimizerService;
         this.workspaceUtil = workspaceUtil;
         this.qualityPolicy = qualityPolicy;
         this.clientFactory = clientFactory;
         this.profileRegistry = profileRegistry;
+        this.tracePublisher = tracePublisher;
     }
 
     /**
@@ -124,6 +144,7 @@ public class QualityLoopStage implements ChatTurnStage {
                     "质量检查失败", "未产生质量检查结果", 0);
         }
         emitQualityLoopSteps(ctx, eoResult);
+        publishEvaluatorSpans(ctx, eoResult);
         if (eoResult != null) {
             String summary = "\n\n（写盘质量环："
                     + (eoResult.isPassed() ? "已通过" : "未完全通过")
@@ -155,6 +176,46 @@ public class QualityLoopStage implements ChatTurnStage {
                             : last ? "质量检查未通过" : "按反馈修订",
                     obs, 0);
             i++;
+        }
+    }
+
+    /** 把质量环每轮落成 EVALUATOR Span，使评估过程在 agent_run_step 中可见。 */
+    private void publishEvaluatorSpans(ChatTurnContext ctx, EvaluateOptimizeResultVO eoResult) {
+        if (tracePublisher == null || eoResult == null || eoResult.getRounds() == null
+                || ctx.getRunContext() == null) {
+            // 没有 Run 上下文时落库会撞外键，直接跳过比留下噪音日志更清楚
+            return;
+        }
+        String runId = ctx.getRunContext().runId();
+        List<EvaluateOptimizeRoundVO> rounds = eoResult.getRounds();
+        try {
+            for (int index = 0; index < rounds.size(); index++) {
+                EvaluateOptimizeRoundVO detail = rounds.get(index);
+                boolean last = index == rounds.size() - 1;
+                // 与 NDJSON 语义对齐：非末轮未通过表示「按反馈修订」，只有末轮未通过才算失败
+                boolean failed = !detail.isEvaluationPass() && last;
+                Map<String, Object> metadata = new LinkedHashMap<>();
+                metadata.put("round", index + 1);
+                metadata.put("evaluationPass", detail.isEvaluationPass());
+                metadata.put("ruleCheckPassed", detail.isRuleCheckPassed());
+                metadata.put("scenario", AgentScenarioId.MAIN_CHAT.name());
+                tracePublisher.publish(new AgentTraceEvent(
+                        runId,
+                        runId + "-eval-" + (index + 1),
+                        null,
+                        AgentTraceEvent.Type.EVALUATOR,
+                        failed ? AgentStepResult.Status.FAILED : AgentStepResult.Status.SUCCEEDED,
+                        "evaluator",
+                        "",
+                        failed ? "未通过" : detail.isEvaluationPass() ? "通过" : "按反馈修订",
+                        List.of(),
+                        0,
+                        failed ? "质量检查未通过" : null,
+                        metadata));
+            }
+        } catch (RuntimeException exception) {
+            // 评估落库失败不影响已经产出的用户可见摘要
+            log.warn("发布 EVALUATOR span 失败 runId={}: {}", runId, exception.getMessage());
         }
     }
 

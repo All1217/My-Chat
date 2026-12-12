@@ -24,7 +24,7 @@ public final class InterviewerScenario implements AgentScenarioDeclaration {
             .maxToolCalls(4)
             .outputType("interview_assessment")
             .answerPolicy("interview-score")
-            .workflowStrategy("chain")
+            .workflowStrategy("orchestrator-workers")
             .memoryPolicy("isolated-conversation")
             .contextPolicy("interviewer")
             .qualityPolicy("score-review")

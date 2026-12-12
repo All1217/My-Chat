@@ -24,7 +24,7 @@ public final class PaperWarehouseAnalystScenario implements AgentScenarioDeclara
             .maxToolCalls(8)
             .outputType("text")
             .answerPolicy("paper-warehouse-analyst")
-            .workflowStrategy("chain")
+            .workflowStrategy("orchestrator-workers")
             .memoryPolicy("ephemeral")
             .contextPolicy("paper-warehouse-analyst")
             .qualityPolicy("none")

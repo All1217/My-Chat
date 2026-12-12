@@ -24,7 +24,7 @@ public final class RoleplayScenario implements AgentScenarioDeclaration {
             .maxToolCalls(1)
             .outputType("text")
             .answerPolicy("roleplay")
-            .workflowStrategy("chain")
+            .workflowStrategy("orchestrator-workers")
             .memoryPolicy("isolated-conversation")
             .contextPolicy("roleplay")
             .qualityPolicy("none")

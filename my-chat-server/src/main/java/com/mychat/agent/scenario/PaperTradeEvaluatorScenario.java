@@ -24,7 +24,7 @@ public final class PaperTradeEvaluatorScenario implements AgentScenarioDeclarati
             .maxToolCalls(10)
             .outputType("stage_eval_batch")
             .answerPolicy("paper-trade-evaluator")
-            .workflowStrategy("chain")
+            .workflowStrategy("orchestrator-workers")
             .memoryPolicy("ephemeral")
             .contextPolicy("paper-trade-evaluator")
             .qualityPolicy("none")

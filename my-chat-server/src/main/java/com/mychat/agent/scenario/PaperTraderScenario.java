@@ -24,7 +24,7 @@ public final class PaperTraderScenario implements AgentScenarioDeclaration {
             .maxToolCalls(8)
             .outputType("trade_decision_batch")
             .answerPolicy("paper-trader")
-            .workflowStrategy("chain")
+            .workflowStrategy("orchestrator-workers")
             .memoryPolicy("ephemeral")
             .contextPolicy("paper-trader")
             .qualityPolicy("score-review")

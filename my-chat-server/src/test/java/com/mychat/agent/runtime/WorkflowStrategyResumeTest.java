@@ -49,14 +49,14 @@ class WorkflowStrategyResumeTest {
     void abstractLoopStrategyShouldForwardCompletedSteps() {
         AgentLoop loop = mock(AgentLoop.class);
         DecisionEngine decisionEngine = mock(DecisionEngine.class);
-        WorkflowRunner runner = new WorkflowRunner(List.of(new ChainStrategy(loop, decisionEngine)));
+        WorkflowRunner runner = new WorkflowRunner(List.of(new OrchestratorWorkersStrategy(loop, decisionEngine)));
         AgentRunRequest request = request();
         AgentScenarioProfile profile = profile();
         List<AgentStepResult> steps = List.of(step());
         AgentRunResult expected = result();
         when(loop.run(request, profile, decisionEngine, steps)).thenReturn(expected);
 
-        AgentRunResult actual = runner.run("chain", request, profile, steps);
+        AgentRunResult actual = runner.run("orchestrator-workers", request, profile, steps);
 
         assertThat(actual).isSameAs(expected);
         verify(loop).run(request, profile, decisionEngine, steps);
@@ -66,7 +66,7 @@ class WorkflowStrategyResumeTest {
     private AgentScenarioProfile profile() {
         return new AgentScenarioProfile(
                 AgentScenarioId.MAIN_CHAT, "test", Set.of("general"), Set.of(),
-                3, 3, "text", "direct", "chain", "ephemeral", "default", "none");
+                3, 3, "text", "direct", "orchestrator-workers", "ephemeral", "default", "none");
     }
 
     /** 创建测试请求。 */

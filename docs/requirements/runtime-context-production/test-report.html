@@ -192,8 +192,25 @@
 </section>
 
 <section>
-  <h2>六、结论、置信度与遗留风险</h2>
-  <p><strong>结论：通过（有条件）。</strong>执行 10 条，10 条通过；首轮暴露的 D1（recall 空句柄守卫误伤）与 D2（token 指标缺场景/首步记账）已修复，重启后复测通过；补充用例 B6 又暴露 D3（search_evidence 无命中后重复检索触发守卫），已修复待重启复测。自动可执行子集已全部通过；补充验证 B5（越界 offset 回列合法区间）、B6（无命中正常收尾）、E4（失败后同会话继续正常）均通过。其余清单项需造数/故障注入/legacy 切换，不在本报告执行范围内。</p>
+  <section>
+  <h2>四·补：第三轮 mock 配置矩阵（2026-12-12）</h2>
+  <p>为覆盖“改配置 + 重启”类用例，使用本地 OpenAI 兼容 mock（脚本化决策，见 <code>harness/</code>），临时把 <code>llm_model</code> 指向 mock 后重启验证；结束后已恢复 DB 行与配置并关闭服务。</p>
+  <table>
+    <thead><tr><th>场景</th><th>配置</th><th>结果</th><th>证据</th></tr></thead>
+    <tbody>
+      <tr><td>多步工作集</td><td>默认 24000</td><td>step2 <code>memoryMode=working-set</code>、<code>plannerTokenBudget=24000</code>、run SUCCEEDED</td><td>run main-6e83dde5</td></tr>
+      <tr><td>20 万字证据压缩</td><td>默认 24000</td><td>原文 200,783 → 保留 102,649 字；prompt 104,609 字；尾部标记保留；<code>compressionRatio=0.511</code>、<code>strategy=tail-aware</code></td><td>run main-00a9e141 / main-64…（C1/C6）</td></tr>
+      <tr><td>极小预算</td><td><code>MAIN_CHAT=1000</code></td><td>保留 1,448 字；prompt 3,455 字；答复 SUCCEEDED</td><td>run main… / mock promptSizes</td></tr>
+      <tr><td>legacy 回滚</td><td><code>mode=legacy</code></td><td>MODEL span 无 <code>plannerTokens/budget</code>；链路 SUCCEEDED；已恢复 working-set</td><td>run mock-chat-7</td></tr>
+      <tr><td>步预算耗尽</td><td>默认 24000</td><td>兜底内容非空，但 UI 仍以「[未完成]」开头 → E2 仅部分通过</td><td>run main-1ce9a347</td></tr>
+    </tbody>
+  </table>
+  <div class="note">
+    mock 只验证上下文装配/预算/回读链路，不代表真实模型答复质量；DB 临时指向 mock 属测试操作，已 restore 回 <code>https://api.deepseek.com</code>。
+  </div>
+</section>
+<h2>六、结论、置信度与遗留风险</h2>
+  <p><strong>结论：通过（有条件）。</strong>执行 10 条，10 条通过；首轮暴露的 D1（recall 空句柄守卫误伤）与 D2（token 指标缺场景/首步记账）已修复，重启后复测通过；补充用例 B6 又暴露 D3（search_evidence 无命中后重复检索触发守卫），已修复待重启复测。自动可执行子集与 mock 配置矩阵均已通过（含 A6/A7/A8/C1/C6/J1）；E2 兜底内容非空但 UI 仍以「[未完成]」开头，属产品呈现待定。剩余需人工配合的是真实模型 Key 的完整回归与需要造数/故障注入的组。</p>
   <ul>
     <li><strong>置信度：中等偏高。</strong>核心链路有 DB+指标强证据；但超长输入（1 万字）未跑、recall 分页头未单独验证、日志文件未落盘（仅 IDEA 控制台），且 <code>plannerTokens</code> 数值被 MCP 脱敏，只有聚合指标可读。</li>
     <li><strong>环境差异：</strong>测试使用真实模型（用户 IDEA 注入 Key）与本机 PG；未验证生产配置与慢网络。</li>

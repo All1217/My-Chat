@@ -341,6 +341,12 @@ public class StructuredDecisionEngine implements DecisionEngine {
             if (!truncated.isBlank()) {
                 metadata.put("memoryTruncatedSlots", truncated);
             }
+            if (working.budgetReport().originalChars() > 0) {
+                metadata.put("compressionRatio", Math.round(
+                        (double) working.budgetReport().retainedChars()
+                                / working.budgetReport().originalChars() * 1000.0) / 1000.0);
+                metadata.put("compressionStrategy", "tail-aware");
+            }
             // token 口径：字符字段保留兼容，新增 token 预算/占用便于监测
             if (working.tokens() > 0) {
                 metadata.put("plannerTokens", working.tokens());

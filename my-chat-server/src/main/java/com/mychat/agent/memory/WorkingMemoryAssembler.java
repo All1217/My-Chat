@@ -136,8 +136,17 @@ public class WorkingMemoryAssembler {
                     ContextBlock.Role.USER, "memory", 90, 0, fact.text(), null,
                     ContextItem.Trust.DIRECT, fact.stepIndex()));
         }
+        List<RunWorkingMemory.RecentStep> recent = memory.recent();
+        if (tailSteps > 0 && recent.size() > tailSteps) {
+            recent = recent.subList(recent.size() - tailSteps, recent.size());
+        }
+        // 最近步骤有全文观察，优先于产物区的摘要；同一步骤不再重复注入产物摘要
+        java.util.Set<Integer> recentSteps = recent.stream()
+                .map(RunWorkingMemory.RecentStep::index)
+                .collect(java.util.stream.Collectors.toSet());
         for (MemoryItem artifact : memory.activeNewest(MemoryKind.ARTIFACT)) {
-            if (!seenText.add(artifact.text())) {
+            if (recentSteps.contains(artifact.stepIndex())
+                    || !seenText.add(artifact.text())) {
                 continue;
             }
             items.add(new ContextItem(artifact.memKey(), ContextItem.Kind.EVIDENCE,
@@ -154,17 +163,8 @@ public class WorkingMemoryAssembler {
         if (StringUtils.hasText(discarded)) {
             items.add(ContextItem.of("run.discarded", ContextItem.Kind.ERROR, 70, discarded));
         }
-        List<RunWorkingMemory.RecentStep> recent = memory.recent();
-        if (tailSteps > 0 && recent.size() > tailSteps) {
-            recent = recent.subList(recent.size() - tailSteps, recent.size());
-        }
-        // 产物区已带全文的步骤不再进「最近步骤」，避免同一观察在上下文出现两次
-        java.util.Set<Integer> artifactSteps = memory.activeNewest(MemoryKind.ARTIFACT).stream()
-                .map(MemoryItem::stepIndex)
-                .filter(java.util.Objects::nonNull)
-                .collect(java.util.stream.Collectors.toSet());
         for (RunWorkingMemory.RecentStep step : recent) {
-            if (artifactSteps.contains(step.index()) || !seenText.add(step.observation())) {
+            if (!seenText.add(step.observation())) {
                 continue;
             }
             int age = Math.max(0, nextStepIndex - step.index());

@@ -242,8 +242,22 @@
     <strong>新缺陷 D5（重复观察）已修复：</strong><code>WorkingMemoryAssembler</code> 在 token 装配时按「产物步骤号 + 观察正文」去重，避免同一证据同时出现在产物区与最近步骤。单测覆盖产物/最近步骤重复与产物重复。
   </div>
 </section>
+<section>
+  <h2>四·补4：第六轮 证据可见性 / 并发 / 配置校验（2026-12-12）</h2>
+  <table>
+    <thead><tr><th>场景</th><th>结果</th><th>证据</th></tr></thead>
+    <tbody>
+      <tr><td>B2 中证据（4101 字）</td><td>发现「产物摘要挤掉最近全文」：修复后 decision2 prompt 6,677 字含全文，0 次 recall</td><td>mock promptSizes</td></tr>
+      <tr><td>G5 10 并发会话</td><td>10 个并发单步聊天全部 SUCCEEDED</td><td>10 个 NDJSON done=SUCCEEDED</td></tr>
+      <tr><td>H5 预算配置非法</td><td><code>MAIN_CHAT=-1</code> 启动失败：<code>agent.context.scenario-budgets 非法</code></td><td>启动日志</td></tr>
+    </tbody>
+  </table>
+  <div class="note">
+    <strong>修复：</strong>token 工作集现在优先使用「最近步骤的全文观察」，同一步骤的产物摘要不再注入；无最近步骤的旧产物仍保留摘要。单测覆盖产物+最近步骤去重与产物重复去重。
+  </div>
+</section>
 <h2>六、结论、置信度与遗留风险</h2>
-  <p><strong>结论：通过（有条件）。</strong>执行 10 条，10 条通过；首轮暴露的 D1（recall 空句柄守卫误伤）与 D2（token 指标缺场景/首步记账）已修复，重启后复测通过；补充用例 B6 又暴露 D3（search_evidence 无命中后重复检索触发守卫），已修复待重启复测。自动可执行子集与 mock 配置矩阵均已通过（含 A1/A2/A4(部分)/A6/A7/A8/B3/B8/C1/C3/C6/C8/D1/D3/D4/D5/D6/J1，压测清单 33 项已勾）；明确未实现/需产品决策：D7 TTL、A9 shadow 对比账本、E1 token 级低预算提示、E2 兜底内容呈现方式、A4 pinned 超配额策略。真实模型质量回归仍需人工 Key。</p>
+  <p><strong>结论：通过（有条件）。</strong>执行 10 条，10 条通过；首轮暴露的 D1（recall 空句柄守卫误伤）与 D2（token 指标缺场景/首步记账）已修复，重启后复测通过；补充用例 B6 又暴露 D3（search_evidence 无命中后重复检索触发守卫），已修复待重启复测。自动可执行子集与 mock 配置矩阵均已通过（含 A1/A2/A4(部分)/A6/A7/A8/B3/B8/C1/C3/C6/C8/D1/D3/D4/D5/D6/J1，压测清单 38 项已勾）；明确未实现/需产品决策：D7 TTL、A9 shadow 对比账本、E1 token 级低预算提示、E2 兜底内容呈现方式、A4 pinned 超配额策略。真实模型质量回归仍需人工 Key。</p>
   <ul>
     <li><strong>置信度：中等偏高。</strong>核心链路有 DB+指标强证据；但超长输入（1 万字）未跑、recall 分页头未单独验证、日志文件未落盘（仅 IDEA 控制台），且 <code>plannerTokens</code> 数值被 MCP 脱敏，只有聚合指标可读。</li>
     <li><strong>环境差异：</strong>测试使用真实模型（用户 IDEA 注入 Key）与本机 PG；未验证生产配置与慢网络。</li>

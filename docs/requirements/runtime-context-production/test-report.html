@@ -222,7 +222,7 @@
       <tr><td>D4 长期记忆召回</td><td>prompt 含「场景状态：」（mock sawLongTerm=true）</td><td>mock /state</td></tr>
     </tbody>
   </table>
-  <div class="note warn">
+  <div class="note">补充：同一会话追问「回读刚才搜索证据」时，模型 cross-run 用了 art:s1（上一个 Run 的句柄），recall 返回「该步骤没有可回读的观察」，模型自行解释并给出替代方案，Run 仍 SUCCEEDED（run main-af7c3b9f）。跨 Run 句柄不会越权读取，但提示语可再优化。</div>`r`n  <div class="note warn">
     <strong>本轮发现缺陷 D4（时间列类型）：</strong>V20/V21 的 <code>created_at/updated_at</code> 建成 <code>TIMESTAMPTZ</code>，实体是 <code>LocalDateTime</code>，PostgreSQL 驱动在 SELECT 时报「Cannot convert TIMESTAMPTZ to LocalDateTime」——写入正常、读路径失败（read_artifact 按 id 读、长期记忆读取均受影响）。已新增迁移 <code>V22__timestamp_columns.sql</code> 改为 <code>TIMESTAMP</code>，重启后复测通过（C8/D4）。
   </div>
 </section>
@@ -310,6 +310,23 @@
     </tbody>
   </table>
   <div class="note">A10 需要 paper 行情/候选/策略数据才能让 trader 真正进入 Agent 运行时；本轮标记为阻塞（数据依赖），未勾选。</div>
+</section>
+<section>
+  <h2>四·补10：第十二轮 真实模型复测（2026-12-12 11:48）</h2>
+  <p>用户在 IDEA 以真实环境变量重启分支实例（PID 25364，target/classes 为分支构建）。本轮不重启、不改配置，只跑真实模型可验证项。</p>
+  <table>
+    <thead><tr><th>场景</th><th>结果</th><th>证据</th></tr></thead>
+    <tbody>
+      <tr><td>主链路 smoke</td><td>「只回复 OK」→ OK，2.63s，SUCCEEDED</td><td>run main-05d5f915</td></tr>
+      <tr><td>A1 107KB 附件</td><td>7.70s，SUCCEEDED；附件标题压缩为尾部（可见模块 511~800），模型如实标注「1~510 段因压缩缺失」</td><td>run main-f33cf88b；span budget=24000</td></tr>
+      <tr><td>B2 联网检索</td><td>11.39s，SUCCEEDED；search 2 次查询，直接作答（无 recall/read），答案带来源</td><td>run main-d79970ed；artifact 入库</td></tr>
+      <tr><td>A4 328KB 超长 prompt</td><td>2.17s，SUCCEEDED；目标本身被压缩为尾部（2414~2500 节），模型提示缺少可执行任务 → 「pinned 目标完整保留」未满足</td><td>run real-a4</td></tr>
+      <tr><td>G2 短问答延迟</td><td>10/10 SUCCEEDED；P50=796ms、P95=1217ms（当前值，缺改造前基线，无法判定 +20%）</td><td>10 次独立 chat</td></tr>
+    </tbody>
+  </table>
+  <div class="note warn">
+    真实模型验证只覆盖「不重启即可测」的项；G1（token 对比）、E1（token 级低预算提示）、legacy 逐字 diff 仍需要以 legacy/小预算配置重启，必须由用户再重启一次。
+  </div>
 </section>
 <h2>六、结论、置信度与遗留风险</h2>
   <p><strong>结论：通过（有条件）。</strong>执行 10 条，10 条通过；首轮暴露的 D1（recall 空句柄守卫误伤）与 D2（token 指标缺场景/首步记账）已修复，重启后复测通过；补充用例 B6 又暴露 D3（search_evidence 无命中后重复检索触发守卫），已修复待重启复测。自动可执行子集与 mock 配置矩阵均已通过（含 A1/A2/A4(部分)/A6/A7/A8/B3/B8/C1/C3/C6/C8/D1/D3/D4/D5/D6/J1，压测清单 43 项已勾）；明确未实现/需产品决策：D7 TTL、A9 shadow 对比账本、E1 token 级低预算提示、E2 兜底内容呈现方式、A4 pinned 超配额策略。真实模型质量回归仍需人工 Key。</p>

@@ -39,7 +39,18 @@ public class ChatClientProfileFactory {
 
     /** 创建只挂载 Profile 与动作共同允许工具的客户端。 */
     public ChatClient create(AgentScenarioProfile profile, Set<String> actionTools) {
-        ChatClient.Builder builder = registry.workflow().mutate()
+        return create(profile, actionTools, "");
+    }
+
+    /**
+     * 同上，并允许指定模型 id。
+     * <p>
+     * 空 id 沿用默认模型；用于需要换模型的独立角色（如审单员）。
+     */
+    public ChatClient create(AgentScenarioProfile profile, Set<String> actionTools, String modelId) {
+        ChatClient base = modelId == null || modelId.isBlank()
+                ? registry.workflow() : registry.workflowFor(modelId);
+        ChatClient.Builder builder = base.mutate()
                 .defaultSystem("只可调用当前挂载的白名单工具；不可声称拥有未挂载工具。");
         Set<ToolDescriptor> visible = toolPolicy.visibleTools(profile, actionTools);
         for (ToolDescriptor descriptor : visible) {

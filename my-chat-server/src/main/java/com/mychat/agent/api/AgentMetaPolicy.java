@@ -14,7 +14,8 @@ public record AgentMetaPolicy(
         ReflectionPolicy reflectionPolicy,
         int reflectionVetoLimit,
         EvidenceContract evidenceContract,
-        CalibrationProfile calibrationProfile) {
+        CalibrationProfile calibrationProfile,
+        String reviewerScenario) {
 
     /** 自治档位。 */
     public enum Mode {
@@ -57,7 +58,7 @@ public record AgentMetaPolicy(
     public static AgentMetaPolicy off() {
         return new AgentMetaPolicy(Mode.OFF, BudgetPolicy.FIXED, 0, 0,
                 StopAuthority.CODE_FIRST, ReflectionPolicy.NONE, 0,
-                EvidenceContract.NONE, CalibrationProfile.DEFAULT);
+                EvidenceContract.NONE, CalibrationProfile.DEFAULT, "");
     }
 
     /** 规范化空值与非法值，避免半开配置。 */
@@ -72,6 +73,7 @@ public record AgentMetaPolicy(
         ceilingSteps = Math.max(0, ceilingSteps);
         maxMetaCalls = Math.max(0, maxMetaCalls);
         reflectionVetoLimit = Math.max(0, reflectionVetoLimit);
+        reviewerScenario = reviewerScenario == null ? "" : reviewerScenario.trim();
     }
 
     /** 是否启用元认知（含影子模式）。 */
@@ -101,6 +103,7 @@ public record AgentMetaPolicy(
         private int reflectionVetoLimit;
         private EvidenceContract evidenceContract = EvidenceContract.NONE;
         private CalibrationProfile calibrationProfile = CalibrationProfile.DEFAULT;
+        private String reviewerScenario = "";
 
         /** 设置自治档位。 */
         public Builder mode(Mode value) {
@@ -156,11 +159,17 @@ public record AgentMetaPolicy(
             return this;
         }
 
+        /** 设置交付前评审使用的独立场景；空串表示走单次模型评审。 */
+        public Builder reviewerScenario(String value) {
+            this.reviewerScenario = value;
+            return this;
+        }
+
         /** 产出不可变声明。 */
         public AgentMetaPolicy build() {
             return new AgentMetaPolicy(mode, budgetPolicy, ceilingSteps, maxMetaCalls,
                     stopAuthority, reflectionPolicy, reflectionVetoLimit,
-                    evidenceContract, calibrationProfile);
+                    evidenceContract, calibrationProfile, reviewerScenario);
         }
     }
 }

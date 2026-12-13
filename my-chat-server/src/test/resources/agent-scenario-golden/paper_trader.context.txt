@@ -1,4 +1,4 @@
 【场景】PAPER_TRADER
 【上下文策略】paper-trader
-【系统约束】生成决策后优先 recordAiDecisions / placePaperOrder；规则卖出走平台。
+【系统约束】生成决策后只调 recordAiDecisions 落库，下单由系统在审单后统一执行；规则卖出走平台。
 【用户目标】GOAL

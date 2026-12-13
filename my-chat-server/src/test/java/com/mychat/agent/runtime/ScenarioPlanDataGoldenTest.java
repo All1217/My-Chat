@@ -30,7 +30,8 @@ class ScenarioPlanDataGoldenTest {
             String scenario = profile.scenarioId().name();
             // plan2 新增场景没有 plan1 快照；8 个既有场景缺文件必须失败
             if (profile.scenarioId() == AgentScenarioId.WORKSPACE_AUDIT
-                    || profile.scenarioId() == AgentScenarioId.CONTRACT_REVIEW) {
+                    || profile.scenarioId() == AgentScenarioId.CONTRACT_REVIEW
+                    || profile.scenarioId() == AgentScenarioId.PAPER_TRADE_REVIEW) {
                 continue;
             }
             compareOrWrite(scenario, "guidance", ScenarioPlanRules.guidance(profile));

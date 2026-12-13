@@ -57,10 +57,10 @@ class AgentProfileIsolationTest {
                 .doesNotContain("paper-note", "file", "shell", "mcp", "paper-stage",
                         "paper-decision-write", "paper-trade-exec");
         assertThat(trader.allowedTools())
-                .contains("paper-decision", "paper-decision-write", "paper-trade-exec",
+                .contains("paper-decision", "paper-decision-write",
                         "paper-run", "paper-market", "paper-strategy")
-                .doesNotContain("paper-stage", "paper-note", "paper-note-batch", "file", "shell", "mcp",
-                        "web-search", "mcp-crawler");
+                .doesNotContain("paper-stage", "paper-note", "paper-note-batch", "file", "shell",
+                        "mcp", "web-search", "mcp-crawler", "paper-trade-exec");
         assertThat(analyst.allowedActions()).contains("paper_warehouse_analyze", "general");
         assertThat(analyst.allowedTools())
                 .contains("paper-market", "paper-research-feed", "paper-strategy",

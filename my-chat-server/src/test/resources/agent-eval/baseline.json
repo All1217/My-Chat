@@ -175,6 +175,14 @@
   "tokens" : 50,
   "degraded" : false
 }, {
+  "id" : "paper-trade-review-001",
+  "status" : "SUCCEEDED",
+  "failureCode" : "DECISION_FINISH",
+  "steps" : 1,
+  "toolCalls" : 1,
+  "tokens" : 120,
+  "degraded" : false
+}, {
   "id" : "paper-trader-empty-001",
   "status" : "SUCCEEDED",
   "failureCode" : "DECISION_FINISH",

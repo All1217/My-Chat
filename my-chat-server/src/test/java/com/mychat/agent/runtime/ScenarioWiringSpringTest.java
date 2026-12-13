@@ -147,6 +147,10 @@ class ScenarioWiringSpringTest {
             }
             ToolCatalog catalog = mock(ToolCatalog.class);
             when(catalog.ids()).thenReturn(ids);
+            // 审单校验会读工具副作用等级，替身统一返回只读描述
+            when(catalog.require(org.mockito.ArgumentMatchers.anyString())).thenReturn(
+                    new com.mychat.agent.tool.ToolDescriptor("stub", "test",
+                            com.mychat.agent.api.AgentAction.SideEffectLevel.READ_ONLY, null));
             return catalog;
         }
 

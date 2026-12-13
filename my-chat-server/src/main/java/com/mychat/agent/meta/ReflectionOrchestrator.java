@@ -1,23 +1,35 @@
 package com.mychat.agent.meta;
 
 import com.mychat.agent.api.AgentMetaPolicy;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Component;
+import org.springframework.util.StringUtils;
 
 import java.util.List;
 
 /**
- * 交付前反思：先跑确定性硬规则，再交给模型按 rubric 评审。
+ * 交付前反思：先跑确定性硬规则，再交给评审。
  * <p>
- * 确定性规则能拦住的（空交付、证据句柄不存在）不花一次模型调用。
+ * 评审有两种形态：Profile 声明了独立审单场景时走真实 Run（换模型、只读工具）；
+ * 否则退回单次结构化评审。确定性规则能拦住的（空交付、证据句柄不存在）不花模型调用。
  */
 @Component
 public class ReflectionOrchestrator {
 
     private final MetaAssessmentClient client;
+    private final ObjectProvider<ReviewerAgentClient> reviewer;
 
-    /** 注入自评客户端。 */
-    public ReflectionOrchestrator(MetaAssessmentClient client) {
+    /** 注入单次评审客户端与可选审单 Agent。 */
+    @org.springframework.beans.factory.annotation.Autowired
+    public ReflectionOrchestrator(MetaAssessmentClient client,
+                                  ObjectProvider<ReviewerAgentClient> reviewer) {
         this.client = client;
+        this.reviewer = reviewer;
+    }
+
+    /** 兼容既有测试装配：无审单 Agent 时退回单次评审。 */
+    public ReflectionOrchestrator(MetaAssessmentClient client) {
+        this(client, null);
     }
 
     /**
@@ -48,10 +60,18 @@ public class ReflectionOrchestrator {
                         "引用了不存在的证据句柄: " + String.join(", ", missing));
             }
         }
-        // 3. 语义评审
+        // 3. 语义评审：优先走独立审单场景，不可用时回落单次评审
         String subjectText = subject == null ? draft : subject.content();
         String kind = subject == null ? "TEXT_ANSWER" : subject.kind().name();
         String rubric = ReflectionRubricBuilder.build(ctx.profile(), plan, gaps);
+        ReviewerAgentClient reviewerAgent = reviewer == null ? null : reviewer.getIfAvailable();
+        if (reviewerAgent != null && StringUtils.hasText(meta.reviewerScenario())) {
+            Outcome outcome = reviewerAgent.review(meta.reviewerScenario(), subjectText,
+                    rubric, ctx);
+            if (outcome != null) {
+                return outcome;
+            }
+        }
         MetaAssessmentClient.ReviewResult reviewed = client.evaluate(
                 rubric, kind, subjectText, evidenceDigest(ctx));
         if (reviewed == null) {

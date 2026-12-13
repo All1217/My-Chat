@@ -83,7 +83,10 @@ class ActionScenarioBindingTest {
         when(codec.parseRaw(any())).thenReturn(
                 new PaperTradeDecisionCodec.Batch("{\"decisions\":[]}", 0));
         PaperTraderActionHandler handler = new PaperTraderActionHandler(
-                capability, mock(ChatClient.class), new ObjectMapper(), codec,
+                capability,
+                new com.mychat.agent.runtime.StructuredOutputRepairService(
+                        new ObjectMapper(), mock(ChatClient.class)),
+                new ObjectMapper(), codec,
                 mock(PaperAiDecisionMapper.class));
 
         assertBinding(handler, capability, AgentScenarioId.MARKET_ANALYSIS);

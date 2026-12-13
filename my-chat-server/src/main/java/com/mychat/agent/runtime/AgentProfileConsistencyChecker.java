@@ -1,5 +1,6 @@
 package com.mychat.agent.runtime;
 
+import com.mychat.agent.api.AgentAction;
 import com.mychat.agent.api.AgentMetaPolicy;
 import com.mychat.agent.api.AgentScenarioDeclaration;
 import com.mychat.agent.api.AgentScenarioId;
@@ -64,7 +65,7 @@ public class AgentProfileConsistencyChecker {
                         "场景 " + profile.scenarioId()
                                 + " 的 workflowStrategy 未注册: " + profile.workflowStrategy());
             }
-            validateMeta(profile);
+            validateMeta(profile, profiles, toolCatalog);
         }
 
         // 2. 动作声明的工具组必须已登记，避免工具在运行期才报不存在
@@ -104,7 +105,8 @@ public class AgentProfileConsistencyChecker {
     }
 
     /** 元认知声明的启动期校验：防止半开配置在运行期才暴露。 */
-    private static void validateMeta(AgentScenarioProfile profile) {
+    private static void validateMeta(AgentScenarioProfile profile,
+                                     ScenarioProfileRegistry profiles, ToolCatalog toolCatalog) {
         AgentMetaPolicy meta = profile.meta();
         if (meta == null || !meta.enabled()) {
             return;
@@ -134,6 +136,35 @@ public class AgentProfileConsistencyChecker {
                 && meta.reflectionVetoLimit() < 1) {
             throw new IllegalStateException("场景 " + profile.scenarioId()
                     + " 的 PRE_DELIVERY 反思需要 reflectionVetoLimit >= 1");
+        }
+        validateReviewer(profile, meta, profiles, toolCatalog);
+    }
+
+    /** 独立审单场景必须存在、不能是自身、且只能用只读工具。 */
+    private static void validateReviewer(AgentScenarioProfile profile, AgentMetaPolicy meta,
+                                         ScenarioProfileRegistry profiles, ToolCatalog toolCatalog) {
+        String reviewer = meta.reviewerScenario();
+        if (reviewer == null || reviewer.isBlank()) {
+            return;
+        }
+        if (reviewer.trim().equals(profile.scenarioId().name())) {
+            throw new IllegalStateException("场景 " + profile.scenarioId()
+                    + " 的 reviewerScenario 不能指向自身");
+        }
+        AgentScenarioId reviewerId;
+        try {
+            reviewerId = AgentScenarioId.valueOf(reviewer.trim());
+        } catch (IllegalArgumentException exception) {
+            throw new IllegalStateException("场景 " + profile.scenarioId()
+                    + " 的 reviewerScenario 未登记: " + reviewer, exception);
+        }
+        AgentScenarioProfile reviewerProfile = profiles.require(reviewerId);
+        for (String toolId : reviewerProfile.allowedTools()) {
+            if (toolCatalog.require(toolId).sideEffectLevel()
+                    != AgentAction.SideEffectLevel.READ_ONLY) {
+                throw new IllegalStateException("审单场景 " + reviewerId
+                        + " 只能使用只读工具，发现: " + toolId);
+            }
         }
     }
 

@@ -42,17 +42,17 @@ class AgentRuntimeControllerTest {
     private final MockMvc mockMvc = MockMvcBuilders.standaloneSetup(
             new AgentRuntimeController(repository, queryService, runtime, profiles)).build();
 
-    /** 场景目录：10 行，字段齐全，不返回 prompt 正文。 */
+    /** 场景目录：11 行，字段齐全，不返回 prompt 正文。 */
     @Test
     void shouldListScenarios() throws Exception {
         mockMvc.perform(get("/ai/agent/scenarios"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.length()").value(10))
+                .andExpect(jsonPath("$.data.length()").value(11))
                 .andExpect(jsonPath("$.data[0].id").value("MAIN_CHAT"))
                 .andExpect(jsonPath("$.data[0].maxSteps").value(6))
                 .andExpect(jsonPath("$.data[0].smokeCaseId").value("main-normal-001"))
                 .andExpect(jsonPath("$.data[0].hasSystemConstraint").value(false))
-                .andExpect(jsonPath("$.data[9].id").value("CONTRACT_REVIEW"));
+                .andExpect(jsonPath("$.data[10].id").value("PAPER_TRADE_REVIEW"));
     }
 
     /** Run 列表。 */

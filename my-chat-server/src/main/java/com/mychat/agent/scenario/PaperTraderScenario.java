@@ -19,7 +19,7 @@ public final class PaperTraderScenario implements AgentScenarioDeclaration {
             .builder(AgentScenarioId.PAPER_TRADER)
             .version("phase5-v1")
             .allowedActions(Set.of("paper_trade_review", "general", "recall"))
-            .allowedTools(Set.of("paper-decision", "paper-decision-write", "paper-trade-exec",
+            .allowedTools(Set.of("paper-decision", "paper-decision-write",
                     "paper-run", "paper-market", "paper-strategy"))
             .maxSteps(5)
             .maxToolCalls(8)
@@ -29,7 +29,7 @@ public final class PaperTraderScenario implements AgentScenarioDeclaration {
             .memoryPolicy("ephemeral")
             .contextPolicy("paper-trader")
             .qualityPolicy("score-review")
-            .systemConstraint("生成决策后优先 recordAiDecisions / placePaperOrder；规则卖出走平台。")
+            .systemConstraint("生成决策后只调 recordAiDecisions 落库，下单由系统在审单后统一执行；规则卖出走平台。")
             .plannerGuidance("""
                     【PAPER 强制规则】
                     1. 必须先调用动作 paper_trade_review；批次 JSON / 等级变更只能出现在该动作 observation 或写工具中。
@@ -38,7 +38,7 @@ public final class PaperTraderScenario implements AgentScenarioDeclaration {
                     """)
             .finalOutputLimit(200)
             .meta(AgentMetaPolicy.builder()
-                    .mode(AgentMetaPolicy.Mode.SHADOW)
+                    .mode(AgentMetaPolicy.Mode.ACTIVE)
                     .budgetPolicy(AgentMetaPolicy.BudgetPolicy.ADAPTIVE)
                     .ceilingSteps(8)
                     .maxMetaCalls(3)
@@ -46,6 +46,7 @@ public final class PaperTraderScenario implements AgentScenarioDeclaration {
                     .reflectionPolicy(AgentMetaPolicy.ReflectionPolicy.PRE_DELIVERY)
                     .reflectionVetoLimit(1)
                     .evidenceContract(AgentMetaPolicy.EvidenceContract.CLAIM_CITED)
+                    .reviewerScenario(AgentScenarioId.PAPER_TRADE_REVIEW.name())
                     .build())
             .build();
 

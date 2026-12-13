@@ -25,6 +25,10 @@ public class ChatClientRegistry {
     private final Object lock = new Object();
     private volatile Cached cached;
 
+    /** 按模型 id 缓存的编排客户端；用于需要换模型的独立角色（如审单员）。 */
+    private final java.util.Map<String, ChatClient> modelClients =
+            new java.util.concurrent.ConcurrentHashMap<>();
+
     /** 直接读 Mapper，避免与 LlmModelService 循环依赖。 */
     public ChatClientRegistry(LlmModelMapper llmModelMapper,
                               ChatModelFactory chatModelFactory,
@@ -49,9 +53,39 @@ public class ChatClientRegistry {
         return current().workflow;
     }
 
+    /**
+     * 指定模型 id 的编排客户端；空 id、未找到或已停用时回落默认模型。
+     * <p>
+     * 用于让某个角色（如审单员）故意使用与主 Agent 不同的模型。
+     */
+    public ChatClient workflowFor(String llmModelId) {
+        if (llmModelId == null || llmModelId.isBlank()) {
+            return workflow();
+        }
+        ChatClient exists = modelClients.get(llmModelId);
+        if (exists != null) {
+            return exists;
+        }
+        LlmModel row;
+        try {
+            row = llmModelMapper.selectById(llmModelId);
+        } catch (Exception exception) {
+            log.warn("读取指定模型失败，回落默认：{}", exception.getMessage());
+            return workflow();
+        }
+        if (row == null || !Boolean.TRUE.equals(row.getEnabled())) {
+            log.warn("指定模型不可用 id={}，回落默认模型", llmModelId);
+            return workflow();
+        }
+        ChatClient built = assembler.workflow(chatModelFactory.build(row));
+        modelClients.put(llmModelId, built);
+        return built;
+    }
+
     /** 默认切换或默认行关键字段变更后丢弃缓存。 */
     public void evict() {
         cached = null;
+        modelClients.clear();
         log.info("ChatClient 缓存已清空，下次调用按新默认重建");
     }
 

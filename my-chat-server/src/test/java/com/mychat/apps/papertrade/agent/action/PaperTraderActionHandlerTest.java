@@ -7,6 +7,7 @@ import com.mychat.agent.api.AgentScenarioId;
 import com.mychat.agent.api.AgentStepResult;
 import com.mychat.agent.capability.ProfileToolCapability;
 import com.mychat.agent.runtime.AgentDecision;
+import com.mychat.agent.runtime.StructuredOutputRepairService;
 import com.mychat.apps.papertrade.agent.PaperTradeDecisionCodec;
 import com.mychat.apps.papertrade.trader.entity.po.PaperAiDecision;
 import com.mychat.apps.papertrade.trader.mapper.PaperAiDecisionMapper;
@@ -15,12 +16,10 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-import org.springframework.ai.chat.client.ChatClient;
 
 import java.math.BigDecimal;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
@@ -34,7 +33,7 @@ class PaperTraderActionHandlerTest {
     @Mock
     private ProfileToolCapability capability;
     @Mock
-    private ChatClient workflowChatClient;
+    private StructuredOutputRepairService repairService;
     @Mock
     private PaperAiDecisionMapper decisionMapper;
 
@@ -42,7 +41,7 @@ class PaperTraderActionHandlerTest {
 
     @BeforeEach
     void setUp() {
-        handler = new PaperTraderActionHandler(capability, workflowChatClient,
+        handler = new PaperTraderActionHandler(capability, repairService,
                 new ObjectMapper(), new PaperTradeDecisionCodec(new ObjectMapper()),
                 decisionMapper);
     }

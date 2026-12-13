@@ -58,11 +58,13 @@ public class DefaultMetaCognition implements MetaCognition {
         return resolver.active(profile);
     }
 
-    /** 建立包络并把 Run 状态登记进内存表。 */
+    /** 建立包络；只有该场景真正启用时才登记内存状态，否则所有接缝短路。 */
     @Override
     public BudgetEnvelope envelope(AgentRunRequest request, AgentScenarioProfile profile) {
         BudgetEnvelope envelope = BudgetEnvelope.of(profile);
-        runs.computeIfAbsent(request.context().runId(), id -> new RunMeta(envelope));
+        if (resolver.active(profile)) {
+            runs.computeIfAbsent(request.context().runId(), id -> new RunMeta(envelope));
+        }
         return envelope;
     }
 

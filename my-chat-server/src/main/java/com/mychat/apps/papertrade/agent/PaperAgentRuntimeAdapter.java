@@ -8,6 +8,7 @@ import com.mychat.agent.api.AgentScenarioId;
 import com.mychat.agent.api.AgentStepResult;
 import com.mychat.agent.runtime.ScenarioAgentService;
 import com.mychat.agent.runtime.StructuredOutputRepairService;
+import com.mychat.apps.papertrade.PaperTradeProperties;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
 
@@ -24,17 +25,31 @@ public class PaperAgentRuntimeAdapter {
     private final StructuredOutputRepairService repairService;
     private final ObjectMapper objectMapper;
     private final PaperTradeDecisionCodec decisionCodec;
+    private final PaperTradeProperties properties;
 
-    /** 注入多场景入口、JSON 编解码器和交易决策编解码器。 */
+    /** 注入多场景入口、JSON 编解码器、交易决策编解码器与重试配置。 */
+    @org.springframework.beans.factory.annotation.Autowired
+    public PaperAgentRuntimeAdapter(
+            ScenarioAgentService scenarioAgentService,
+            StructuredOutputRepairService repairService,
+            ObjectMapper objectMapper,
+            PaperTradeDecisionCodec decisionCodec,
+            PaperTradeProperties properties) {
+        this.scenarioAgentService = scenarioAgentService;
+        this.repairService = repairService;
+        this.objectMapper = objectMapper;
+        this.decisionCodec = decisionCodec;
+        this.properties = properties;
+    }
+
+    /** 兼容既有测试装配：重试配置取默认值。 */
     public PaperAgentRuntimeAdapter(
             ScenarioAgentService scenarioAgentService,
             StructuredOutputRepairService repairService,
             ObjectMapper objectMapper,
             PaperTradeDecisionCodec decisionCodec) {
-        this.scenarioAgentService = scenarioAgentService;
-        this.repairService = repairService;
-        this.objectMapper = objectMapper;
-        this.decisionCodec = decisionCodec;
+        this(scenarioAgentService, repairService, objectMapper, decisionCodec,
+                new PaperTradeProperties());
     }
 
     /** 执行搜集员只读 Agent。 */
@@ -42,9 +57,11 @@ public class PaperAgentRuntimeAdapter {
         return call(AgentScenarioId.PAPER_RESEARCH, input, businessRef, asyncJobId);
     }
 
-    /** 执行交易员建议 Agent（可写决策/下单工具）。 */
+    /** 执行交易员建议 Agent（可写决策/下单工具）；重试策略由 runtime 执行。 */
     public Outcome trader(String input, String businessRef, String asyncJobId) {
-        return call(AgentScenarioId.PAPER_TRADER, input, businessRef, asyncJobId);
+        return call(AgentScenarioId.PAPER_TRADER, input, businessRef, asyncJobId,
+                new ScenarioAgentService.Retry(
+                        properties.getAiRetryMaxAttempts(), properties.getAiRetryBackoffMs()));
     }
 
     /** 交易评估员：产出 StageEvalBatch。 */
@@ -136,6 +153,12 @@ public class PaperAgentRuntimeAdapter {
     /** 调用通用 Runtime；失败或截断时尽量从观察抢救可落库批次。 */
     private Outcome call(
             AgentScenarioId scenarioId, String input, String businessRef, String asyncJobId) {
+        return call(scenarioId, input, businessRef, asyncJobId, ScenarioAgentService.Retry.NONE);
+    }
+
+    /** 带重试策略的场景调用；重试由 runtime 执行，业务不再自己写循环。 */
+    private Outcome call(AgentScenarioId scenarioId, String input, String businessRef,
+                         String asyncJobId, ScenarioAgentService.Retry retry) {
         long started = System.nanoTime();
         Map<String, Object> attributes = asyncJobId == null || asyncJobId.isBlank()
                 ? Map.of()
@@ -149,7 +172,8 @@ public class PaperAgentRuntimeAdapter {
                         businessRef,
                         null,
                         "输出必须符合场景 outputType Schema，且证据可追溯。",
-                        attributes));
+                        attributes,
+                        retry));
         long elapsedMs = (System.nanoTime() - started) / 1_000_000L;
         String agentRunId = String.valueOf(result.metrics().getOrDefault("runId", ""));
         Typed typed = resolveTyped(scenarioId, result);
@@ -161,7 +185,15 @@ public class PaperAgentRuntimeAdapter {
                 typed.json(),
                 observations,
                 trace(result, elapsedMs, agentRunId, typed.partial()),
-                agentRunId);
+                agentRunId,
+                attemptsOf(result),
+                String.valueOf(result.metrics().getOrDefault("metaStopReason", "")));
+    }
+
+    /** 从 metrics 读实际尝试次数；缺失按 1 次。 */
+    private static int attemptsOf(AgentRunResult result) {
+        Object value = result.metrics().get("scenarioAttempts");
+        return value instanceof Number number ? Math.max(1, number.intValue()) : 1;
     }
 
     /** 优先解析正式输出；失败则从观察抢救，仍失败抛类型化异常。 */
@@ -378,7 +410,24 @@ public class PaperAgentRuntimeAdapter {
     private record Typed(String json, boolean partial) {
     }
 
-    /** Agent 兼容结果。 */
-    public record Outcome(String answer, String observations, String traceJson, String agentRunId) {
+    /** Agent 兼容结果；attempts 为实际尝试次数，metaStopReason 为元认知裁决原因。 */
+    public record Outcome(String answer, String observations, String traceJson, String agentRunId,
+                          int attempts, String metaStopReason) {
+
+        /** 兼容 4 参构造：未携带尝试次数时按 1 次处理。 */
+        public Outcome(String answer, String observations, String traceJson, String agentRunId) {
+            this(answer, observations, traceJson, agentRunId, 1, "");
+        }
+
+        /** 兼容 5 参构造：无元认知裁决。 */
+        public Outcome(String answer, String observations, String traceJson, String agentRunId,
+                       int attempts) {
+            this(answer, observations, traceJson, agentRunId, attempts, "");
+        }
+
+        /** 是否被审单否决且已用尽返工次数。 */
+        public boolean reviewRejected() {
+            return "EVAL_VETO_EXHAUSTED".equals(metaStopReason);
+        }
     }
 }

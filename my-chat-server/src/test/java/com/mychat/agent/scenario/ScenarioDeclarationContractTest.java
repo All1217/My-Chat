@@ -26,7 +26,9 @@ class ScenarioDeclarationContractTest {
             AgentScenarioProfile profile = declaration.profile();
             String scenario = profile.scenarioId().name().toLowerCase();
             if (profile.scenarioId() == com.mychat.agent.api.AgentScenarioId.WORKSPACE_AUDIT
-                    || profile.scenarioId() == com.mychat.agent.api.AgentScenarioId.CONTRACT_REVIEW) {
+                    || profile.scenarioId() == com.mychat.agent.api.AgentScenarioId.CONTRACT_REVIEW
+                    || profile.scenarioId()
+                    == com.mychat.agent.api.AgentScenarioId.PAPER_TRADE_REVIEW) {
                 continue;
             }
             assertThat(normalize(ScenarioPlanRules.guidance(profile)))

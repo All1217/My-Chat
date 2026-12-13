@@ -32,7 +32,7 @@ class ScenarioProfileContractTest {
         assertThat(legacy(profile(AgentScenarioId.PAPER_RESEARCH))).isEqualTo(
                 "PAPER_RESEARCH|phase5-v1|general,paper_research,recall|mcp-crawler,paper-market,paper-note-batch,paper-research-feed,paper-strategy,web-search|8|10|research_card_batch|paper-research|orchestrator-workers|ephemeral|paper-research|explicit-rubric");
         assertThat(legacy(profile(AgentScenarioId.PAPER_TRADER))).isEqualTo(
-                "PAPER_TRADER|phase5-v1|general,paper_trade_review,recall|paper-decision,paper-decision-write,paper-market,paper-run,paper-strategy,paper-trade-exec|5|8|trade_decision_batch|paper-trader|orchestrator-workers|ephemeral|paper-trader|score-review");
+                "PAPER_TRADER|phase5-v1|general,paper_trade_review,recall|paper-decision,paper-decision-write,paper-market,paper-run,paper-strategy|5|8|trade_decision_batch|paper-trader|orchestrator-workers|ephemeral|paper-trader|score-review");
         assertThat(legacy(profile(AgentScenarioId.PAPER_WAREHOUSE_ANALYST))).isEqualTo(
                 "PAPER_WAREHOUSE_ANALYST|phase5-v1|general,paper_warehouse_analyze,recall|paper-market,paper-note,paper-research-feed,paper-strategy,web-search|4|8|text|paper-warehouse-analyst|orchestrator-workers|ephemeral|paper-warehouse-analyst|none");
         assertThat(legacy(profile(AgentScenarioId.PAPER_TRADE_EVALUATOR))).isEqualTo(

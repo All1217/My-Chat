@@ -9,17 +9,13 @@ import com.mychat.agent.action.ActionPromptSupport;
 import com.mychat.agent.capability.ProfileToolCapability;
 import com.mychat.agent.runtime.AgentActionHandler;
 import com.mychat.agent.runtime.AgentDecision;
+import com.mychat.agent.runtime.StructuredOutputRepairService;
 import com.mychat.apps.papertrade.agent.PaperTradeDecisionCodec;
 import com.mychat.apps.papertrade.agent.TradeDecisionBatch;
 import com.mychat.apps.papertrade.trader.entity.po.PaperAiDecision;
 import com.mychat.apps.papertrade.trader.mapper.PaperAiDecisionMapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.ai.chat.client.ChatClient;
-import org.springframework.ai.chat.client.ResponseEntity;
-import org.springframework.ai.chat.metadata.Usage;
-import org.springframework.ai.chat.model.ChatResponse;
-import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
 
@@ -34,22 +30,27 @@ public class PaperTraderActionHandler implements AgentActionHandler {
 
     private static final Logger log = LoggerFactory.getLogger(PaperTraderActionHandler.class);
     private static final int TRANSCRIPT_TAIL = 8000;
+    /** 收批次时的 Schema 规则；与 TradeDecisionBatch 契约一致。 */
+    private static final String SCHEMA_RULES = """
+            TradeDecisionBatch.decisions[] 含 action/symbol/quantity/confidence/reasoning/
+            riskFlags/manualReview/evidenceRefs；evidenceRefs 必须是字符串数组；
+            没有决策时 decisions 为空数组。""";
 
     private final ProfileToolCapability capability;
-    private final ChatClient workflowChatClient;
+    private final StructuredOutputRepairService repairService;
     private final ObjectMapper objectMapper;
     private final PaperTradeDecisionCodec codec;
     private final PaperAiDecisionMapper decisionMapper;
 
-    /** 注入工具执行器、结构化客户端、决策编解码器与落库查询。 */
+    /** 注入工具执行器、结构化归纳服务、决策编解码器与落库查询。 */
     public PaperTraderActionHandler(
             ProfileToolCapability capability,
-            @Qualifier("agentWorkflowChatClient") ChatClient workflowChatClient,
+            StructuredOutputRepairService repairService,
             ObjectMapper objectMapper,
             PaperTradeDecisionCodec codec,
             PaperAiDecisionMapper decisionMapper) {
         this.capability = capability;
-        this.workflowChatClient = workflowChatClient;
+        this.repairService = repairService;
         this.objectMapper = objectMapper;
         this.codec = codec;
         this.decisionMapper = decisionMapper;
@@ -66,10 +67,10 @@ public class PaperTraderActionHandler implements AgentActionHandler {
                 AgentAction.SideEffectLevel.REVERSIBLE_WRITE);
     }
 
-    /** 动作挂载的工具组。 */
+    /** 动作挂载的工具组；下单工具已移除，执行统一由交易轮在审单后做。 */
     @Override
     public Set<String> toolGroups() {
-        return Set.of("paper-decision", "paper-decision-write", "paper-trade-exec",
+        return Set.of("paper-decision", "paper-decision-write",
                 "paper-run", "paper-market", "paper-strategy");
     }
 
@@ -79,7 +80,7 @@ public class PaperTraderActionHandler implements AgentActionHandler {
         String message = ActionPromptSupport.message(request, decision) + """
 
                 【输出约束】
-                优先 recordAiDecisions(runId, decisionsJson)，再对需下单的决策 placePaperOrder(decisionId)。
+                优先调用 recordAiDecisions(runId, decisionsJson) 落库决策；不要自行下单。
                 同时可在观察中输出 TradeDecisionBatch JSON：{"decisions":[...]} 供兜底。
                 没有决策时输出 {"decisions":[]}，不要输出散文。
                 完整批次只出现在本动作结果/工具中，不要依赖 Planner finalOutput。
@@ -88,8 +89,7 @@ public class PaperTraderActionHandler implements AgentActionHandler {
                 request.context().scenarioId(),
                 request,
                 message,
-                Set.of("paper-decision", "paper-decision-write", "paper-trade-exec",
-                        "paper-run", "paper-market", "paper-strategy"),
+                toolGroups(),
                 stepIndex);
         String runId = request.context().businessRef();
         PaperTradeDecisionCodec.Batch batch = codec.parseRaw(reply.content());
@@ -129,32 +129,14 @@ public class PaperTraderActionHandler implements AgentActionHandler {
                 .orderByAsc(PaperAiDecision::getCreatedAt));
     }
 
-    /** 原始观察不是批次时，用无工具客户端再收一次；失败则返回空批次。 */
+    /** 原始观察不是批次时，用 runtime 的归纳服务再收一次；失败则返回空批次。 */
     private CoerceResult coerceBatch(String runId, String raw) {
         try {
-            ResponseEntity<ChatResponse, TradeDecisionBatch> response = workflowChatClient.prompt()
-                    .user(user -> user.text("""
-                            把下面的工具对话收成 TradeDecisionBatch。
-                            只保留对话里已经出现的决策，不新增标的、价格或数量。
-                            没有可执行决策时，返回 {"decisions":[]}。
-
-                            {transcript}
-                            """)
-                            .param("transcript", tail(raw)))
-                    .call()
-                    .responseEntity(TradeDecisionBatch.class);
-            ChatResponse chatResponse = response.getResponse();
-            Usage usage = chatResponse == null || chatResponse.getMetadata() == null
-                    ? null : chatResponse.getMetadata().getUsage();
-            int promptTokens = usage == null || usage.getPromptTokens() == null
-                    ? 0 : usage.getPromptTokens();
-            int completionTokens = usage == null || usage.getCompletionTokens() == null
-                    ? 0 : usage.getCompletionTokens();
-            String modelName = chatResponse == null || chatResponse.getMetadata() == null
-                    || chatResponse.getMetadata().getModel() == null
-                    ? "" : chatResponse.getMetadata().getModel();
-            return new CoerceResult(codec.fromBatch(response.getEntity()),
-                    promptTokens, completionTokens, modelName);
+            StructuredOutputRepairService.Distilled<TradeDecisionBatch> distilled =
+                    repairService.distill(tail(raw), TradeDecisionBatch.class, SCHEMA_RULES);
+            return new CoerceResult(codec.fromBatch(distilled.value()),
+                    distilled.promptTokens(), distilled.completionTokens(),
+                    distilled.modelName());
         } catch (RuntimeException exception) {
             log.warn("交易观察收成批次失败 runId={}: {}", runId, exception.getMessage());
             return new CoerceResult(null, 0, 0, "");

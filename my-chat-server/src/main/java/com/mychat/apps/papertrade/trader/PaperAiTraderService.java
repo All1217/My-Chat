@@ -206,15 +206,18 @@ public class PaperAiTraderService {
             gate.setBestEtfSymbol(ctx.bestEtfSymbol());
             gate.setCash(ctx.cash());
 
-            // 3. 调模型并逐条过闸门；只对「无任何 AI 写入」的可重试失败做有限重试
+            // 3. 调模型并逐条过闸门；重试已上移 runtime，这里只处理结果
             PaperStrategy strategy = strategyService.requireDefault();
             int aiBaseline = countAiDecisions(run.getId());
             PaperAgentRuntimeAdapter.Outcome outcome = callAgentWithRetry(
-                    trace, strategy.getContent(), ctx.contextJson(), run.getId(), run.getJobId(), aiBaseline);
+                    trace, strategy.getContent(), ctx.contextJson(), run.getId(), run.getJobId());
             String raw = outcome.answer();
             run.setRawResponse(raw);
             trace.bindAgentRun(outcome.agentRunId());
             trace.ok(PaperWorkflowStep.AI_REVIEW_AND_DECIDE, "agentRunId=" + outcome.agentRunId());
+            // 审单否决：BUY 决策转人工，不允许自动下单
+            boolean reviewBlocked = outcome.reviewRejected();
+            trace.extra("reviewBlocked", reviewBlocked);
 
             List<RawDecision> parsed = parseTypedDecisions(raw);
             trace.ok(PaperWorkflowStep.VALIDATE_DECISIONS, "decisions=" + parsed.size());
@@ -229,6 +232,7 @@ public class PaperAiTraderService {
                                 .eq(PaperAiDecision::getRunId, run.getId())
                                 .eq(PaperAiDecision::getExecStatus, PaperAiDecision.EXEC_PENDING));
                 for (PaperAiDecision d : pending) {
+                    applyReviewBlock(d, reviewBlocked);
                     processDecision(d, gate, PaperOrder.SOURCE_AI);
                     if (PaperAiDecision.EXEC_EXECUTED.equals(d.getExecStatus())) {
                         refreshGateBook(gate);
@@ -241,6 +245,7 @@ public class PaperAiTraderService {
                 for (RawDecision rd : parsed) {
                     PaperAiDecision d = toDecision(run.getId(), rd);
                     d.setSource(PaperAiDecision.SOURCE_AI);
+                    applyReviewBlock(d, reviewBlocked);
                     decisionMapper.insert(d);
                     if (outsidePool(d, ctx.candidateSymbols())) {
                         d.setExecStatus(PaperAiDecision.EXEC_SKIPPED);
@@ -385,32 +390,13 @@ public class PaperAiTraderService {
         }
     }
 
-    /** 调用交易员 Agent；仅对「本轮无 AI 写入」的可重试失败做有限重试。 */
+    /** 调用交易员 Agent；重试由 runtime 按失败码与副作用守卫执行。 */
     PaperAgentRuntimeAdapter.Outcome callAgentWithRetry(
             PaperWorkflowTrace trace, String strategy, String contextJson,
-            String runId, String jobId, int aiBaseline) throws Exception {
-        int maxAttempts = Math.max(1, properties.getAiRetryMaxAttempts());
-        for (int attempt = 1; attempt <= maxAttempts; attempt++) {
-            try {
-                PaperAgentRuntimeAdapter.Outcome outcome =
-                        callAgent(strategy, contextJson, runId, jobId);
-                trace.extra("aiAttempts", attempt);
-                return outcome;
-            } catch (PaperAgentRunException exception) {
-                trace.extra("failureClass", exception.failureType().name());
-                boolean canRetry = exception.retryable()
-                        && attempt < maxAttempts
-                        && countAiDecisions(runId) == aiBaseline;
-                if (!canRetry) {
-                    trace.extra("aiAttempts", attempt);
-                    throw exception;
-                }
-                log.warn("交易员无副作用失败，第 {} 次重试 runId={} type={}: {}",
-                        attempt, runId, exception.failureType(), exception.getMessage());
-                sleep(properties.getAiRetryBackoffMs());
-            }
-        }
-        throw new IllegalStateException("交易员重试循环异常结束");
+            String runId, String jobId) {
+        PaperAgentRuntimeAdapter.Outcome outcome = callAgent(strategy, contextJson, runId, jobId);
+        trace.extra("aiAttempts", outcome.attempts());
+        return outcome;
     }
 
     /** 统计本轮已落库的 AI 决策数（用于副作用探针）。 */
@@ -422,19 +408,6 @@ public class PaperAiTraderService {
                 .eq(PaperAiDecision::getRunId, runId.trim())
                 .eq(PaperAiDecision::getSource, PaperAiDecision.SOURCE_AI));
         return count == null ? 0 : count.intValue();
-    }
-
-    /** 重试退避；被中断时恢复中断标记。 */
-    private static void sleep(long millis) {
-        if (millis <= 0) {
-            return;
-        }
-        try {
-            Thread.sleep(millis);
-        } catch (InterruptedException exception) {
-            Thread.currentThread().interrupt();
-            throw new IllegalStateException("交易员重试等待被中断", exception);
-        }
     }
 
     private PaperAgentRuntimeAdapter.Outcome callAgent(
@@ -726,6 +699,14 @@ public class PaperAiTraderService {
             return qty; // 非 A 股可能 <100；闸门/撮合再验
         }
         return qty - (qty % 100);
+    }
+
+    /** 审单否决时把 BUY 决策转人工，避免自动下单；SELL / HOLD 不受影响。 */
+    private static void applyReviewBlock(PaperAiDecision d, boolean blocked) {
+        if (blocked && PaperAiDecision.ACTION_BUY.equals(d.getAction())) {
+            d.setNeedsHumanReview(true);
+            d.setSkipReason("REVIEW_BLOCKED");
+        }
     }
 
     private void processDecision(PaperAiDecision d,

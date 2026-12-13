@@ -61,7 +61,7 @@ class ScenarioPlanRulesTest {
         String rendered = new ScenarioContextFactory().render(
                 new PaperTraderScenario().profile(), "GOAL", "", Map.of());
 
-        assertThat(rendered).contains("生成决策后优先 recordAiDecisions");
+        assertThat(rendered).contains("生成决策后只调 recordAiDecisions");
     }
 
     /** 未声明约束时回落通用默认句。 */

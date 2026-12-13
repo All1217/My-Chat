@@ -30,4 +30,7 @@ public class AgentMetaProperties {
 
     /** 自评模型 ID；空表示复用 agentWorkflowChatClient。 */
     private String model = "";
+
+    /** 审单员使用的模型 ID；空表示沿用默认模型（与主 Agent 同源会削弱审查价值）。 */
+    private String reviewerModel = "";
 }

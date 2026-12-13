@@ -254,6 +254,8 @@ agent:
     policy-cache-ttl-seconds: 60
     # 自评模型 ID；空 = 复用 agentWorkflowChatClient
     model: ""
+    # 审单员使用的模型 ID；空 = 沿用默认模型（与主 Agent 同源会削弱审查价值）
+    reviewer-model: ""
   stream:
     # 最终答复真流式输出；false 时回退为一次 text_delta（用于对比/回滚）
     final-answer-enabled: true

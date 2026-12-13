@@ -11,5 +11,7 @@ public enum AgentScenarioId {
     ROLEPLAY,
     INTERVIEWER,
     WORKSPACE_AUDIT,
-    CONTRACT_REVIEW
+    CONTRACT_REVIEW,
+    /** 模拟炒股交付前审单：只读、独立放行。 */
+    PAPER_TRADE_REVIEW
 }

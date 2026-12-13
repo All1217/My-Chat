@@ -45,12 +45,27 @@ public class ProfileToolCapability {
             String message,
             Set<String> actionTools,
             int stepIndex) {
+        return execute(scenarioId, request, message, actionTools, stepIndex, "");
+    }
+
+    /**
+     * 同上，但允许指定模型 id。
+     * <p>
+     * 用于需要与主 Agent 不同模型的独立角色（如审单员），空值表示沿用默认模型。
+     */
+    public WorkerReply execute(
+            AgentScenarioId scenarioId,
+            AgentRunRequest request,
+            String message,
+            Set<String> actionTools,
+            int stepIndex,
+            String modelId) {
         // 标记 Agent 工具链，供写库 AOP 审计与工具计数
         AgentToolAuditContext.enter(scenarioId, request.context().runId());
         ToolInvocationContext.enter(request.context().runId(), stepIndex);
         try {
             ChatClient.ChatClientRequestSpec prompt = clientFactory.create(
-                            profileRegistry.require(scenarioId), actionTools)
+                            profileRegistry.require(scenarioId), actionTools, modelId)
                     .prompt()
                     .user(message)
                     .advisors(advisor -> advisor.param(

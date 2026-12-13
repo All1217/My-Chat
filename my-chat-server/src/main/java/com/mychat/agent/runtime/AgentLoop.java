@@ -6,6 +6,12 @@ import com.mychat.agent.api.AgentRunRequest;
 import com.mychat.agent.api.AgentRunResult;
 import com.mychat.agent.api.AgentScenarioProfile;
 import com.mychat.agent.api.AgentStepResult;
+import com.mychat.agent.meta.BudgetEnvelope;
+import com.mychat.agent.meta.MetaCognition;
+import com.mychat.agent.meta.MetaContext;
+import com.mychat.agent.meta.MetaUsage;
+import com.mychat.agent.meta.NoopMetaCognition;
+import com.mychat.agent.meta.StopGate;
 import com.mychat.agent.persistence.AgentRunRepository;
 import com.mychat.agent.trace.AgentTraceEvent;
 import com.mychat.agent.trace.AgentTracePublisher;
@@ -34,6 +40,9 @@ public class AgentLoop {
     private static final List<String> REPLAY_ACTIONS =
             List.of("recall", "read_artifact", "search_evidence");
 
+    /** 同一轮里 finish 被驳回的最大次数；超过就放行，避免"驳回—再交付"死循环。 */
+    private static final int MAX_FINISH_REJECTIONS = 3;
+
     private final ActionRegistry actions;
     private final AnswerPolicyRegistry answerPolicies;
     private final LoopGuard loopGuard;
@@ -44,6 +53,7 @@ public class AgentLoop {
     private final ActionOutputContractRegistry outputContracts;
     private final AgentTracePublisher tracePublisher;
     private final TerminationPolicy terminationPolicy = new TerminationPolicy();
+    private final MetaCognition meta;
 
     /** 兼容既有测试/调用方：无输出契约与 Trace 发布器时行为不变。 */
     public AgentLoop(ActionRegistry actions, AnswerPolicyRegistry answerPolicies,
@@ -53,7 +63,8 @@ public class AgentLoop {
         this(actions, answerPolicies, loopGuard, listeners, executionJournal,
                 runControl, approvalProperties,
                 new ActionOutputContractRegistry(List.of()),
-                new AgentTracePublisher(List.of()));
+                new AgentTracePublisher(List.of()),
+                NoopMetaCognition.INSTANCE);
     }
 
     /** 兼容既有测试/调用方：无 Trace 发布器时行为不变。 */
@@ -64,17 +75,30 @@ public class AgentLoop {
                      ActionOutputContractRegistry outputContracts) {
         this(actions, answerPolicies, loopGuard, listeners, executionJournal,
                 runControl, approvalProperties, outputContracts,
-                new AgentTracePublisher(List.of()));
+                new AgentTracePublisher(List.of()),
+                NoopMetaCognition.INSTANCE);
     }
 
-    /** 注入运行期扩展点、动作输出契约与 Trace 发布器。 */
-    @org.springframework.beans.factory.annotation.Autowired
+    /** 兼容既有测试/调用方：无元认知时行为与改造前一致。 */
     public AgentLoop(ActionRegistry actions, AnswerPolicyRegistry answerPolicies,
                      LoopGuard loopGuard, List<AgentRunListener> listeners,
                      ActionExecutionJournal executionJournal, AgentRunControl runControl,
                      AgentApprovalProperties approvalProperties,
                      ActionOutputContractRegistry outputContracts,
                      AgentTracePublisher tracePublisher) {
+        this(actions, answerPolicies, loopGuard, listeners, executionJournal, runControl,
+                approvalProperties, outputContracts, tracePublisher, NoopMetaCognition.INSTANCE);
+    }
+
+    /** 注入运行期扩展点、动作输出契约、Trace 发布器与元认知。 */
+    @org.springframework.beans.factory.annotation.Autowired
+    public AgentLoop(ActionRegistry actions, AnswerPolicyRegistry answerPolicies,
+                     LoopGuard loopGuard, List<AgentRunListener> listeners,
+                     ActionExecutionJournal executionJournal, AgentRunControl runControl,
+                     AgentApprovalProperties approvalProperties,
+                     ActionOutputContractRegistry outputContracts,
+                     AgentTracePublisher tracePublisher,
+                     MetaCognition meta) {
         this.actions = actions;
         this.answerPolicies = answerPolicies;
         this.loopGuard = loopGuard;
@@ -86,6 +110,7 @@ public class AgentLoop {
                 ? new ActionOutputContractRegistry(List.of()) : outputContracts;
         this.tracePublisher = tracePublisher == null
                 ? new AgentTracePublisher(List.of()) : tracePublisher;
+        this.meta = meta == null ? NoopMetaCognition.INSTANCE : meta;
     }
 
     /** 在 Profile 预算和白名单内执行循环。 */
@@ -99,21 +124,28 @@ public class AgentLoop {
                               DecisionEngine decisionEngine, List<AgentStepResult> completedSteps) {
         long startedAt = System.currentTimeMillis();
         RunState state = RunState.start(completedSteps, request);
+        BudgetEnvelope envelope = meta.envelope(request, profile);
         notifyRunStarted(request, profile);
         Termination termination;
+        AgentRunResult result;
         try {
-            termination = iterate(request, profile, decisionEngine, state, startedAt);
+            termination = iterate(request, profile, decisionEngine, state, startedAt, envelope);
+            result = finish(request, termination, state, startedAt);
         } finally {
             // 步号只在循环内有效，退出后必须清掉，避免下一轮思考挂错步骤
             TurnStreamContext.clearStep();
+            // 元认知是单 Run 内存状态，结束即回收并回写总结
+            meta.forget(request.context().runId());
         }
-        return finish(request, termination, state, startedAt);
+        return result;
     }
 
     /** 主循环：每处终止都只产出一个 {@link Termination}，不再各自记账。 */
     private Termination iterate(AgentRunRequest request, AgentScenarioProfile profile,
-                                DecisionEngine decisionEngine, RunState state, long startedAt) {
-        while (state.nextStepIndex() <= profile.maxSteps()) {
+                                DecisionEngine decisionEngine, RunState state, long startedAt,
+                                BudgetEnvelope envelope) {
+        int finishRejections = 0;
+        while (state.nextStepIndex() <= envelope.effectiveMaxSteps()) {
             // 1. 外部信号与预算优先裁决，避免白花一次模型调用。
             Termination interrupted = terminationPolicy.check(
                     request, runControl, state.usage(), startedAt);
@@ -125,6 +157,10 @@ public class AgentLoop {
             TurnStreamContext.setStep(
                     AgentRunRepository.stepId(request.context().runId(), state.nextStepIndex()));
 
+            // 2.0 元认知决策前：可生成账本、刷新评分、申请预算伸缩
+            MetaContext metaContext = metaContext(request, profile, state, startedAt);
+            meta.beforeStep(metaContext);
+
             // 2.1 取一次结构化决策；本次 planner usage 在这里入账一次。
             PlannerCall call = new PlannerCall();
             Termination decisionFailure = decide(
@@ -134,8 +170,19 @@ public class AgentLoop {
             }
             AgentDecision decision = call.decision();
             if (decision.finish()) {
-                return Termination.finished(answerPolicies.require(profile.answerPolicy())
-                        .answer(request, decision, state.steps()));
+                // 2.2 模型只是"申请交付"：交付判决与证据契约在这里裁决
+                StopGate.Decision stop = meta.adjudicate(metaContext, decision);
+                if (stop.stop()) {
+                    return Termination.finished(answerPolicies.require(profile.answerPolicy())
+                            .answer(request, decision, state.steps()));
+                }
+                // 2.3 驳回必须有限次：否则"驳回→再交付"会原地空转烧预算
+                finishRejections++;
+                if (finishRejections > MAX_FINISH_REJECTIONS) {
+                    return Termination.finished(answerPolicies.require(profile.answerPolicy())
+                            .answer(request, decision, state.steps()));
+                }
+                continue;
             }
 
             // 3. 守卫拦重复动作；命中即暂停，不进入动作解析。
@@ -184,6 +231,8 @@ public class AgentLoop {
                     withPlannerUsage(execute(handler, request, decision, stepIndex), call));
             state.addStep(step, call.promptTokens(), call.completionTokens());
             notifyStepCompleted(request, step);
+            // 6.1 元认知动作后：更新计划项判定与评分
+            meta.afterStep(metaContext(request, profile, state, startedAt), step);
             // 预算仍按「动作步数」计数，避免真实工具次数改变五条 paper 链路的默认预算语义。
             if (state.stepCount() > profile.maxToolCalls()) {
                 return new Termination(AgentFailureCode.TOOL_BUDGET, "",
@@ -193,6 +242,20 @@ public class AgentLoop {
         // 7. 步预算耗尽：用已收集到的最实质观察做一次「强制收尾」，避免只回[未完成]。
         return new Termination(AgentFailureCode.STEP_BUDGET, bestObservation(state.steps()),
                 "超过最大步骤预算");
+    }
+
+    /** 组装元认知可见的只读快照；不暴露 RunState 本身。 */
+    private MetaContext metaContext(AgentRunRequest request, AgentScenarioProfile profile,
+                                    RunState state, long startedAt) {
+        return new MetaContext(
+                request.context().runId(),
+                request,
+                profile,
+                state.steps(),
+                state.nextStepIndex(),
+                System.currentTimeMillis() - startedAt,
+                state.toolCalls(),
+                state.usage().tokens());
     }
 
     /** 调一次决策器；本次 Planner usage 无论成败都入账，失败时返回终止结论。 */
@@ -209,7 +272,10 @@ public class AgentLoop {
         try {
             call.decision = decisionEngine.decide(new AgentDecisionContext(
                     request, profile, state.steps(), state.nextStepIndex(),
-                    System.currentTimeMillis() - startedAt, sink));
+                    System.currentTimeMillis() - startedAt, sink,
+                    meta.plannerHint(request.context().runId()),
+                    meta.reflectionFeedback(request.context().runId()),
+                    meta.planRender(request.context().runId())));
         } catch (Exception exception) {
             log.warn("决策失败 runId={}: {}", request.context().runId(), exception.getMessage());
             return new Termination(AgentFailureCode.DECISION_ERROR, "",
@@ -307,6 +373,12 @@ public class AgentLoop {
     /** 统一收口：按终止结论生成指标，补齐 runId / scenario 后通知监听器。 */
     private AgentRunResult finish(AgentRunRequest request, Termination termination,
                                   RunState state, long startedAt) {
+        // 元认知自评的 token 也要并入 Run 账本，避免总账漏计
+        MetaUsage metaUsage = meta.drainUsage(request.context().runId());
+        if (metaUsage.promptTokens() > 0 || metaUsage.completionTokens() > 0) {
+            state.usage().add(metaUsage.promptTokens(), metaUsage.completionTokens(),
+                    metaUsage.modelName());
+        }
         Map<String, Object> metrics = new LinkedHashMap<>();
         metrics.put("elapsedMs", System.currentTimeMillis() - startedAt);
         metrics.put("stepCount", state.stepCount());
@@ -318,6 +390,11 @@ public class AgentLoop {
         metrics.put("actionCount", state.stepCount());
         metrics.put("terminationReason", termination.code().name());
         metrics.put("failureCode", termination.code().name());
+        // 元认知裁决过的 Run 会让 pipeline 质量环跳过，避免重复付费
+        String metaStopReason = meta.stopReason(request.context().runId());
+        if (!metaStopReason.isBlank()) {
+            metrics.put("metaStopReason", metaStopReason);
+        }
         metrics.put("runId", request.context().runId());
         metrics.put("scenario", request.context().scenarioId().name());
         AgentRunResult result = new AgentRunResult(termination.status(),

@@ -15,7 +15,7 @@ public final class ScenarioFieldUsage {
     private static final Set<String> USED_FIELDS = Set.of(
             "scenarioId", "version", "allowedActions", "allowedTools",
             "maxSteps", "maxToolCalls", "answerPolicy", "workflowStrategy",
-            "qualityPolicy", "systemConstraint", "plannerGuidance", "finalOutputLimit");
+            "qualityPolicy", "systemConstraint", "plannerGuidance", "finalOutputLimit", "meta");
 
     /** 已声明但当前无消费者的字段；删除或接通前必须同时改这里与审计。 */
     private static final Set<String> DECLARED_UNUSED_FIELDS = Set.of(

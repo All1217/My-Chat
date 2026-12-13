@@ -15,7 +15,9 @@ public class PublicProgressAdapter {
 
     private static final int SUMMARY_LIMIT = 1_000;
     private static final Set<String> PUBLIC_DETAIL_KEYS = Set.of(
-            "toolName", "citations", "kbScope", "truncated", "actionId");
+            "toolName", "citations", "kbScope", "truncated", "actionId",
+            "stopScore", "confidence", "evidenceCoverage", "planCompletion", "mode",
+            "round", "verdict", "decidedBy", "planVersion", "items", "done", "from", "to");
     private static final Pattern SECRET = Pattern.compile(
             "(?i)(api[_-]?key|password|token|authorization)\\s*[:=]\\s*[^\\s,;]+");
 

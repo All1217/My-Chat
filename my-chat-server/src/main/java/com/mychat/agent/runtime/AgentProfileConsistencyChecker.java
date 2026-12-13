@@ -1,5 +1,6 @@
 package com.mychat.agent.runtime;
 
+import com.mychat.agent.api.AgentMetaPolicy;
 import com.mychat.agent.api.AgentScenarioDeclaration;
 import com.mychat.agent.api.AgentScenarioId;
 import com.mychat.agent.api.AgentScenarioProfile;
@@ -63,6 +64,7 @@ public class AgentProfileConsistencyChecker {
                         "场景 " + profile.scenarioId()
                                 + " 的 workflowStrategy 未注册: " + profile.workflowStrategy());
             }
+            validateMeta(profile);
         }
 
         // 2. 动作声明的工具组必须已登记，避免工具在运行期才报不存在
@@ -98,7 +100,41 @@ public class AgentProfileConsistencyChecker {
             }
         }
 
-        log.info("scenario catalog: {} declarations, 8 checks, 0 violations", declared.size());
+        log.info("scenario catalog: {} declarations, 9 checks, 0 violations", declared.size());
+    }
+
+    /** 元认知声明的启动期校验：防止半开配置在运行期才暴露。 */
+    private static void validateMeta(AgentScenarioProfile profile) {
+        AgentMetaPolicy meta = profile.meta();
+        if (meta == null || !meta.enabled()) {
+            return;
+        }
+        // 天花板必须落在 floor 与工具预算之间，否则伸缩没有意义或会越权
+        if (meta.ceilingSteps() > 0) {
+            if (meta.ceilingSteps() < profile.maxSteps()) {
+                throw new IllegalStateException("场景 " + profile.scenarioId()
+                        + " 的 meta.ceilingSteps 小于 maxSteps");
+            }
+            if (meta.ceilingSteps() > profile.maxToolCalls()) {
+                throw new IllegalStateException("场景 " + profile.scenarioId()
+                        + " 的 meta.ceilingSteps 超过 maxToolCalls，动作预算会先熔断");
+            }
+            if (meta.budgetPolicy() != AgentMetaPolicy.BudgetPolicy.ADAPTIVE) {
+                throw new IllegalStateException("场景 " + profile.scenarioId()
+                        + " 声明了 ceilingSteps 但 budgetPolicy 不是 ADAPTIVE");
+            }
+        }
+        if (meta.adjudicating() && meta.maxMetaCalls() < 1) {
+            throw new IllegalStateException("场景 " + profile.scenarioId()
+                    + " 的 meta.mode=ACTIVE 时 maxMetaCalls 必须 >= 1");
+        }
+        // 交付前反思要能真的拦住一次交付，否则等于只记录
+        if (meta.adjudicating()
+                && meta.reflectionPolicy() == AgentMetaPolicy.ReflectionPolicy.PRE_DELIVERY
+                && meta.reflectionVetoLimit() < 1) {
+            throw new IllegalStateException("场景 " + profile.scenarioId()
+                    + " 的 PRE_DELIVERY 反思需要 reflectionVetoLimit >= 1");
+        }
     }
 
     /** 优先用声明集校验；兼容只有 Profile 的测试装配。 */

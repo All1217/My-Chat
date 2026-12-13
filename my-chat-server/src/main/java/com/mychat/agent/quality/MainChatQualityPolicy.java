@@ -28,6 +28,10 @@ public class MainChatQualityPolicy {
         if (result == null || result.status() != AgentRunResult.Status.SUCCEEDED) {
             return Decision.skip("Agent Run 未成功");
         }
+        // 元认知已经在 Run 内做过交付前反思，这里再跑一遍等于重复付费
+        if (result.metrics().containsKey("metaStopReason")) {
+            return Decision.skip("元认知已完成交付前检查");
+        }
         boolean wroteFile = result.steps().stream()
                 .anyMatch(step -> "file".equals(step.actionId())
                         && step.status() == AgentStepResult.Status.SUCCEEDED);

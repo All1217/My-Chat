@@ -1,5 +1,6 @@
 package com.mychat.agent.scenario;
 
+import com.mychat.agent.api.AgentMetaPolicy;
 import com.mychat.agent.api.AgentScenarioDeclaration;
 import com.mychat.agent.api.AgentScenarioId;
 import com.mychat.agent.api.AgentScenarioProfile;
@@ -36,6 +37,16 @@ public final class PaperTraderScenario implements AgentScenarioDeclaration {
                     3. 严禁把 ResearchCardBatch / TradeDecisionBatch / StageEvalBatch 写入 finalOutput。
                     """)
             .finalOutputLimit(200)
+            .meta(AgentMetaPolicy.builder()
+                    .mode(AgentMetaPolicy.Mode.SHADOW)
+                    .budgetPolicy(AgentMetaPolicy.BudgetPolicy.ADAPTIVE)
+                    .ceilingSteps(8)
+                    .maxMetaCalls(3)
+                    .stopAuthority(AgentMetaPolicy.StopAuthority.MODEL_FIRST)
+                    .reflectionPolicy(AgentMetaPolicy.ReflectionPolicy.PRE_DELIVERY)
+                    .reflectionVetoLimit(1)
+                    .evidenceContract(AgentMetaPolicy.EvidenceContract.CLAIM_CITED)
+                    .build())
             .build();
 
     /** 返回声明的 Profile。 */

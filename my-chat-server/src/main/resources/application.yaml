@@ -239,6 +239,21 @@ agent:
     ask-tools: []
     # 审批有效期（小时）；过期后即使批准也不再放行
     expires-hours: 24
+  meta:
+    # 元认知自治；false 时所有接缝短路，行为与改造前一致
+    enabled: false
+    # 灰度白名单（AgentScenarioId 枚举名）；空 = 由 Profile 的 meta 声明决定
+    scenarios: []
+    # shadow 只记录不裁决；active 才真正拦截交付与伸缩预算
+    mode: shadow
+    # 单 Run 自评调用硬上限
+    max-assessment-per-run: 3
+    # 单次自评超时（毫秒）
+    timeout-ms: 4000
+    # 权重策略缓存 TTL（秒）；改库后靠它热生效
+    policy-cache-ttl-seconds: 60
+    # 自评模型 ID；空 = 复用 agentWorkflowChatClient
+    model: ""
   stream:
     # 最终答复真流式输出；false 时回退为一次 text_delta（用于对比/回滚）
     final-answer-enabled: true

@@ -18,7 +18,31 @@ public record AgentScenarioProfile(
         String qualityPolicy,
         String systemConstraint,
         String plannerGuidance,
-        int finalOutputLimit) {
+        int finalOutputLimit,
+        AgentMetaPolicy meta) {
+
+    /** 兼容 15 参构造：元认知取关闭态，代表继续使用旧逻辑。 */
+    public AgentScenarioProfile(
+            AgentScenarioId scenarioId,
+            String version,
+            Set<String> allowedActions,
+            Set<String> allowedTools,
+            int maxSteps,
+            int maxToolCalls,
+            String outputType,
+            String answerPolicy,
+            String workflowStrategy,
+            String memoryPolicy,
+            String contextPolicy,
+            String qualityPolicy,
+            String systemConstraint,
+            String plannerGuidance,
+            int finalOutputLimit) {
+        this(scenarioId, version, allowedActions, allowedTools, maxSteps, maxToolCalls,
+                outputType, answerPolicy, workflowStrategy, memoryPolicy, contextPolicy,
+                qualityPolicy, systemConstraint, plannerGuidance, finalOutputLimit,
+                AgentMetaPolicy.off());
+    }
 
     /** 兼容 12 参构造：新字段取空值，代表继续使用旧逻辑。 */
     public AgentScenarioProfile(
@@ -74,6 +98,7 @@ public record AgentScenarioProfile(
         systemConstraint = systemConstraint == null ? "" : systemConstraint;
         plannerGuidance = plannerGuidance == null ? "" : plannerGuidance;
         finalOutputLimit = Math.max(0, finalOutputLimit);
+        meta = meta == null ? AgentMetaPolicy.off() : meta;
     }
 
     /**
@@ -137,6 +162,7 @@ public record AgentScenarioProfile(
         private String systemConstraint = "";
         private String plannerGuidance = "";
         private int finalOutputLimit;
+        private AgentMetaPolicy meta = AgentMetaPolicy.off();
 
         /** 固定场景 ID。 */
         private Builder(AgentScenarioId scenarioId) {
@@ -227,12 +253,18 @@ public record AgentScenarioProfile(
             return this;
         }
 
+        /** 设置元认知自治声明；不设置即关闭态。 */
+        public Builder meta(AgentMetaPolicy value) {
+            this.meta = value == null ? AgentMetaPolicy.off() : value;
+            return this;
+        }
+
         /** 产出不可变 Profile。 */
         public AgentScenarioProfile build() {
             return new AgentScenarioProfile(
                     scenarioId, version, allowedActions, allowedTools, maxSteps, maxToolCalls,
                     outputType, answerPolicy, workflowStrategy, memoryPolicy, contextPolicy,
-                    qualityPolicy, systemConstraint, plannerGuidance, finalOutputLimit);
+                    qualityPolicy, systemConstraint, plannerGuidance, finalOutputLimit, meta);
         }
     }
 }

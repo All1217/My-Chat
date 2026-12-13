@@ -98,7 +98,8 @@ public class ContextPlanner {
                     context.nextStepIndex(),
                     ContextBudgetPolicy.workingMemory(
                             memoryProperties.budgetFor(context.profile().scenarioId())),
-                    memoryProperties.getTailSteps());
+                    memoryProperties.getTailSteps(),
+                    context.planLedger());
             return new BuildResult(set, false);
         } catch (RuntimeException exception) {
             log.warn("装配运行工作集失败，回落 legacy: {}", exception.getMessage());

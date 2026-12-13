@@ -81,8 +81,19 @@ public class WorkingMemoryAssembler {
     public WorkingSet assemble(AgentRunContext runContext, AgentScenarioProfile profile,
                                RunWorkingMemory memory, int nextStepIndex,
                                ContextBudgetPolicy policy, int tailSteps) {
+        return assemble(runContext, profile, memory, nextStepIndex, policy, tailSteps, "");
+    }
+
+    /**
+     * 装配工作集，并用计划账本替换「上一步意图」区。
+     * <p>
+     * 账本为空时与旧行为完全一致；只有元认知产出了账本才改变 run.plan 的内容与预算。
+     */
+    public WorkingSet assemble(AgentRunContext runContext, AgentScenarioProfile profile,
+                               RunWorkingMemory memory, int nextStepIndex,
+                               ContextBudgetPolicy policy, int tailSteps, String planText) {
         if (tokenMode(profile)) {
-            return assembleTokens(profile, memory, nextStepIndex, tailSteps);
+            return assembleTokens(profile, memory, nextStepIndex, tailSteps, planText);
         }
         List<ContextBlock> blocks = new ArrayList<>();
         add(blocks, "run.goal", 100, 900, goal(profile, memory));
@@ -92,7 +103,9 @@ public class WorkingMemoryAssembler {
             recent = recent.subList(recent.size() - tailSteps, recent.size());
         }
         add(blocks, "run.artifacts", 85, 900, artifacts(memory, lastShownChars(recent)));
-        add(blocks, "run.plan", 80, 300, plan(memory));
+        boolean hasLedger = planText != null && !planText.isBlank();
+        add(blocks, "run.plan", 80, hasLedger ? 600 : 300,
+                hasLedger ? planText : plan(memory));
         add(blocks, "run.progress", 78, 260, progress(memory));
         add(blocks, "run.discarded", 70, 300,
                 join(memory.itemsNewest(MemoryKind.DISCARDED)));
@@ -124,7 +137,7 @@ public class WorkingMemoryAssembler {
 
     /** 用 token 预算装配：目标/事实/产物/计划/最近步骤全部变成 ContextItem，由分配器压缩取舍。 */
     private WorkingSet assembleTokens(AgentScenarioProfile profile, RunWorkingMemory memory,
-                                      int nextStepIndex, int tailSteps) {
+                                      int nextStepIndex, int tailSteps, String planText) {
         List<ContextItem> items = new ArrayList<>();
         java.util.Set<String> seenText = new java.util.HashSet<>();
         items.add(ContextItem.of("run.goal", ContextItem.Kind.GOAL, 100, goal(profile, memory)));
@@ -153,7 +166,9 @@ public class WorkingMemoryAssembler {
                     ContextBlock.Role.USER, "artifact", 85, 0, artifact.text(),
                     artifact.memKey(), ContextItem.Trust.DIRECT, artifact.stepIndex()));
         }
-        if (StringUtils.hasText(plan(memory))) {
+        if (StringUtils.hasText(planText)) {
+            items.add(ContextItem.of("run.plan", ContextItem.Kind.TODO, 80, planText));
+        } else if (StringUtils.hasText(plan(memory))) {
             items.add(ContextItem.of("run.plan", ContextItem.Kind.TODO, 80, plan(memory)));
         }
         if (StringUtils.hasText(progress(memory))) {

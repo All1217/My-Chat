@@ -39,10 +39,10 @@ class ScenarioFieldUsageTest {
         }
     }
 
-    /** 已使用字段数量固定为 12，防止误把新字段登记成"已使用"。 */
+    /** 已使用字段数量固定为 13，防止误把新字段登记成"已使用"（meta 是元认知的运行时消费者）。 */
     @Test
     void shouldKeepUsedFieldCountStable() {
-        assertThat(ScenarioFieldUsage.usedFields()).hasSize(12);
+        assertThat(ScenarioFieldUsage.usedFields()).hasSize(13);
         assertThat(ScenarioFieldUsage.declaredUnusedFields()).hasSize(3);
     }
 

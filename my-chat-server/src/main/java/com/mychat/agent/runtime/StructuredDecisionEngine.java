@@ -59,6 +59,31 @@ public class StructuredDecisionEngine implements DecisionEngine {
             - 头部写明「已返回全文 / 本次已返回末段」就不要再读同一段。
             """;
 
+    /** 原始 Planner 提示词常量：未启用元认知时逐字节使用，保证旧行为不变。 */
+    private static final String PLANNER_PROMPT = """
+            你是通用 Agent Planner。只决定下一步，不要自行调用工具。
+            可用动作：{actions}
+            {recallGuidance}
+            {artifactGuidance}
+            唯一上下文输入：
+            {context}
+            已完成步骤：{steps}
+            当前第 {stepIndex} 步
+            上次校验错误：{validationError}
+            {budgetGuidance}
+            {plannerGuidance}
+
+            完成时设置 finish=true，并把完整答复放入 finalOutput；
+            否则 finish=false，actionId 必须来自可用动作，instruction 要可独立执行。
+            parameters 仅放动作必要参数。
+            """;
+
+    /** 元认知启用时追加的两行；未启用时不拼接，避免旧提示词多出空行。 */
+    private static final String META_SECTION = """
+            元认知提示：{metaHint}
+            上一轮评审要求：{metaFeedback}
+            """;
+
     private final ChatClient chatClient;
     private final AgentTracePublisher tracePublisher;
     private final ObjectMapper objectMapper;
@@ -137,23 +162,8 @@ public class StructuredDecisionEngine implements DecisionEngine {
     /** 调用模型生成结构化载荷；返回决策载荷与本次 prompt 的账本。 */
     private PromptResult requestDecision(AgentDecisionContext context, String validationError) {
         ContextPlanner.Plan view = contextPlanner.plan(context);
-        String prompt = """
-                你是通用 Agent Planner。只决定下一步，不要自行调用工具。
-                可用动作：{actions}
-                {recallGuidance}
-                {artifactGuidance}
-                唯一上下文输入：
-                {context}
-                已完成步骤：{steps}
-                当前第 {stepIndex} 步
-                上次校验错误：{validationError}
-                {budgetGuidance}
-                {plannerGuidance}
-
-                完成时设置 finish=true，并把完整答复放入 finalOutput；
-                否则 finish=false，actionId 必须来自可用动作，instruction 要可独立执行。
-                parameters 仅放动作必要参数。
-                """;
+        // 未启用元认知时用原始 prompt，保证提示词字节级不变
+        String prompt = context.hasMetaHint() ? PLANNER_PROMPT + META_SECTION : PLANNER_PROMPT;
         ResponseEntity<ChatResponse, DecisionPayload> response = chatClient.prompt()
                 .user(user -> user.text(prompt)
                         .param("actions", context.profile().allowedActions().toString())
@@ -164,7 +174,10 @@ public class StructuredDecisionEngine implements DecisionEngine {
                         .param("stepIndex", String.valueOf(context.nextStepIndex()))
                         .param("validationError", validationError.isBlank() ? "无" : validationError)
                         .param("budgetGuidance", budgetGuidance(context, view))
-                        .param("plannerGuidance", ScenarioPlanRules.guidance(context.profile())))
+                        .param("plannerGuidance", ScenarioPlanRules.guidance(context.profile()))
+                        .param("metaHint", context.metaHint().isBlank() ? "无" : context.metaHint())
+                        .param("metaFeedback", context.metaFeedback().isBlank()
+                                ? "无" : context.metaFeedback()))
                 .call()
                 .responseEntity(DecisionPayload.class);
         recordUsage(context, response.getResponse());

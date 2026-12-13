@@ -1,5 +1,6 @@
 package com.mychat.agent.scenario;
 
+import com.mychat.agent.api.AgentMetaPolicy;
 import com.mychat.agent.api.AgentScenarioDeclaration;
 import com.mychat.agent.api.AgentScenarioId;
 import com.mychat.agent.api.AgentScenarioProfile;
@@ -25,6 +26,14 @@ public final class MainChatScenario implements AgentScenarioDeclaration {
             .memoryPolicy("main-conversation")
             .contextPolicy("main-chat")
             .qualityPolicy("main-chat")
+            .meta(AgentMetaPolicy.builder()
+                    .mode(AgentMetaPolicy.Mode.SHADOW)
+                    .budgetPolicy(AgentMetaPolicy.BudgetPolicy.FIXED)
+                    .maxMetaCalls(3)
+                    .stopAuthority(AgentMetaPolicy.StopAuthority.MODEL_FIRST)
+                    .reflectionPolicy(AgentMetaPolicy.ReflectionPolicy.PRE_DELIVERY)
+                    .reflectionVetoLimit(1)
+                    .build())
             .build();
 
     /** 返回声明的 Profile。 */

@@ -22,7 +22,15 @@ public record PublicProgressEvent(
         GUARDRAIL,
         QUALITY,
         ERROR,
-        DONE
+        DONE,
+        /** 元认知自评。 */
+        META,
+        /** 预算伸缩。 */
+        BUDGET,
+        /** 交付前反思。 */
+        REFLECT,
+        /** 计划与待办。 */
+        PLAN
     }
 
     /** 固化公开字段，确保事件可安全归约。 */

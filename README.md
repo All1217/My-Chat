@@ -63,6 +63,18 @@ My-Chat 是大模型应用平台：在 **Vue 3 + Spring Boot + Spring AI** 上�
 
 该内核将作为项目内其他应用的通用底座。
 
+### 角色扮演
+
+> 单角色沉浸对话：角色卡 → 开场白 → 多轮流式对话 → 结束评估 → 复盘。
+
+- 角色卡：自研 V2 兼容 schema + 表单编辑器 + 3 个内置模板；人设 / 性格 / 场景 / 开场白 / 示例对话 / 系统指令
+- 会话：角色 1:N 会话，`roleplay_session.id` 即 `conversationId`；卡快照冻结人设，开场白写 Session Memory
+- 编排：复用 `ChatTurnPipeline`，角色扮演走 `emit_route → load_dialogue → assemble_context → orchestrate → direct_final`，跳过质量环与主聊天润色
+- 评估：三维 rubric（人设一致性 / 沟通效果 / 边界感）+ 原句证据逐字校验 + 复盘页；默认异步任务，可配同步
+- 安全：角色卡 / 用户输入 / 模型输出三处 guardrail，命中可解释（422 或角色内安全偏转）
+
+详见 [`docs/guide/角色扮演接入指引.md`](docs/guide/角色扮演接入指引.md)。
+
 ### 模拟炒股
 
 > 虚拟盘，不接实盘券商；行情取东财收盘价做市价撮合。
@@ -114,7 +126,7 @@ my-chat-server/src/main/java/com/mychat/
   apps/
     market/                # 股市分析
     papertrade/            # 模拟炒股（ledger / trader / research / risk / warehouse / evaluator / schedule / workflow / audit / mail）
-    roleplay/              # 角色扮演（后端仅占位）
+    roleplay/              # 角色扮演（角色卡 / 会话 / 三维评估 / 复盘）
   mcp/                     # MCP 桥、Tolerant Provider、运行时开关
   job/                     # 异步任务 + SSE 通知
   tools/                   # FileTools、ShellTool、WebSearchTools

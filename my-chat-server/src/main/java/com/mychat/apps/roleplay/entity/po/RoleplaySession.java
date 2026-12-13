@@ -1,0 +1,63 @@
+package com.mychat.apps.roleplay.entity.po;
+
+import com.baomidou.mybatisplus.annotation.FieldFill;
+import com.baomidou.mybatisplus.annotation.IdType;
+import com.baomidou.mybatisplus.annotation.TableField;
+import com.baomidou.mybatisplus.annotation.TableId;
+import com.baomidou.mybatisplus.annotation.TableName;
+import com.fasterxml.jackson.annotation.JsonFormat;
+import com.mychat.apps.roleplay.mapper.typehandler.JsonbStringTypeHandler;
+import lombok.Data;
+
+import java.time.LocalDateTime;
+
+/** 角色扮演会话；id 与 conversationId 一致。 */
+@TableName("roleplay_session")
+@Data
+public class RoleplaySession {
+
+    @TableId(type = IdType.INPUT)
+    private String id;
+
+    @TableField("character_id")
+    private String characterId;
+
+    @TableField("conversation_id")
+    private String conversationId;
+
+    @TableField("user_key")
+    private String userKey;
+
+    @TableField("title")
+    private String title;
+
+    @TableField("status")
+    private String status;
+
+    @TableField("turn_count")
+    private Integer turnCount;
+
+    @TableField(value = "card_snapshot", typeHandler = JsonbStringTypeHandler.class)
+    private String cardSnapshot;
+
+    @TableField("schema_version")
+    private String schemaVersion;
+
+    @TableField("opening_message")
+    private String openingMessage;
+
+    @TableField("evaluation_id")
+    private String evaluationId;
+
+    @TableField(value = "started_at", fill = FieldFill.INSERT)
+    @JsonFormat(pattern = "yyyy-MM-dd HH:mm:ss", timezone = "GMT+8")
+    private LocalDateTime startedAt;
+
+    @TableField("ended_at")
+    @JsonFormat(pattern = "yyyy-MM-dd HH:mm:ss", timezone = "GMT+8")
+    private LocalDateTime endedAt;
+
+    @TableField(value = "updated_at", fill = FieldFill.INSERT_UPDATE)
+    @JsonFormat(pattern = "yyyy-MM-dd HH:mm:ss", timezone = "GMT+8")
+    private LocalDateTime updatedAt;
+}

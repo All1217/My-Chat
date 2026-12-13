@@ -29,7 +29,7 @@ import java.util.UUID;
 
 /** 为正式 MAIN_CHAT Runtime 装配唯一 ContextBundle 输入。 */
 @Component
-public class MainChatContextAssembler {
+public class MainChatContextAssembler implements com.mychat.service.agent.pipeline.TurnContextAssembler {
 
     private static final Logger log = LoggerFactory.getLogger(MainChatContextAssembler.class);
 
@@ -109,7 +109,14 @@ public class MainChatContextAssembler {
                 ContextBlock.Source.DERIVED);
     }
 
+    /** 本装配器负责 MAIN_CHAT。 */
+    @Override
+    public AgentScenarioId scenarioId() {
+        return AgentScenarioId.MAIN_CHAT;
+    }
+
     /** 从回合输入构建显式 RunContext 与不可变 ContextBundle。 */
+    @Override
     public Assembly assemble(ChatTurnContext turn) {
         // 1. 建立不依赖 ThreadLocal 的显式运行上下文。
         AgentRunContext runContext = new AgentRunContext(

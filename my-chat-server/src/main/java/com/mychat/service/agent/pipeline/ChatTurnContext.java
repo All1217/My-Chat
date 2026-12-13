@@ -2,6 +2,7 @@ package com.mychat.service.agent.pipeline;
 
 import com.mychat.agent.api.AgentRunContext;
 import com.mychat.agent.api.AgentRunResult;
+import com.mychat.agent.api.AgentScenarioId;
 import com.mychat.agent.context.ContextBundle;
 import com.mychat.common.ChatStreamEvent;
 import com.mychat.config.WorkspaceContext;
@@ -47,6 +48,11 @@ public class ChatTurnContext {
      * 会话 ID。
      */
     private final String chatId;
+    /**
+     * -- GETTER --
+     * 本回合场景；角色扮演走 ROLEPLAY，主聊天走 MAIN_CHAT。
+     */
+    private final AgentScenarioId scenarioId;
     /**
      * -- GETTER --
      * 本回合知识库；可空。
@@ -135,11 +141,13 @@ public class ChatTurnContext {
             String chatId,
             String kbId,
             boolean qualityLoop,
-            String criteria) {
+            String criteria,
+            AgentScenarioId scenarioId) {
         this.agentInput = agentInput;
         this.memoryUserText = memoryUserText;
         this.originalPrompt = originalPrompt;
         this.chatId = chatId;
+        this.scenarioId = scenarioId == null ? AgentScenarioId.MAIN_CHAT : scenarioId;
         this.kbId = kbId;
         this.qualityLoop = qualityLoop;
         this.criteria = criteria;
@@ -161,7 +169,21 @@ public class ChatTurnContext {
             String kbId,
             boolean qualityLoop,
             String criteria) {
-        return new ChatTurnContext(
-                agentInput, memoryUserText, originalPrompt, chatId, kbId, qualityLoop, criteria);
+        return openFor(AgentScenarioId.MAIN_CHAT, agentInput, memoryUserText, originalPrompt,
+                chatId, kbId, qualityLoop, criteria);
+    }
+
+    /** 按场景开启一回合；主聊天与角色扮演共用同一管道状态。 */
+    public static ChatTurnContext openFor(
+            AgentScenarioId scenarioId,
+            String agentInput,
+            String memoryUserText,
+            String originalPrompt,
+            String chatId,
+            String kbId,
+            boolean qualityLoop,
+            String criteria) {
+        return new ChatTurnContext(agentInput, memoryUserText, originalPrompt, chatId, kbId,
+                qualityLoop, criteria, scenarioId);
     }
 }

@@ -1,7 +1,7 @@
 import { User } from '@element-plus/icons-vue'
 import type { AppManifest } from '@/apps/types'
 
-/** 角色扮演功能包：清单 + 独立页面，不往 LobbyView / views 根目录堆文件。 */
+/** 角色扮演功能包：角色库 / 编辑 / 沉浸会话 / 复盘。 */
 export const roleplayApp: AppManifest = {
   id: 'roleplay',
   title: '角色扮演',
@@ -10,6 +10,38 @@ export const roleplayApp: AppManifest = {
   color: '#9d48ff',
   routeName: 'app-roleplay',
   routePath: '/app/roleplay',
-  component: () => import('./views/RoleplayView.vue'),
+  component: () => import('./views/RoleplayLayout.vue'),
   order: 20,
+  children: [
+    {
+      path: 'library',
+      name: 'app-roleplay-library',
+      component: () => import('./views/RoleplayLibraryView.vue'),
+    },
+    {
+      path: 'new',
+      name: 'app-roleplay-new',
+      component: () => import('./views/RoleplayCharacterEditView.vue'),
+    },
+    {
+      path: 'character/:characterId',
+      name: 'app-roleplay-character',
+      component: () => import('./views/RoleplayCharacterView.vue'),
+    },
+    {
+      path: 'character/:characterId/edit',
+      name: 'app-roleplay-edit',
+      component: () => import('./views/RoleplayCharacterEditView.vue'),
+    },
+    {
+      path: 'session/:sessionId',
+      name: 'app-roleplay-session',
+      component: () => import('./views/RoleplaySessionView.vue'),
+    },
+    {
+      path: 'session/:sessionId/review',
+      name: 'app-roleplay-review',
+      component: () => import('./views/RoleplayReviewView.vue'),
+    },
+  ],
 }

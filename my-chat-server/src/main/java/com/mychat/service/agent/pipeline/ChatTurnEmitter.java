@@ -21,14 +21,15 @@ public final class ChatTurnEmitter {
     }
 
     /**
-     * 推主聊天首包 route=orchestrate。
+     * 推首包 route：主聊天 orchestrate，角色扮演 roleplay。
      */
     public static void emitRoute(ChatTurnContext ctx) {
-        emit(ctx, ChatStreamEvent.route(
-                ctx.getTurnId(),
-                ctx.getSeq(),
-                ChatTurnContext.AGENT_MODE_ORCHESTRATE,
-                "主聊天默认多步编排（Orchestrator-Workers），跨能力 Worker 接力"));
+        boolean roleplay = ctx.getScenarioId() == com.mychat.agent.api.AgentScenarioId.ROLEPLAY;
+        String route = roleplay ? "roleplay" : ChatTurnContext.AGENT_MODE_ORCHESTRATE;
+        String reason = roleplay
+                ? "角色扮演单角色对话，保持人设并走动作观察"
+                : "主聊天默认多步编排（Orchestrator-Workers），跨能力 Worker 接力";
+        emit(ctx, ChatStreamEvent.route(ctx.getTurnId(), ctx.getSeq(), route, reason));
     }
 
     /**

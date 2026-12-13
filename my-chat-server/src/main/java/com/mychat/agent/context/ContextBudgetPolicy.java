@@ -35,6 +35,16 @@ public record ContextBudgetPolicy(
                 "workspace.dir", 500));
     }
 
+    /** 角色扮演预算：人设与近期对话优先，卡面再长也不挤掉历史。 */
+    public static ContextBudgetPolicy roleplay() {
+        return new ContextBudgetPolicy(24_000, Map.of(
+                "system.role", 8_000,
+                "system.safety", 1_500,
+                "system.examples", 4_000,
+                "memory.dialogue", 8_000,
+                "user.goal", 2_000));
+    }
+
     /** 运行工作集预算：目标 pinned，事实/产物优先，旧步由 priority 自然让位。 */
     public static ContextBudgetPolicy workingMemory(int totalChars) {
         return new ContextBudgetPolicy(totalChars, Map.of(

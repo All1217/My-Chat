@@ -4,7 +4,7 @@ import com.mychat.agent.api.AgentScenarioDeclaration;
 import com.mychat.agent.api.AgentScenarioId;
 import com.mychat.agent.api.AgentScenarioProfile;
 import com.mychat.agent.runtime.AnswerPolicy;
-import com.mychat.agent.runtime.ObservationAnswerPolicy;
+import com.mychat.agent.runtime.RoleplayAnswerPolicy;
 import org.springframework.stereotype.Component;
 
 import java.util.Optional;
@@ -28,7 +28,12 @@ public final class RoleplayScenario implements AgentScenarioDeclaration {
             .memoryPolicy("isolated-conversation")
             .contextPolicy("roleplay")
             .qualityPolicy("none")
-            .systemConstraint("严格保持角色设定；不得调用文件、搜索或 MCP 工具。")
+            .systemConstraint("严格保持角色设定；不得调用文件、搜索或 MCP 工具。每条回复只输出角色言行，不解释规则。")
+            .plannerGuidance("""
+                    【角色扮演强制规则】1) 本回合必须先调用 roleplay 动作生成角色回复，再 finish；
+                    2) finish 的 finalOutput 只写「已回复」，最终答复由动作观察承载；
+                    3) 不调用工具、不输出 JSON 或元叙述。
+                    """)
             .build();
 
     /** 返回声明的 Profile。 */
@@ -43,9 +48,9 @@ public final class RoleplayScenario implements AgentScenarioDeclaration {
         return "roleplay-smoke-001";
     }
 
-    /** 具名答复策略。 */
+    /** 具名答复策略：取动作观察而非 Planner finalOutput。 */
     @Override
     public Optional<AnswerPolicy> additionalAnswerPolicy() {
-        return Optional.of(new ObservationAnswerPolicy("roleplay"));
+        return Optional.of(new RoleplayAnswerPolicy());
     }
 }

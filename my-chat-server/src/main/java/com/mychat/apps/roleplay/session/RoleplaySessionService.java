@@ -1,0 +1,221 @@
+package com.mychat.apps.roleplay.session;
+
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.mychat.apps.roleplay.character.RoleplayCharacterService;
+import com.mychat.apps.roleplay.entity.po.RoleplayCharacter;
+import com.mychat.apps.roleplay.entity.po.RoleplaySession;
+import com.mychat.apps.roleplay.entity.vo.RoleplayMessageVO;
+import com.mychat.apps.roleplay.entity.vo.RoleplaySessionDetailVO;
+import com.mychat.apps.roleplay.entity.vo.RoleplaySessionVO;
+import com.mychat.apps.roleplay.event.RoleplayEventService;
+import com.mychat.apps.roleplay.mapper.RoleplaySessionMapper;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.ai.chat.messages.AssistantMessage;
+import org.springframework.ai.chat.messages.Message;
+import org.springframework.ai.session.CreateSessionRequest;
+import org.springframework.ai.session.SessionService;
+import org.springframework.stereotype.Service;
+import org.springframework.util.StringUtils;
+
+import java.time.LocalDateTime;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+
+/** 角色 1:N 会话：创建、开场白、列表、结束与消息读取。 */
+@Slf4j
+@Service
+public class RoleplaySessionService {
+
+    private static final String ACTIVE = "ACTIVE";
+    private static final String ENDED = "ENDED";
+    private static final String SCHEMA_VERSION = "rp-card-v1";
+
+    private final RoleplaySessionMapper mapper;
+    private final RoleplayCharacterService characterService;
+    private final RoleplayEventService eventService;
+    private final SessionService sessionService;
+    private final ObjectMapper objectMapper;
+
+    /** 注入会话 Mapper、角色服务、事件账本、Session Memory 与 JSON 编解码。 */
+    public RoleplaySessionService(RoleplaySessionMapper mapper,
+                                  RoleplayCharacterService characterService,
+                                  RoleplayEventService eventService,
+                                  SessionService sessionService,
+                                  ObjectMapper objectMapper) {
+        this.mapper = mapper;
+        this.characterService = characterService;
+        this.eventService = eventService;
+        this.sessionService = sessionService;
+        this.objectMapper = objectMapper;
+    }
+
+    /** 为角色开新会话；id 即 conversationId。 */
+    public RoleplaySessionDetailVO start(String characterId) {
+        RoleplayCharacter character = characterService.require(characterId);
+        RoleplaySession session = new RoleplaySession();
+        session.setId("rps_" + UUID.randomUUID().toString().replace("-", ""));
+        session.setConversationId(session.getId());
+        session.setCharacterId(character.getId());
+        session.setUserKey("default");
+        session.setTitle("《" + character.getName() + "》· #" + (countByCharacter(characterId) + 1));
+        session.setStatus(ACTIVE);
+        session.setTurnCount(0);
+        session.setCardSnapshot(character.getCardJson());
+        session.setSchemaVersion(SCHEMA_VERSION);
+        session.setOpeningMessage(firstMessage(character.getCardJson()));
+        session.setStartedAt(LocalDateTime.now());
+        mapper.insert(session);
+
+        // 开场白写 Session Memory：刷新可见，后续轮次模型也能看到自己的开场
+        if (StringUtils.hasText(session.getOpeningMessage())) {
+            try {
+                sessionService.findOrCreate(CreateSessionRequest.builder().id(session.getId()).build());
+                sessionService.appendMessage(session.getId(),
+                        new AssistantMessage(session.getOpeningMessage()));
+            } catch (Exception exception) {
+                log.warn("写入角色开场白失败 sessionId={}: {}", session.getId(), exception.getMessage());
+            }
+        }
+        eventService.record(session.getId(), RoleplayEventService.SESSION_STARTED, 0,
+                Map.of("characterId", character.getId(), "characterName", character.getName()));
+        return detail(session.getId());
+    }
+
+    /** 角色下的会话列表（新→旧）。 */
+    public List<RoleplaySessionVO> listByCharacter(String characterId) {
+        LambdaQueryWrapper<RoleplaySession> query = new LambdaQueryWrapper<>();
+        query.eq(RoleplaySession::getCharacterId, characterId)
+                .orderByDesc(RoleplaySession::getStartedAt);
+        return mapper.selectList(query).stream().map(this::toVO).toList();
+    }
+
+    /** 会话详情。 */
+    public RoleplaySessionDetailVO detail(String sessionId) {
+        RoleplaySession session = require(sessionId);
+        return new RoleplaySessionDetailVO(
+                toVO(session),
+                characterService.detail(session.getCharacterId()),
+                null);
+    }
+
+    /** 取会话；不存在抛 400。 */
+    public RoleplaySession require(String sessionId) {
+        RoleplaySession session = mapper.selectById(sessionId);
+        if (session == null) {
+            throw new IllegalArgumentException("会话不存在");
+        }
+        return session;
+    }
+
+    /** 只允许 ACTIVE 会话继续对话。 */
+    public RoleplaySession requireActive(String sessionId) {
+        RoleplaySession session = require(sessionId);
+        if (!ACTIVE.equals(session.getStatus())) {
+            throw new IllegalStateException("会话已结束，请新开会话");
+        }
+        return session;
+    }
+
+    /** 结束会话；重复结束幂等。 */
+    public RoleplaySessionVO end(String sessionId) {
+        RoleplaySession session = require(sessionId);
+        if (ACTIVE.equals(session.getStatus())) {
+            session.setStatus(ENDED);
+            session.setEndedAt(LocalDateTime.now());
+            mapper.updateById(session);
+            eventService.record(sessionId, RoleplayEventService.SESSION_ENDED,
+                    session.getTurnCount(), Map.of());
+        }
+        return toVO(session);
+    }
+
+    /** 一轮结束后累加 turn_count。 */
+    public void touchTurn(String sessionId) {
+        RoleplaySession session = mapper.selectById(sessionId);
+        if (session == null) {
+            return;
+        }
+        session.setTurnCount((session.getTurnCount() == null ? 0 : session.getTurnCount()) + 1);
+        session.setUpdatedAt(LocalDateTime.now());
+        mapper.updateById(session);
+    }
+
+    /** 把最新评估挂到会话上。 */
+    public void attachEvaluation(String sessionId, String evaluationId) {
+        RoleplaySession session = require(sessionId);
+        session.setEvaluationId(evaluationId);
+        session.setUpdatedAt(LocalDateTime.now());
+        mapper.updateById(session);
+    }
+
+    /** 会话消息：直接从 Session Memory 读，供对话页与评估共用。 */
+    public List<RoleplayMessageVO> messages(String sessionId) {
+        require(sessionId);
+        List<Message> messages = sessionService.getActiveMessages(sessionId);
+        if (messages == null || messages.isEmpty()) {
+            return List.of();
+        }
+        List<RoleplayMessageVO> result = new java.util.ArrayList<>();
+        for (Message message : messages) {
+            String role = message.getMessageType() == null ? "USER" : message.getMessageType().name();
+            if ("SYSTEM".equals(role)) {
+                continue;
+            }
+            String text = message.getText() == null ? "" : message.getText();
+            result.add(new RoleplayMessageVO(result.size(), role, text));
+        }
+        return result;
+    }
+
+    /** 会话冻结的卡快照 JSON。 */
+    public String cardSnapshot(String sessionId) {
+        return require(sessionId).getCardSnapshot();
+    }
+
+    /** 会话标题。 */
+    public String title(String sessionId) {
+        return require(sessionId).getTitle();
+    }
+
+    /** 角色名（归档也可读）。 */
+    private String characterName(String characterId) {
+        return characterService.name(characterId);
+    }
+
+    /** 该角色的会话数。 */
+    private long countByCharacter(String characterId) {
+        LambdaQueryWrapper<RoleplaySession> query = new LambdaQueryWrapper<>();
+        query.eq(RoleplaySession::getCharacterId, characterId);
+        return mapper.selectCount(query);
+    }
+
+    /** 实体转摘要 VO。 */
+    private RoleplaySessionVO toVO(RoleplaySession session) {
+        return new RoleplaySessionVO(
+                session.getId(),
+                session.getCharacterId(),
+                characterName(session.getCharacterId()),
+                session.getTitle(),
+                session.getStatus(),
+                session.getTurnCount(),
+                session.getOpeningMessage(),
+                session.getEvaluationId(),
+                session.getStartedAt(),
+                session.getEndedAt());
+    }
+
+    /** 从卡片 JSON 取 first_mes。 */
+    private String firstMessage(String cardJson) {
+        try {
+            JsonNode root = objectMapper.readTree(cardJson == null ? "{}" : cardJson);
+            JsonNode data = root.has("data") ? root.path("data") : root;
+            JsonNode value = data.get("first_mes");
+            return value == null || value.isNull() ? "" : value.asText("");
+        } catch (Exception exception) {
+            return "";
+        }
+    }
+}

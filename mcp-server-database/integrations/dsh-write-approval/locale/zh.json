@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "数据库写工具审批",
+    "description": "在 DeepSeek Harness 中要求 mcp-server-database 的写工具（insert_row、update_row、delete_row、execute_ddl）每次执行前都经过用户确认。插件按配置的 serverName 精确匹配 mcp__<serverName>__<tool>（默认 crmdb）。会话审批策略必须为 ask；策略为 never 时写调用会被自动拒绝。关闭本插件会移除拦截，如需关闭请另行配置客户端审批。",
+    "detail": "docs/DETAIL.md"
+  }
+}

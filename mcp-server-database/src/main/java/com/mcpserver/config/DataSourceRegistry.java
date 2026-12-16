@@ -73,6 +73,16 @@ public class DataSourceRegistry implements ApplicationRunner, DisposableBean {
             log.error("未配置任何数据源：请检查 mcp-server-database/datasources.yaml 的 app.database.datasources");
         } else {
             log.info("已注册 {} 个数据源：{}（默认 {}）", contexts.size(), contexts.keySet(), defaultId);
+            List<String> writableIds = contexts.values().stream()
+                    .filter(ctx -> !ctx.readOnly())
+                    .map(DataSourceContext::id)
+                    .toList();
+            if (writableIds.isEmpty()) {
+                log.info("所有数据源均为只读，写工具不可用");
+            } else {
+                log.warn("当前可写数据源：{}；写工具与 execute_ddl 会修改这些库，请确认客户端已开启逐次审批",
+                        writableIds);
+            }
         }
     }
 

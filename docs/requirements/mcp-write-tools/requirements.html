@@ -1,0 +1,408 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>需求文档 · mcp-server-database 写工具与三端逐次审批</title>
+<style>
+  :root {
+    --fg: #1f2328; --muted: #59636e; --line: #d1d9e0; --bg: #ffffff;
+    --bg-soft: #f6f8fa; --accent: #0969da; --warn: #9a6700; --warn-bg: #fff8c5;
+    --ok: #1a7f37; --ok-bg: #dafbe1; --bad: #cf222e; --bad-bg: #ffebe9;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 40px 24px 80px; background: var(--bg); color: var(--fg);
+    font: 15px/1.7 -apple-system, "Segoe UI", "Microsoft YaHei", "PingFang SC", sans-serif;
+  }
+  main { max-width: 980px; margin: 0 auto; }
+  header { border-bottom: 2px solid var(--line); padding-bottom: 20px; margin-bottom: 32px; }
+  h1 { font-size: 28px; margin: 0 0 12px; line-height: 1.3; }
+  h2 { font-size: 20px; margin: 40px 0 12px; padding-bottom: 6px; border-bottom: 1px solid var(--line); }
+  h3 { font-size: 16px; margin: 24px 0 8px; }
+  p { margin: 8px 0; }
+  .meta { display: flex; flex-wrap: wrap; gap: 8px 20px; color: var(--muted); font-size: 13px; }
+  .badge { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 12px; font-weight: 600; }
+  .badge.bug { color: var(--bad); background: var(--bad-bg); }
+  .badge.change { color: var(--warn); background: var(--warn-bg); }
+  .badge.feature { color: var(--ok); background: var(--ok-bg); }
+  .badge.research { color: var(--accent); background: #ddf4ff; }
+  .badge.draft { color: var(--warn); background: var(--warn-bg); }
+  .badge.done { color: var(--ok); background: var(--ok-bg); }
+  table { width: 100%; border-collapse: collapse; margin: 12px 0; font-size: 14px; }
+  th, td { border: 1px solid var(--line); padding: 8px 10px; text-align: left; vertical-align: top; }
+  th { background: var(--bg-soft); font-weight: 600; }
+  ul, ol { margin: 8px 0; padding-left: 24px; }
+  li { margin: 4px 0; }
+  code { background: var(--bg-soft); padding: 1px 5px; border-radius: 4px; font-size: 13px; }
+  pre { background: var(--bg-soft); border: 1px solid var(--line); border-radius: 6px; padding: 12px 14px; overflow-x: auto; font-size: 13px; line-height: 1.5; }
+  pre code { background: none; padding: 0; }
+  .callout { border-left: 4px solid var(--accent); background: #ddf4ff; padding: 10px 14px; margin: 16px 0; border-radius: 0 6px 6px 0; }
+  .callout.warn { border-color: var(--warn); background: var(--warn-bg); }
+  .story { border: 1px solid var(--line); border-radius: 8px; padding: 14px 16px; margin: 12px 0; }
+  .story h3 { margin-top: 0; }
+  .before { background: #ffebe955; }
+  .after { background: #dafbe155; }
+  .tag { display: inline-block; padding: 0 8px; border-radius: 999px; border: 1px solid var(--line); background: var(--bg-soft); font-size: 12px; }
+  footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line); color: var(--muted); font-size: 12px; }
+  @media print {
+    body { padding: 0; font-size: 12px; }
+    h2 { page-break-after: avoid; }
+    table, .story { page-break-inside: avoid; }
+    .callout { break-inside: avoid; }
+  }
+</style>
+</head>
+<body>
+<main>
+
+<header>
+  <h1>mcp-server-database：AI 增删改通道与三端逐次用户审查</h1>
+  <div class="meta">
+    <span>分类：<span class="badge feature">新增功能</span></span>
+    <span>状态：<span class="badge done">已确认</span></span>
+    <span>版本：v1.0</span>
+    <span>日期：2026-12-16</span>
+    <span>作者：AI 代理 + 用户确认</span>
+  </div>
+</header>
+
+<section>
+  <h2>一、背景与目标</h2>
+
+  <h3>问题陈述</h3>
+  <p>本地数据库 MCP（<code>mcp-server-database</code>，默认端点 <code>http://localhost:8102/mcp</code>）当前对外表现为只读：全局配置 <code>app.database.read-only: true</code>，工具集只有元数据查询、<code>execute_sql</code> 等读取入口。虽然代码里 <code>execute_sql</code> 在某个源配置 <code>read-only: false</code> 时可以在服务端执行写 SQL，但存在两个问题：</p>
+  <ul>
+    <li>没有结构化的增删改能力，AI 只能拼原生 SQL，表名/列名与条件缺乏统一校验，难以控制误操作。</li>
+    <li>读 SQL 与写 SQL 共用同一个工具，无法在 IDE 中把“写操作”单独设为每次执行前用户审查；而目前主要使用的 Cursor、DeepSeek Harness（DSH）、Qoder 三端在审批机制上并不一致。</li>
+  </ul>
+  <p>目标是：<strong>在继续保持默认全只读的前提下</strong>，给 AI 增加受控的增删改与表级 DDL 通道，并让每次写执行前都经过 IDE 用户审查。</p>
+
+  <h3>目标与成功判据</h3>
+  <table>
+    <thead><tr><th style="width:32%">目标</th><th>成功判据（可观察）</th></tr></thead>
+    <tbody>
+      <tr>
+        <td>AI 可结构化增删改</td>
+        <td>在可写开发源上，AI 通过 <code>insert_row</code> / <code>update_row</code> / <code>delete_row</code> 完成任务；参数为结构化 <code>table</code> + <code>items</code>；响应返回受影响行数与连接信息</td>
+      </tr>
+      <tr>
+        <td>可执行受控表级 DDL</td>
+        <td>通过 <code>execute_ddl</code> 对可写源执行单条表/索引/视图级 DDL（如建表、改表、删表、清表）；DML、查询、多语句、库级/系统级与文件读写危险语句被拒绝</td>
+      </tr>
+      <tr>
+        <td>只读保护不被绕过</td>
+        <td>只读源调用 4 个写工具全部被拒且库零改动；<code>execute_sql</code> 在任何源上（含 <code>read-only: false</code>）都拒绝写/DDL SQL</td>
+      </tr>
+      <tr>
+        <td>批量写具备原子性</td>
+        <td>一次调用内的多个 items 在同一事务执行；任一项失败则前面已执行的项也全部回滚，错误说明第几项失败</td>
+      </tr>
+      <tr>
+        <td>每次执行前用户审查</td>
+        <td>在 Cursor、DSH（安装随附插件且审批策略为 <code>ask</code>）、Qoder 中调用任一写工具时，工具执行前出现用户审批；拒绝时工具未执行、库无变化；批准后执行成功</td>
+      </tr>
+      <tr>
+        <td>写操作可追溯</td>
+        <td>服务端日志每次写/DDL 记录数据源 id、工具名、schema/表名、影响行数或 DDL 类型、SQL 摘要，且不包含写入的字段值；启动日志列出当前可写数据源</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <div class="callout">
+    <strong>分类依据（Phase 1 暂定并维持）：</strong>Gate 1 无“已商定的预期行为被违背”（当前只读是设计现状，不是 bug）；Gate 2 要的是可交付行为而非结论；Gate 3 命中“系统从未提供过的能力”——结构化 CRUD 写通道、独立 DDL 通道与逐次审批配套均非对已有入口的规则调整，故归为<strong>新增功能</strong>。调查中发现“<code>execute_sql</code> 在 read-only=false 源上本就能写 SQL”，因此把“固定 <code>execute_sql</code> 为只读”作为新增写通道的配套约束，而非单独的类型回退。
+  </div>
+</section>
+
+<section>
+  <h2>二、用户与角色</h2>
+  <table>
+    <thead><tr><th>角色</th><th>诉求</th><th>权限 / 差异</th></tr></thead>
+    <tbody>
+      <tr>
+        <td>本机开发者（使用者 + 审批人）</td>
+        <td>让 AI 在开发/测试库上增删改与执行表级 DDL，执行前由自己确认每一次写操作</td>
+        <td>同一人使用 AI 并在 IDE 中逐次审批；只有配置了 <code>read-only: false</code> 的源可写，默认全部只读；正式库保持只读</td>
+      </tr>
+      <tr>
+        <td>AI 客户端（Cursor / DSH / Qoder）</td>
+        <td>发现并调用写工具，在调用前弹出用户审查</td>
+        <td>Cursor / Qoder 使用客户端原生审批规则；DSH 需安装随附审批插件并处于审批策略 <code>ask</code></td>
+      </tr>
+      <tr>
+        <td>数据库 MCP 服务</td>
+        <td>拒绝只读源写请求、校验参数、构建参数化 SQL、执行事务/DDL、输出摘要日志</td>
+        <td>无法强制客户端弹窗；只能保证只读保护、DDL 范围与日志</td>
+      </tr>
+    </tbody>
+  </table>
+</section>
+
+<section>
+  <h2>三、范围</h2>
+  <table>
+    <thead><tr><th style="width:50%">包含</th><th style="width:50%">明确不包含</th></tr></thead>
+    <tbody>
+      <tr>
+        <td>
+          <ul>
+            <li>4 个新 MCP 工具：<code>insert_row</code> / <code>update_row</code> / <code>delete_row</code> / <code>execute_ddl</code></li>
+            <li>结构化写参数（<code>schema?</code> / <code>table</code> / <code>items</code>），批量上限 100 项，整批同一事务、任一项失败全回滚</li>
+            <li><code>where</code> 必填且可命中多行；值走 <code>?</code> 参数；标识符按 PG/MySQL 方言引用；<code>where</code> 值为 null 生成 <code>IS NULL</code></li>
+            <li><code>execute_ddl</code> 仅放行表/索引/视图级 DDL（含 DROP TABLE、TRUNCATE），拒绝 DML/查询/多语句/库级与系统级语句/文件读写危险语句</li>
+            <li><code>execute_sql</code> 固定只读，并始终启用数据库级只读兜底，连接归还前复位状态</li>
+            <li>可写源沿用 <code>read-only</code> 配置：默认 <code>true</code>，仅显式 <code>read-only: false</code> 可写；不修改现有 <code>datasources.yaml</code> 取值，正式库 <code>mysql_origin_multi_master</code> 保持只读；启动日志告警列出可写源</li>
+            <li>服务端摘要日志：时间（日志框架）、数据源 id、工具名、schema/表、影响行数或 ddlType、SQL 摘要；不记录字段值</li>
+            <li>三端审批：Cursor/Qoder 配置文档；随附 DSH Host-only 插件包（监听 <code>tools/pre-execute</code> 对写工具返回 <code>ask</code>）及安装/验证文档</li>
+            <li>单元测试、装配测试、README/配置文档与手工冒烟清单</li>
+          </ul>
+        </td>
+        <td>
+          <ul>
+            <li>不做前端/小程序页面，不产出 <code>prototype.html</code></li>
+            <li>不修改 <code>my-chat-server</code>；不涉及云上生产库、Adminer、SSH</li>
+            <li>不自动把任何源改为可写；不自动安装 DSH 插件到用户 profile</li>
+            <li>不做服务端二次确认令牌/审批 UI、跨数据源事务、显式事务工具、原生 SQL WHERE 片段/表达式条件、超过 100 项的批量</li>
+            <li>不落独立审计文件/表，不记录 DML 字段值；不新增 Maven 依赖</li>
+            <li>不新增自动化真实连库写测试（验收走一次性测试表的手工冒烟）</li>
+            <li>不改变既有只读查询工具的行为与响应结构</li>
+          </ul>
+        </td>
+      </tr>
+    </tbody>
+  </table>
+</section>
+
+<section>
+  <h2>四、需求明细与验收标准</h2>
+
+  <div class="story">
+    <h3>US-1 <span class="tag">结构化增删改</span> AI 通过独立工具做批量增删改</h3>
+    <p><strong>As a</strong> 本机开发者，<strong>I want</strong> AI 通过结构化工具对可写开发源做单条或批量插入、更新、删除，<strong>so that</strong> 不必让 AI 手拼原生 SQL，也能保证同批操作要么全成功要么全回滚。</p>
+    <p><strong>主流程：</strong>AI 调 <code>describe_table</code> 确认列 → 调 <code>insert_row</code>/<code>update_row</code>/<code>delete_row</code>（<code>schema?</code>、<code>table</code>、<code>items</code>）→ 客户端弹审批 → 服务端校验可写源与参数 → 同一事务执行 → 返回 <code>affectedRows</code>、<code>itemCount</code>、<code>connection</code>。</p>
+    <p><strong>异常：</strong>只读源直接拒绝；<code>items</code> 空或超过 100 项、<code>update/delete</code> 缺 <code>where</code>、<code>update</code> 缺 <code>values</code>、值非标量、表名空等在连接前报错；执行中任一项失败则整批回滚并提示第 N 项。</p>
+  </div>
+
+  <div class="story">
+    <h3>US-2 <span class="tag">只读边界</span> 只读源与 <code>execute_sql</code> 不可被绕过</h3>
+    <p><strong>As a</strong> 本机开发者，<strong>I want</strong> 只有显式标为可写的源能接受写操作，且 <code>execute_sql</code> 永远只读，<strong>so that</strong> AI 无法通过“查 SQL”入口误改数据，正式库始终只读。</p>
+    <p><strong>规则：</strong>全局 <code>read-only: true</code> 默认继承；仅 <code>read-only: false</code> 的源可写；<code>execute_sql</code> 在所有源上只允许查询类语句（含数据库层只读兜底，防 <code>WITH ... DELETE</code> / <code>EXPLAIN ANALYZE DELETE</code>），连接归还前恢复状态。</p>
+  </div>
+
+  <div class="story">
+    <h3>US-3 <span class="tag">DDL 通道</span> 受控的表级 DDL</h3>
+    <p><strong>As a</strong> 本机开发者，<strong>I want</strong> AI 能在可写开发源上执行建表、改表、删表、清表等表级 DDL，<strong>so that</strong> 开发调试不需要切回数据库客户端，同时库级/系统级危险操作仍被禁止。</p>
+    <p><strong>允许：</strong><code>CREATE [OR REPLACE] [TEMP|TEMPORARY] [UNIQUE] TABLE|INDEX|VIEW</code>、<code>ALTER TABLE|INDEX|VIEW</code>、<code>DROP TABLE|INDEX|VIEW</code>、<code>TRUNCATE [TABLE]</code>、<code>RENAME TABLE</code>、<code>COMMENT ON TABLE|COLUMN|VIEW</code>，单条语句，仅可写源。<br>
+    <strong>拒绝：</strong>DML/查询（提示改用 CRUD 工具）、多语句、<code>CREATE/DROP/ALTER DATABASE|SCHEMA</code>、<code>ALTER SYSTEM</code>、<code>GRANT/REVOKE</code> 及文件读写类危险语句。</p>
+  </div>
+
+  <div class="story">
+    <h3>US-4 <span class="tag">逐次审批</span> Cursor / DSH / Qoder 每次写执行前审查</h3>
+    <p><strong>As a</strong> 本机开发者，<strong>I want</strong> 三端在 4 个写工具执行前都让我确认，<strong>so that</strong> 任何 DML 或 DDL 都不会在未确认的情况下落到数据源。</p>
+    <ul>
+      <li><strong>Cursor：</strong>按客户端配置将写工具设为每次询问 / 不加入 <code>mcpAllowlist</code>；文档说明不要使用 Auto-review/Run Everything，并给出验证步骤。</li>
+      <li><strong>Qoder：</strong>在 settings 的 <code>permissions.ask</code> 中配置 <code>mcp__&lt;serverName&gt;__insert_row</code>、<code>update_row</code>、<code>delete_row</code>、<code>execute_ddl</code>。</li>
+      <li><strong>DSH：</strong>安装随附 Host-only 插件包 <code>integrations/dsh-write-approval/</code>，它在 <code>tools/pre-execute</code> 对 4 个写工具返回 <code>ask</code>；会话审批策略必须为 <code>ask</code>（为 <code>never</code> 时会被自动拒绝而非询问）。</li>
+      <li>拒绝后工具未执行、库无变化；其他连接 8102 的客户端（如本机 <code>my-chat-server</code>）不在审批覆盖内，需在文档中提示风险。</li>
+    </ul>
+  </div>
+
+  <div class="story">
+    <h3>US-5 <span class="tag">可追溯</span> 服务端摘要日志</h3>
+    <p><strong>As a</strong> 本机开发者，<strong>I want</strong> 每次写/DDL 在服务端留下不含字段值的摘要日志，<strong>so that</strong> 出问题时能知道哪个源、哪张表、哪个工具改了多少行。</p>
+    <p><strong>日志内容：</strong>日志时间、数据源 id、工具名、schema/表名、<code>itemCount</code>、<code>affectedRows</code> 或 <code>ddlType</code>、SQL 摘要（CRUD 仅参数化模板，DDL 截断至 500 字符内）；启动时列出当前可写数据源；不包含字段值、不落独立审计表/文件。</p>
+  </div>
+
+  <h3>验收标准（与 plan.md 编号一一对应）</h3>
+  <table>
+    <thead><tr><th style="width:70px">编号</th><th>验收标准</th><th style="width:22%">判定方式</th></tr></thead>
+    <tbody>
+      <tr><td>AC-1</td><td>在 Cursor、DSH（安装审批插件且审批策略为 <code>ask</code>）、Qoder 中调用 4 个写工具时，执行前均出现用户审批；批准后执行成功，拒绝后工具未执行且数据库零改动</td><td>三端手工验证 + 插件逻辑检查</td></tr>
+      <tr><td>AC-2</td><td>对 <code>read-only=true</code> 的源调用 4 个写工具均被拒，错误含源 id 与开启方式且不触达 JDBC；<code>execute_sql</code> 对任意源（含 <code>read-only=false</code>）执行写/DDL SQL 均被拒</td><td><code>WriteToolsWiringTest</code> + <code>SqlGuardTest</code></td></tr>
+      <tr><td>AC-3</td><td>写工具使用结构化参数；空 <code>items/where/values</code>、超过 100 项、非标量值、空表名等被拒并给出可读错误；<code>where</code> 可命中多行并返回正确 <code>affectedRows</code>；<code>where</code> 值为 null 生成 <code>IS NULL</code></td><td><code>WriteSqlBuilderTest</code> + 手工冒烟</td></tr>
+      <tr><td>AC-4</td><td>批量写在同一事务执行：任一项失败全部回滚并返回“第 N 项 + 已回滚全部”；全部成功才提交并返回累计 <code>affectedRows</code></td><td>手工冒烟（约束冲突触发回滚）+ 代码审查</td></tr>
+      <tr><td>AC-5</td><td><code>execute_ddl</code> 仅对可写源生效；接受表/索引/视图级 DDL，拒绝 DML/查询/多语句/库级系统级语句/危险文件语句，DML 错误提示改用 CRUD 工具</td><td><code>SqlGuardDdlTest</code> + 手工冒烟</td></tr>
+      <tr><td>AC-6</td><td><code>execute_sql</code> 固定只读：annotations 只读；查询路径始终有数据库级只读兜底，可写源上的 <code>WITH ... DELETE</code> / <code>EXPLAIN ANALYZE DELETE</code> 不能写库；连接归还前恢复状态</td><td><code>SqlGuardReadOnlyTest</code>、<code>WriteToolsWiringTest</code> + 可写源手工验证</td></tr>
+      <tr><td>AC-7</td><td>每次写/DDL 服务端打印一条摘要日志（含数据源、工具、表、影响行数/DDL 类型、SQL 摘要，不含字段值）；启动日志列出当前可写源</td><td>手工冒烟检查日志 + 代码审查</td></tr>
+      <tr><td>AC-8</td><td>DSH 插件包结构/显示元数据/图标/详情文档齐全，<code>tools/pre-execute</code> 仅对 4 个写工具返回 <code>ask</code>、对其他工具放行；安装文档完整且未自动修改用户 profile</td><td><code>node --check</code> + 文件清单检查 + 按文档安装验证</td></tr>
+      <tr><td>AC-9</td><td>三端审批文档与 README 完整可操作，含配置、安装、<code>ask</code> 策略要求、其他客户端风险提示及手工冒烟清单</td><td>文档走查 + 按文档执行冒烟</td></tr>
+      <tr><td>AC-10</td><td>既有只读查询工具行为与响应结构不变；<code>datasources.yaml</code> 现有取值未改（仅注释）；<code>mvnw test</code> 全绿且不连真实库；不新增 Maven 依赖</td><td><code>.\mvnw.cmd test</code> + <code>git diff</code> 检查</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section>
+  <h2>五、流程与交互</h2>
+  <ol>
+    <li><strong>开局核对：</strong>AI 调 <code>list_datasources</code> / <code>connection_info</code> 确认目标源及 <code>readOnly</code>；写操作必须选 <code>readOnly=false</code> 的源。</li>
+    <li><strong>发起写调用：</strong>AI 调用 <code>insert_row</code> / <code>update_row</code> / <code>delete_row</code> / <code>execute_ddl</code>，工具参数中带 <code>datasource?</code>；schema 省略时 PG 用 <code>public</code>、MySQL 用当前连接 database，仍为空则报错列出可用库。</li>
+    <li><strong>客户端审查：</strong>Cursor/Qoder 按工具规则弹审批；DSH 审批插件返回 <code>ask</code> 后走 DSH 审批通道（策略须为 <code>ask</code>）。用户拒绝 → 工具不执行，库无变化；批准 → 服务端继续。</li>
+    <li><strong>服务端校验与执行：</strong>检查可写源 → 校验参数/DDL 范围 → 构建参数化 SQL → 批量在单事务中执行（或单条 DDL 执行）→ 成功提交/失败回滚。</li>
+    <li><strong>结果与日志：</strong>返回 <code>kind</code>、<code>tool</code>、<code>schema</code>、<code>table</code>、<code>itemCount</code>、<code>affectedRows</code>（DDL 为 <code>ddlType/executed/message</code>）与 <code>connection</code>；打印摘要日志。</li>
+  </ol>
+  <table>
+    <thead><tr><th style="width:30%">异常分支</th><th>表现与恢复</th></tr></thead>
+    <tbody>
+      <tr><td>只读源 / 无可用源</td><td>拒绝并返回源 id、只读原因与 <code>read-only: false</code> 开启提示；不连接数据库</td></tr>
+      <tr><td>参数缺失或超限</td><td>返回含项序号/字段名的错误；AI 修改后重试</td></tr>
+      <tr><td>批量执行某项失败</td><td>整批回滚，返回“批量执行失败（第 N 项），已回滚全部: 原因”</td></tr>
+      <tr><td>DDL 越界/多语句/DML</td><td>返回明确拒绝原因；DML 提示改用 CRUD 工具</td></tr>
+      <tr><td>客户端拒绝审批</td><td>工具不执行，模型看到拒绝/错误结果；数据库零改动</td></tr>
+      <tr><td>DSH 处于 <code>never</code> 策略</td><td><code>ask</code> 被 DSH 自动拒绝；文档要求切到 <code>ask</code> 或对应权限预设</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section>
+  <h2>六、数据与接口</h2>
+  <h3>新增/变更的 MCP 工具</h3>
+  <table>
+    <thead><tr><th style="width:18%">工具</th><th style="width:42%">参数</th><th>返回 / 规则</th></tr></thead>
+    <tbody>
+      <tr>
+        <td><code>insert_row</code></td>
+        <td><code>datasource?</code>、<code>schema?</code>、<code>table</code>（必填）、<code>items: array</code>（必填，1~100 项；每项为列名→标量值对象）</td>
+        <td>返回 <code>kind=insert</code>、<code>tool</code>、<code>schema</code>、<code>table</code>、<code>itemCount</code>、<code>affectedRows</code>、<code>connection</code>；仅可写源；整批事务</td>
+      </tr>
+      <tr>
+        <td><code>update_row</code></td>
+        <td><code>datasource?</code>、<code>schema?</code>、<code>table</code>、<code>items: array</code>（每项 <code>{where: {列:值}, values: {列:值}}</code>，两者必填且非空）</td>
+        <td>返回 <code>kind=update</code> 与累计 <code>affectedRows</code>；<code>where</code> 可命中多行；值 null 条件转 <code>IS NULL</code></td>
+      </tr>
+      <tr>
+        <td><code>delete_row</code></td>
+        <td><code>datasource?</code>、<code>schema?</code>、<code>table</code>、<code>items: array</code>（每项 <code>{where: {列:值}}</code>，<code>where</code> 必填且非空）</td>
+        <td>返回 <code>kind=delete</code> 与累计 <code>affectedRows</code>；<code>where</code> 可命中多行</td>
+      </tr>
+      <tr>
+        <td><code>execute_ddl</code></td>
+        <td><code>datasource?</code>、<code>sql</code>（必填，单条 DDL，可带单个结尾分号）</td>
+        <td>返回 <code>kind=ddl</code>、<code>tool=execute_ddl</code>、<code>ddlType</code>、<code>executed=true</code>、<code>message</code>、<code>connection</code>；仅可写源；仅表/索引/视图级 DDL</td>
+      </tr>
+      <tr>
+        <td><code>execute_sql</code>（改）</td>
+        <td>参数不变（<code>datasource?</code>、<code>sql</code>、<code>maxRows?</code>）</td>
+        <td>固定只读；annotations 改为 <code>readOnlyHint=true, destructiveHint=false, idempotentHint=true</code>；查询路径始终数据库级只读兜底</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <h3>配置与命名</h3>
+  <table>
+    <thead><tr><th style="width:28%">对象</th><th>规则</th></tr></thead>
+    <tbody>
+      <tr><td><code>datasources.yaml</code> / <code>read-only</code></td><td>默认继承全局 <code>app.database.read-only: true</code>；仅显式 <code>read-only: false</code> 的源允许写与 DDL；现有取值不改，<code>mysql_origin_multi_master</code> 保持只读</td></tr>
+      <tr><td>MCP annotations</td><td>4 个写工具：<code>readOnlyHint=false, destructiveHint=true, idempotentHint=false, openWorldHint=false</code>；既有只读工具不变</td></tr>
+      <tr><td>DSH 工具名</td><td><code>mcp__&lt;serverName&gt;__&lt;tool&gt;</code>；当前 DSH profile 的 <code>serverName=crmdb</code>，即 <code>mcp__crmdb__insert_row</code> 等 4 个</td></tr>
+      <tr><td>Qoder 规则名</td><td><code>mcp__&lt;Qoder中配置的MCP名&gt;__insert_row</code> 等 4 条，写入 <code>permissions.ask</code></td></tr>
+      <tr><td>Cursor 规则</td><td>不把 4 个写工具加入 <code>mcpAllowlist</code>，运行模式确保 MCP 工具调用需批准（如 Allowlist 空列表 / 按工具每次询问）</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section>
+  <h2>七、非功能约束</h2>
+  <ul>
+    <li><strong>安全：</strong>值一律 PreparedStatement 参数；表名/schema/列名按方言引用并转义；DDL 与危险写入黑名单共存；<code>execute_sql</code> 有数据库级只读兜底；写工具仅对显式可写源开放。</li>
+    <li><strong>审计：</strong>服务端摘要日志不含字段值；不落独立审计文件/表；客户端审批痕迹由 IDE 自身保存。</li>
+    <li><strong>性能：</strong>单批最多 100 项；DDL/DML 复用该源已配置的 <code>query-timeout-seconds</code>；不新增连接池。</li>
+    <li><strong>兼容性：</strong>既有 8 个工具中只读工具签名、响应与行为不变；<code>execute_sql</code> 的写能力按需求有意收紧；不新增 Maven 依赖；PostgreSQL 与 MySQL 两类方言均支持。</li>
+    <li><strong>可观察性：</strong>启动日志列出可写源；写/DDL 成功有摘要日志；错误信息包含源 id、项序号或拒绝原因，便于 AI 一次改对。</li>
+    <li><strong>隐私：</strong>不把写入字段值写日志；不改变现有查询结果的敏感列脱敏与截断逻辑。</li>
+  </ul>
+</section>
+
+<section>
+  <h2>八、变更前 / 变更后对照</h2>
+  <table>
+    <thead><tr><th style="width:50%">变更前（现状）</th><th style="width:50%">变更后（目标）</th></tr></thead>
+    <tbody>
+      <tr>
+        <td class="before">对外 8 个工具，实际全只读；<code>execute_sql</code> 在 <code>read-only: false</code> 的源上可执行写 SQL（写读共用同一工具，无法单独审批）</td>
+        <td class="after">12 个工具：新增 4 个独立写工具；<code>execute_sql</code> 固定只读并带数据库级只读兜底</td>
+      </tr>
+      <tr>
+        <td class="before">AI 写数据只能拼原生 SQL，没有结构化 where/values 校验与批量事务约定</td>
+        <td class="after">结构化 <code>items</code> 参数，上限 100 项，整批事务失败全回滚；<code>where</code> 必填、值参数化、标识符安全引用</td>
+      </tr>
+      <tr>
+        <td class="before">没有独立的表级 DDL 通道；<code>execute_sql</code> 在可写源上可执行任意非多语句 SQL</td>
+        <td class="after"><code>execute_ddl</code> 仅放行表/索引/视图级 DDL；DML 与查询、库级/系统级/文件读写危险语句均被拒</td>
+      </tr>
+      <tr>
+        <td class="before">三端没有针对数据库写工具的逐次审批配套；DSH 原生 MCP 工具默认放行</td>
+        <td class="after">Cursor/Qoder 配置文档 + DSH 审批插件包，4 个写工具调用前均触发用户审查</td>
+      </tr>
+      <tr>
+        <td class="before">写操作没有专门的服务端摘要日志</td>
+        <td class="after">写/DDL 日志记录数据源、工具、表、影响行数/DDL 类型与 SQL 摘要（不含字段值）；启动日志列出可写源</td>
+      </tr>
+    </tbody>
+  </table>
+  <p><strong>兼容策略：</strong>不涉及数据迁移与开关灰度；现有数据源配置值不变，全部保持只读，需开发者显式把测试/开发源设为 <code>read-only: false</code> 才启用写能力。回滚方式：回退本次提交并移除随附 DSH 插件即可恢复到只读状态。</p>
+</section>
+
+<section>
+  <h2>九、澄清记录</h2>
+  <table>
+    <thead><tr><th style="width:24%">问题</th><th style="width:38%">回答</th><th>影响</th></tr></thead>
+    <tbody>
+      <tr><td>写入通道形态？</td><td>新增独立写工具 <code>insert_row/update_row/delete_row</code></td><td>读写工具分离，三端可单独对写工具设审批</td></tr>
+      <tr><td>每次执行前审查由哪一层保证？</td><td>依赖客户端原生工具审批，不使用服务端二次确认门</td><td>Cursor/Qoder 配原生规则；DSH 需随附插件触发 <code>ask</code></td></tr>
+      <tr><td>写入范围？</td><td>DML + DDL，但仅对显式标记可写的源开放</td><td>默认全只读，仅 <code>read-only: false</code> 可写</td></tr>
+      <tr><td>DDL 入口？</td><td>新增 <code>execute_ddl</code> 独立工具，<code>execute_sql</code> 保持只读</td><td>DDL 与读 SQL 可分开审批；后续确认固定只读</td></tr>
+      <tr><td>CRUD 参数形态与安全约束？</td><td>结构化参数：<code>table</code> + 列值映射 + 必填 <code>where</code>；值参数化</td><td>避免原生 WHERE 片段与 SQL 注入/误操作</td></tr>
+      <tr><td>可写源如何标记？</td><td>沿用现有 <code>read-only</code> 配置，默认全只读，显式关闭才可写；正式库保持只读</td><td>不改动现有 <code>datasources.yaml</code> 取值，仅补注释与启动告警</td></tr>
+      <tr><td>角色与验收？</td><td>开发者本人使用并逐次审批；三端均能弹审批，批准生效、拒绝零改动</td><td>不引入团队管理员/多级审批；文档按单机开发者编写</td></tr>
+      <tr><td><code>where</code> 是否允许多行？</td><td>允许 where 命中多行，返回 <code>affectedRows</code>，不强制主键</td><td>不强制单行限制；AI 可据影响行数自我校验</td></tr>
+      <tr><td>DDL 允许到什么程度？</td><td>表级 DDL 放开（含 DROP TABLE、TRUNCATE），库级/系统级保持禁止</td><td><code>validateDdl</code> 使用正向白名单 + 危险语句黑名单</td></tr>
+      <tr><td>调查发现 <code>execute_sql</code> 在可写源本就能写，如何处理？</td><td>改造后固定只读，写一律走新工具</td><td>需同时改 <code>DatabaseQueryService</code> 并加数据库级只读兜底/状态复位</td></tr>
+      <tr><td>写工具粒度与事务？</td><td>支持单次批量多行，在同一事务内批量执行</td><td>统一 <code>items</code> 数组，上限 100 项，任一项失败全回滚</td></tr>
+      <tr><td><code>execute_ddl</code> 是否只接受 DDL？</td><td>仅接受 DDL，DML 拒绝并提示改用 CRUD 工具</td><td>独立 <code>validateDdl</code> 校验与明确错误消息</td></tr>
+      <tr><td>DSH 无原生按工具名 <code>ask</code> 怎么保证？</td><td>随交付附带 DSH 审批插件 + 启用文档</td><td>新增 <code>integrations/dsh-write-approval/</code> Host-only 插件包；不自动安装</td></tr>
+      <tr><td>批量 API 形态？</td><td>保留三个工具名 + <code>items</code> 数组，整批事务</td><td>不拆六个工具；不提供 <code>rows</code> 单列接口</td></tr>
+      <tr><td>是否需要服务端审计？</td><td>记录服务端摘要日志，不记录字段值、不落独立审计表</td><td>日志内容与隐私约束写入验收</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section>
+  <h2>十、风险与依赖</h2>
+  <table>
+    <thead><tr><th style="width:28%">项</th><th style="width:32%">影响</th><th>缓解 / 当前状态</th></tr></thead>
+    <tbody>
+      <tr><td>客户端审批可被用户改配置绕过</td><td>无法由服务端强制“每次”审查</td><td>文档明确配置与验证步骤；默认全只读；DSH 插件返回 <code>ask</code>；风险写明</td></tr>
+      <tr><td>DSH 原生 MCP 客户端不按工具名 <code>ask</code>；Auto review 由分类器决定可能自动放行</td><td>不装插件时 DSH 无法逐次人工审查</td><td>随附 DSH 插件并写明安装与 <code>ask</code> 策略要求；未安装时文档标注限制</td></tr>
+      <tr><td>其他连接 8102 的客户端（如本机 <code>my-chat-server</code>）不受 IDE 审批约束</td><td>源可写时可能由无审批客户端执行写操作</td><td>默认全只读；只对开发/测试源开启写；文档风险提示；不修改 <code>my-chat-server</code></td></tr>
+      <tr><td><code>execute_sql</code> 数据库级只读状态复位不彻底</td><td>池化连接污染后续写工具（尤其 MySQL 会话只读）</td><td>步骤 2 明确归还连接前恢复 <code>readOnly/autoCommit</code>；手工冒烟覆盖先查后写</td></tr>
+      <tr><td>结构化条件只支持列=值/IS NULL</td><td>复杂条件无法一次完成</td><td>工具描述说明限制；可先用 <code>execute_sql</code> 预览再分批写；批量事务保证原子性</td></tr>
+      <tr><td>DDL 不走批量事务、执行后可能不可回滚</td><td>误执行 DDL 影响结构</td><td>仅单条 DDL、仅可写源、表级白名单、每次客户端审批；文档警示</td></tr>
+      <tr><td>不新增真实库自动写测试</td><td>写路径依赖手工冒烟</td><td>单测覆盖 SQL 构建/校验/只读拒绝；冒烟使用一次性测试表并清理</td></tr>
+      <tr><td>Spring AI 2.0 对 <code>List&lt;Map&lt;String,Object&gt;&gt;</code> 的 schema 生成需验证</td><td>工具 inputSchema 可能不符合预期</td><td>步骤 3 增加 <code>tools/list</code> 检查；若异常改用等价结构化参数，不退回纯文本 SQL</td></tr>
+      <tr><td>依赖 Java 25 / Maven wrapper、可写开发库、DSH/Cursor/Qoder 客户端</td><td>部分验收需本机环境</td><td>无真实库时自动化测试可全绿；三端手工验证按文档执行并记录</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section>
+  <h2>十一、术语表</h2>
+  <table>
+    <thead><tr><th style="width:28%">术语</th><th>含义</th></tr></thead>
+    <tbody>
+      <tr><td>MCP / Streamable HTTP</td><td>Model Context Protocol；本服务通过 <code>http://localhost:8102/mcp</code> 暴露工具</td></tr>
+      <tr><td>可写源</td><td>在 <code>datasources.yaml</code> 中显式设置 <code>read-only: false</code>（或全局关闭只读后继承）的数据源；默认所有源只读</td></tr>
+      <tr><td>MCP annotations</td><td>工具上的 <code>readOnlyHint</code> / <code>destructiveHint</code> / <code>idempotentHint</code> 等提示，供客户端展示与策略参考，本身不强制审批</td></tr>
+      <tr><td>items</td><td>写工具的批量数组参数：insert 每项一行；update 每项一组 <code>{where, values}</code>；delete 每项一组 <code>{where}</code></td></tr>
+      <tr><td><code>tools/pre-execute</code></td><td>DSH 工具执行前策略事件；监听器返回 <code>{kind:'ask'}</code> 可在审批策略为 <code>ask</code> 时请求用户确认</td></tr>
+      <tr><td><code>permissions.ask</code> / <code>mcpAllowlist</code></td><td>Qoder 的权限规则配置 / Cursor 的 MCP 自动放行名单；写工具必须不出现在放行名单中，并进入 ask/每次询问规则</td></tr>
+      <tr><td>DSH Host-only bundle</td><td>DSH 的插件包形态：通过 <code>package.json</code> 的 <code>dsh.bundle.patch</code> 插入 Host 插件行，可被 Plugins 安装</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<footer>
+  本文件供人阅读；可执行细节（文件路径、步骤、完成判据、测试与验证命令）见同目录 <code>plan.md</code>。两者范围与验收标准编号一致（AC-1 ~ AC-10）。不涉及前端/小程序页面，因此不提供 <code>prototype.html</code>。
+</footer>
+</main>
+</body>
+</html>

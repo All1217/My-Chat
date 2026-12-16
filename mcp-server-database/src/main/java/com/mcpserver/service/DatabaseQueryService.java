@@ -15,7 +15,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-/** 在指定数据源上执行受 SqlGuard 约束的 SQL，并限制行数、超时、脱敏与截断。 */
+/** 在指定数据源上执行受 SqlGuard 约束的只读 SQL，并限制行数、超时、脱敏与截断。 */
 @Service
 public class DatabaseQueryService {
 
@@ -27,18 +27,15 @@ public class DatabaseQueryService {
         this.resultSanitizer = resultSanitizer;
     }
 
-    /** 校验并在目标数据源执行 SQL；maxRowsOverride 为空则用该源上限。 */
+    /** 校验并在目标数据源执行只读 SQL；maxRowsOverride 为空则用该源上限。 */
     public Map<String, Object> execute(String datasourceId, String sql, Integer maxRowsOverride) {
         return registry.call(datasourceId, ctx -> executeOn(ctx, sql, maxRowsOverride));
     }
 
-    /** 单源执行：按该源只读策略校验，再分派 query / update。 */
+    /** 单源执行：execute_sql 固定只读（即使数据源 read-only=false 也不允许写）。 */
     private Map<String, Object> executeOn(DataSourceContext ctx, String sql, Integer maxRowsOverride) {
-        String validated = SqlGuard.validate(sql, ctx.readOnly());
-        if (SqlGuard.isQuery(validated)) {
-            return executeQuery(ctx, validated, resolveMaxRows(ctx, maxRowsOverride));
-        }
-        return executeUpdate(ctx, validated);
+        String validated = SqlGuard.validate(sql, true);
+        return executeQuery(ctx, validated, resolveMaxRows(ctx, maxRowsOverride));
     }
 
     /** 本次最大行数：不超过该源上限。 */
@@ -50,68 +47,70 @@ public class DatabaseQueryService {
         return Math.min(maxRowsOverride, global);
     }
 
-    /** 非查询类执行（仅 readOnly=false 的源可达）。 */
-    private Map<String, Object> executeUpdate(DataSourceContext ctx, String sql) {
-        int updated = ctx.jdbcTemplate().update(sql);
-        Map<String, Object> out = new LinkedHashMap<>();
-        out.put("kind", "update");
-        out.put("updatedRows", updated);
-        out.put("readOnly", ctx.readOnly());
-        out.put("connection", ConnectionInfoService.snapshot(ctx));
-        return out;
-    }
-
     /**
      * 查询类执行：手动 Statement 以设置超时与 maxRows，再脱敏截断。
      *
-     * <p>只读源在连接层加一道数据库级兜底：PG 用只读事务、MySQL 用会话级只读，
-     * 挡住 SqlGuard 可能漏掉的写法（例如 WITH 体内嵌 DELETE）。
+     * <p>execute_sql 在任何源上都固定只读，因此始终加一道数据库级只读兜底：
+     * PG 用只读事务、MySQL 用只读事务/会话只读，挡住 SqlGuard 可能漏掉的写法
+     * （例如 WITH 体内嵌 DELETE）。连接归还池前恢复 autoCommit / readOnly 状态，
+     * 避免污染同一连接池上的写工具。
      */
     private Map<String, Object> executeQuery(DataSourceContext ctx, String sql, int maxRows) {
         Connection connection = DataSourceUtils.getConnection(ctx.dataSource());
-        boolean readOnlyTx = false;
+        boolean originalAutoCommit = true;
+        boolean originalReadOnly = false;
+        boolean rawSessionReadOnly = false;
+        boolean began = false;
         try {
-            readOnlyTx = beginReadOnlyIfNeeded(ctx, connection);
-            Map<String, Object> out = runQuery(ctx, connection, sql, maxRows);
-            if (readOnlyTx) {
-                connection.rollback();
+            originalAutoCommit = connection.getAutoCommit();
+            originalReadOnly = connection.isReadOnly();
+            connection.setAutoCommit(false);
+            try {
+                connection.setReadOnly(true);
+            } catch (Exception ignored) {
+                // 部分账号/版本不支持 setReadOnly；MySQL 退回会话级只读
+                if (ctx.isMysql()) {
+                    try (Statement session = connection.createStatement()) {
+                        session.execute("SET SESSION TRANSACTION READ ONLY");
+                        rawSessionReadOnly = true;
+                    } catch (Exception ignoredToo) {
+                        // 仍由 SqlGuard 兜底
+                    }
+                }
             }
+            began = true;
+            Map<String, Object> out = runQuery(ctx, connection, sql, maxRows);
+            connection.rollback();
+            began = false;
             return out;
         } catch (Exception e) {
-            throw new IllegalStateException("SQL 执行失败（数据源 " + ctx.id() + "）: " + e.getMessage(), e);
-        } finally {
-            if (readOnlyTx) {
+            if (began) {
                 try {
                     connection.rollback();
                 } catch (Exception ignored) {
-                    // 连接已坏时忽略，交给 releaseConnection
+                    // 交给 releaseConnection
                 }
             }
-            DataSourceUtils.releaseConnection(connection, ctx.dataSource());
-        }
-    }
-
-    /** 只读源进入数据库级只读；返回是否开启了需回滚的只读事务。 */
-    private boolean beginReadOnlyIfNeeded(DataSourceContext ctx, Connection connection) {
-        if (!ctx.readOnly()) {
-            return false;
-        }
-        if (ctx.isMysql()) {
-            // MySQL：会话级只读（失败则忽略，仍靠 SqlGuard）
-            try (Statement session = connection.createStatement()) {
-                session.execute("SET SESSION TRANSACTION READ ONLY");
-            } catch (Exception ignored) {
-                // 部分账号/版本不支持
+            throw new IllegalStateException("SQL 执行失败（数据源 " + ctx.id() + "）: " + e.getMessage(), e);
+        } finally {
+            if (rawSessionReadOnly) {
+                try (Statement session = connection.createStatement()) {
+                    session.execute("SET SESSION TRANSACTION READ WRITE");
+                } catch (Exception ignored) {
+                    // 连接可能已坏
+                }
             }
-            return false;
-        }
-        // PostgreSQL：关自动提交 + 只读事务，写操作会被数据库直接拒绝
-        try {
-            connection.setAutoCommit(false);
-            connection.setReadOnly(true);
-            return true;
-        } catch (Exception ignored) {
-            return false;
+            try {
+                connection.setReadOnly(originalReadOnly);
+            } catch (Exception ignored) {
+                // 连接可能已坏
+            }
+            try {
+                connection.setAutoCommit(originalAutoCommit);
+            } catch (Exception ignored) {
+                // 连接可能已坏
+            }
+            DataSourceUtils.releaseConnection(connection, ctx.dataSource());
         }
     }
 

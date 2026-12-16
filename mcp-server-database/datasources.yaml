@@ -13,7 +13,9 @@ app:
   database:
     # 工具不传 datasource 时使用哪个源；支持大小写/唯一前缀/方言名（如 pg 也能命中 pg_local_1），
     # 实在解析不出时告警并回退第一个源，不会让服务起不来
-    default-id: pg_local_1
+    default-id: mysql_origin_crmdb_test
+    # read-only 默认继承 application.yaml 的全局 true；仅显式写 read-only: false 的源才允许
+    # insert_row/update_row/delete_row/execute_ddl。正式库 mysql_origin_multi_master 必须保持只读。
     datasources:
       - id: pg_local_1
         name: 本机 PostgreSQL 开发库
@@ -21,17 +23,35 @@ app:
         jdbc-url: ${PGSQL_JDBC_URL:jdbc:postgresql://localhost:5432/postgres?currentSchema=public}
         username: ${PGSQL_USER:postgres}
         password: ${PGSQL_PASS:}
+        read-only: false
 
       - id: mysql_local_1
-        name: 本机 MySQL 开发库（VM Docker）
+        name: 本机 MySQL 开发库
         dialect: mysql
-        jdbc-url: ${MYSQL_JDBC_URL_2:jdbc:mysql://localhost:3306/?useSSL=true&sslMode=PREFERRED&allowPublicKeyRetrieval=true&characterEncoding=utf8}
+        jdbc-url: ${MYSQL_JDBC_URL_1:jdbc:mysql://localhost:3306/?useSSL=true&sslMode=PREFERRED&allowPublicKeyRetrieval=true&characterEncoding=utf8}
+        username: ${MYSQL_USER_1:root}
+        password: ${MYSQL_PASS_1:}
+        read-only: false
+        
+      - id: mysql_origin_crmdb_test
+        name: 远程 CRM MySQL 测试库
+        dialect: mysql
+        jdbc-url: ${MYSQL_JDBC_URL_2:jdbc:mysql://192.168.140.208:3306/crmdb?characterEncoding=UTF-8&useUnicode=true&useSSL=false&tinyInt1isBit=false&allowPublicKeyRetrieval=true&serverTimezone=Asia/Shanghai}
         username: ${MYSQL_USER_2:root}
         password: ${MYSQL_PASS_2:}
-        
-      - id: mysql_origin_1
-        name: 远程 MySQL 开发库（VM Docker）
+        read-only: false
+
+      - id: mysql_origin_multi_test
+        name: 远程微服务群组 MySQL 测试库
         dialect: mysql
-        jdbc-url: ${MYSQL_JDBC_URL:jdbc:mysql://192.168.150.102:3306/?useSSL=true&sslMode=PREFERRED&allowPublicKeyRetrieval=true&characterEncoding=utf8}
-        username: ${MYSQL_USER:root}
-        password: ${MYSQL_PASS:}
+        jdbc-url: ${MYSQL_JDBC_URL_3:jdbc:mysql://192.168.140.22:3306/?useUnicode=true&characterEncoding=UTF8&autoReconnect=true&zeroDateTimeBehavior=convertToNull&serverTimezone=Asia/Shanghai}
+        username: ${MYSQL_USER_3:root}
+        password: ${MYSQL_PASS_3:}
+        read-only: false
+
+      - id: mysql_origin_multi_master
+        name: 远程微服务群组 MySQL 正式库
+        dialect: mysql
+        jdbc-url: ${MYSQL_JDBC_URL_4:jdbc:mysql://192.168.180.33:3306/?useUnicode=true&characterEncoding=UTF8&autoReconnect=true&zeroDateTimeBehavior=convertToNull&serverTimezone=Asia/Shanghai}
+        username: ${MYSQL_USER_4:root}
+        password: ${MYSQL_PASS_4:}

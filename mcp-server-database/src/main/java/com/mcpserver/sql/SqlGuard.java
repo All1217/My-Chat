@@ -5,14 +5,34 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * SQL 安全校验：拦截多语句、注释绕过与只读模式下的写操作。
+ * SQL 安全校验：拦截多语句、注释绕过、只读模式下的写操作，以及表级 DDL 白名单。
  */
 public final class SqlGuard {
 
     private static final Pattern BLOCK_COMMENT = Pattern.compile("/\\*.*?\\*/", Pattern.DOTALL);
     private static final Pattern LINE_COMMENT = Pattern.compile("--.*?$", Pattern.MULTILINE);
     private static final Pattern DANGEROUS = Pattern.compile(
-            "(?i)\\b(drop\\s+database|drop\\s+schema|alter\\s+system|copy\\s+.*\\bto\\b|pg_read_file|lo_import|load_file\\s*\\(|into\\s+outfile|into\\s+dumpfile)\\b");
+            "(?i)(?:\\bdrop\\s+database\\b|\\bdrop\\s+schema\\b|\\balter\\s+system\\b|\\bcopy\\s+.*?\\bto\\b"
+                    + "|\\bpg_read_file\\b|\\blo_import\\b|\\bload_file\\s*\\(|\\binto\\s+outfile\\b|\\binto\\s+dumpfile\\b)");
+
+    /** 表/索引/视图级 DDL 白名单（作用于去掉注释与尾部分号后的 SQL）。 */
+    private static final Pattern DDL_ALLOWED = Pattern.compile(
+            "(?is)^(?:"
+                    + "create\\s+(?:or\\s+replace\\s+)?(?:(?:global\\s+|local\\s+)?(?:temporary|temp)\\s+)?(?:unique\\s+)?(?:table|index|view)\\b"
+                    + "|alter\\s+(?:table|index|view)\\b"
+                    + "|drop\\s+(?:table|index|view)\\b"
+                    + "|truncate\\s+(?:table\\s+)?\\S"
+                    + "|rename\\s+table\\b"
+                    + "|comment\\s+on\\s+(?:table|column|view)\\b"
+                    + ")");
+
+    /** DML 首关键字：execute_ddl 拒绝并提示改用 CRUD 工具。 */
+    private static final Pattern DML_START = Pattern.compile(
+            "(?is)^(?:insert|update|delete|merge|replace)\\b");
+
+    /** 查询类首关键字：execute_ddl 拒绝并提示使用 execute_sql。 */
+    private static final Pattern QUERY_START = Pattern.compile(
+            "(?is)^(?:select|with|explain|show|describe|desc|table|values)\\b");
 
     /** EXPLAIN 头部：可选括号参数 + 后续语句，用于识别 ANALYZE 包裹。 */
     private static final Pattern EXPLAIN_HEAD = Pattern.compile("(?is)^\\s*explain\\s*(?:\\(([^)]*)\\))?\\s*(.*)$");
@@ -27,6 +47,46 @@ public final class SqlGuard {
      * @param readOnly 是否只读模式
      */
     public static String validate(String sql, boolean readOnly) {
+        String cleaned = cleanAndValidate(sql);
+
+        // 1) 只读模式仅允许查询类语句（含 MySQL SHOW / DESC）
+        if (readOnly && !isQuery(cleaned)) {
+            throw new IllegalArgumentException("当前为只读模式，仅允许 SELECT / WITH / EXPLAIN / SHOW / DESCRIBE / DESC");
+        }
+
+        // 2) 只读模式下 EXPLAIN ANALYZE 会真实执行被包裹的语句，禁止它包裹写语句
+        if (readOnly) {
+            rejectExplainAnalyzeWrite(cleaned);
+        }
+        return cleaned;
+    }
+
+    /**
+     * 校验 execute_ddl 的单条语句：只允许表/索引/视图级 DDL。
+     *
+     * @param sql 原始 SQL
+     * @return 去掉注释与结尾分号后的可执行 DDL
+     */
+    public static String validateDdl(String sql) {
+        String cleaned = cleanAndValidate(sql);
+        if (DML_START.matcher(cleaned).find()) {
+            throw new IllegalArgumentException(
+                    "execute_ddl 只接受表/索引/视图级 DDL；DML 请改用 insert_row / update_row / delete_row 工具");
+        }
+        if (QUERY_START.matcher(cleaned).find()) {
+            throw new IllegalArgumentException(
+                    "execute_ddl 只接受表/索引/视图级 DDL，不支持查询语句；查询请使用 execute_sql");
+        }
+        if (!DDL_ALLOWED.matcher(cleaned).find()) {
+            throw new IllegalArgumentException(
+                    "execute_ddl 只接受表/索引/视图级 DDL（CREATE/ALTER/DROP TABLE|INDEX|VIEW、TRUNCATE、RENAME TABLE、COMMENT ON）；"
+                            + "禁止库级/系统级及其它语句");
+        }
+        return cleaned;
+    }
+
+    /** 清理注释、去掉单个结尾分号，并执行空语句/多语句/危险语句检查。 */
+    private static String cleanAndValidate(String sql) {
         if (sql == null || sql.isBlank()) {
             throw new IllegalArgumentException("SQL 不能为空");
         }
@@ -50,16 +110,6 @@ public final class SqlGuard {
         // 3) 始终拦截明显危险语句
         if (DANGEROUS.matcher(cleaned).find()) {
             throw new IllegalArgumentException("禁止执行该危险 SQL");
-        }
-
-        // 4) 只读模式仅允许查询类语句（含 MySQL SHOW / DESC）
-        if (readOnly && !isQuery(cleaned)) {
-            throw new IllegalArgumentException("当前为只读模式，仅允许 SELECT / WITH / EXPLAIN / SHOW / DESCRIBE / DESC");
-        }
-
-        // 5) 只读模式下 EXPLAIN ANALYZE 会真实执行被包裹的语句，禁止它包裹写语句
-        if (readOnly) {
-            rejectExplainAnalyzeWrite(cleaned);
         }
         return cleaned;
     }

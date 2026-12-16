@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Database write approval",
+    "description": "Requires one-shot user approval before the mcp-server-database write tools (insert_row, update_row, delete_row, execute_ddl) run in DeepSeek Harness. It matches the exact mcp__<serverName>__<tool> names for the configured server names (default crmdb). The session approval policy must be ask; under never, write calls are rejected automatically. Turning this plugin off removes the interception, so configure client-side approval separately if you disable it.",
+    "detail": "docs/DETAIL.md"
+  }
+}

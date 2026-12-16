@@ -1,0 +1,19 @@
+# 写工具装配测试专用清单：只读源与可写源各一个，不连真实库（probe 关闭、密码为空）。
+app:
+  database:
+    default-id: ro_local
+    datasources:
+      - id: ro_local
+        name: 测试用只读源
+        dialect: postgresql
+        jdbc-url: jdbc:postgresql://localhost:5432/postgres
+        username: postgres
+        password: ""
+
+      - id: rw_local
+        name: 测试用可写源
+        dialect: mysql
+        jdbc-url: jdbc:mysql://localhost:3306/app
+        username: root
+        password: ""
+        read-only: false

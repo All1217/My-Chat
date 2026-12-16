@@ -1,0 +1,8 @@
+# 在 DSH 中为 mcp-server-database 的 4 个写工具插入逐次用户审批钩子。
+# serverNames 必须与 DSH MCP 配置里的 serverName 一致（当前 profile 为 crmdb）。
+- insert:
+    - id: mcp-db-write-approval
+      name: '@njc/dsh-mcp-db-write-approval'
+      config:
+        serverNames: [crmdb]
+        tools: [insert_row, update_row, delete_row, execute_ddl]

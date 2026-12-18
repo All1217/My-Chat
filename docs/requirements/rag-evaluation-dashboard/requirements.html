@@ -1,0 +1,295 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>需求文档 · RAG 离线检索评估机制与知识库评估看板</title>
+<style>
+  :root {
+    --fg: #1f2328; --muted: #59636e; --line: #d1d9e0; --bg: #ffffff;
+    --bg-soft: #f6f8fa; --accent: #0969da; --warn: #9a6700; --warn-bg: #fff8c5;
+    --ok: #1a7f37; --ok-bg: #dafbe1; --bad: #cf222e; --bad-bg: #ffebe9;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 40px 24px 80px; background: var(--bg); color: var(--fg);
+    font: 15px/1.7 -apple-system, "Segoe UI", "Microsoft YaHei", "PingFang SC", sans-serif;
+  }
+  main { max-width: 960px; margin: 0 auto; }
+  header { border-bottom: 2px solid var(--line); padding-bottom: 20px; margin-bottom: 32px; }
+  h1 { font-size: 28px; margin: 0 0 12px; line-height: 1.3; }
+  h2 { font-size: 20px; margin: 40px 0 12px; padding-bottom: 6px; border-bottom: 1px solid var(--line); }
+  h3 { font-size: 16px; margin: 24px 0 8px; }
+  p { margin: 8px 0; }
+  .meta { display: flex; flex-wrap: wrap; gap: 8px 20px; color: var(--muted); font-size: 13px; }
+  .badge { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 12px; font-weight: 600; }
+  .badge.bug { color: var(--bad); background: var(--bad-bg); }
+  .badge.change { color: var(--warn); background: var(--warn-bg); }
+  .badge.feature { color: var(--ok); background: var(--ok-bg); }
+  .badge.research { color: var(--accent); background: #ddf4ff; }
+  .badge.draft { color: var(--warn); background: var(--warn-bg); }
+  table { width: 100%; border-collapse: collapse; margin: 12px 0; font-size: 14px; }
+  th, td { border: 1px solid var(--line); padding: 8px 10px; text-align: left; vertical-align: top; }
+  th { background: var(--bg-soft); font-weight: 600; }
+  ul, ol { margin: 8px 0; padding-left: 24px; }
+  li { margin: 4px 0; }
+  code { background: var(--bg-soft); padding: 1px 5px; border-radius: 4px; font-size: 13px; }
+  .callout { border-left: 4px solid var(--accent); background: #ddf4ff; padding: 10px 14px; margin: 16px 0; border-radius: 0 6px 6px 0; }
+  .callout.warn { border-color: var(--warn); background: var(--warn-bg); }
+  .story { border: 1px solid var(--line); border-radius: 8px; padding: 14px 16px; margin: 12px 0; }
+  .story h3 { margin-top: 0; }
+  footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line); color: var(--muted); font-size: 12px; }
+  @media print {
+    body { padding: 0; font-size: 12px; }
+    h2 { page-break-after: avoid; }
+    table, .story { page-break-inside: avoid; }
+    .callout { break-inside: avoid; }
+  }
+</style>
+</head>
+<body>
+<main>
+
+<header>
+  <h1>RAG 离线检索评估机制与知识库评估看板</h1>
+  <div class="meta">
+    <span>分类：<span class="badge feature">新增功能</span></span>
+    <span>状态：<span class="badge feature">已确认</span></span>
+    <span>版本：v1.0</span>
+    <span>日期：2026-12-19</span>
+    <span>作者：AI 代理 + 用户确认</span>
+  </div>
+</header>
+
+<section>
+  <h2>一、背景与目标</h2>
+
+  <h3>问题陈述</h3>
+  <p>当前知识库升级前只有人工“召回测试”，缺少可复现的 Golden Set、检索侧量化指标（Recall@K / Precision@K / MRR / NDCG@K）、异步运行历史与基线对比能力，也没有前端看板。知识库即将承接多场景并进行父子块、混合检索、Rerank 等优化；没有评估基线就无法判断优化是否有效或造成场景退化。</p>
+
+  <h3>目标与成功判据</h3>
+  <table>
+    <thead><tr><th>目标</th><th>成功判据（可观察）</th></tr></thead>
+    <tbody>
+      <tr><td>建立可复现的 Golden Set 管理</td><td>在知识库管理页可新增/编辑/删除评估用例，从当前知识库文档分段中选择期望命中 chunk，并支持 JSON 导入导出。</td></tr>
+      <tr><td>建立检索侧量化评估</td><td>按每次指定 topK/阈值异步运行评估，结果落库并展示 Recall@K、Precision@K、MRR、NDCG@K 汇总值与单题命中明细；运行配置快照可复现。</td></tr>
+      <tr><td>支持历史与基线对比</td><td>保留运行历史，可选择同一知识库两次已完成运行对比四项指标基准值、目标值与差值。</td></tr>
+      <tr><td>页面内闭环且不改现有行为</td><td>评估看板位于知识库管理页“评估”视图；现有文档表、召回测试、聊天与其他页面保持不变。</td></tr>
+    </tbody>
+  </table>
+
+  <div class="callout">
+    <strong>分类依据：</strong>知识库已有入库、召回测试与结构化检索能力，但 RAG 评估集、指标计算、运行历史/对比与评估看板均从未提供，属于从 0 到 1 新增，命中 Gate 3。
+  </div>
+</section>
+
+<section>
+  <h2>二、现状与变更</h2>
+
+  <h3>变更前 / 变更后</h3>
+  <table>
+    <thead><tr><th style="width:50%">变更前（无）</th><th style="width:50%">变更后（目标）</th></tr></thead>
+    <tbody>
+      <tr>
+        <td>无评估用例/Golden Set 存储，无评估表。</td>
+        <td>新增 <code>rag_eval_case</code>、<code>rag_eval_run</code>、<code>rag_eval_case_result</code>（Flyway V27）；生成侧字段仅预留可空列/JSONB。</td>
+      </tr>
+      <tr>
+        <td>只有单次召回测试（人工看命中片段与分数），无指标、无历史、无对比。</td>
+        <td>新增结构化检索评估：异步任务、四项检索指标、单题快照、运行历史、同库两次运行对比。</td>
+      </tr>
+      <tr>
+        <td>知识库管理页只有“文档表 / 召回测试”两个主视图。</td>
+        <td>知识库管理页新增“评估”顶栏按钮与主视图，内含评估集、运行控制、指标看板、历史对比与运行详情。</td>
+      </tr>
+      <tr>
+        <td>分段接口响应只有 position/content/summary，无法选期望 chunk。</td>
+        <td>分段条目新增 <code>chunkId</code>（向后兼容新增字段），供评估用例选择与指标匹配。</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <h3>触发条件与兼容</h3>
+  <ul>
+    <li>新逻辑生效条件：新增评估页面与接口按需使用；原有召回测试/聊天/文档管理逻辑不变。</li>
+    <li>旧行为是否保留：保留。现有知识库/文档/向量表不改；现有 HTTP 接口仅分段响应新增字段。</li>
+    <li>回滚方式：停用新页面入口与回退代码；新表为空且不改旧表，可保留表或通过后续迁移清理，不涉及历史数据迁移。</li>
+  </ul>
+</section>
+
+<section>
+  <h2>三、范围</h2>
+
+  <h3>包含</h3>
+  <ul>
+    <li>Flyway V27 与评估实体/Mapper：用例、运行、单题结果三张表；仅新增表。</li>
+    <li>后端公开契约 <code>RagEvaluationFacade</code>、指标计算 <code>RagRetrievalMetrics</code>、评估服务、<code>rag_eval_run</code> 异步任务与启动回收、<code>RagEvaluationController</code>（前缀 <code>/ai/knowledge-base/eval</code>）。</li>
+    <li>评估接口：用例列表/新增/编辑/删除、JSON 导入导出、启动运行、运行历史、运行详情、运行对比。</li>
+    <li>评估调用现有 <code>KnowledgeFacade.retrieve()</code> 结构化向量检索路径（scope=VECTOR、strategyId=vector），应用本次 topK/阈值，不走目录兜底。</li>
+    <li>分段接口 <code>DocumentChunkItemView</code> 新增 <code>chunkId</code>。</li>
+    <li>前端：<code>knowledgeEval</code> API、评估类型、<code>RagEvaluationPanel</code>、知识库管理页“评估”主视图；复用 Element Plus / 现有主题与通知机制。</li>
+    <li>后端单测、前端构建与页面走查。</li>
+  </ul>
+
+  <h3>明确不包含</h3>
+  <ul>
+    <li>不计算生成侧 RAGAS 四维指标（Faithfulness / Answer Relevancy / Context Relevancy / Context Recall），不调用 LLM 裁判或生成答案。</li>
+    <li>不做线上采样、聊天反馈/采用率、定时自动评估、邮件通知。</li>
+    <li>不做多知识库联合评估或跨知识库对比（对比仅限同一知识库）。</li>
+    <li>不做父子块、混合检索、Rerank 等检索算法改造。</li>
+    <li>不改现有知识库/文档/向量表结构，不改其他前端页面、路由、大厅入口；不升级依赖；不增加登录态/租户/权限隔离。</li>
+  </ul>
+
+  <h3>涉及模块</h3>
+  <table>
+    <thead><tr><th>模块 / 文件</th><th>改动性质</th><th>负责方</th></tr></thead>
+    <tbody>
+      <tr><td><code>my-chat-server/src/main/resources/db/migration/V27__rag_evaluation.sql</code></td><td>新增迁移</td><td>后端</td></tr>
+      <tr><td><code>my-chat-server/src/main/java/com/mychat/entity/po/RagEval*.java</code></td><td>新增实体</td><td>后端</td></tr>
+      <tr><td><code>my-chat-server/src/main/java/com/mychat/mapper/RagEval*Mapper.java</code></td><td>新增 Mapper</td><td>后端</td></tr>
+      <tr><td><code>my-chat-server/src/main/java/com/mychat/service/knowledge/api/**</code></td><td>新增评估契约、门面；扩展分段视图</td><td>后端</td></tr>
+      <tr><td><code>my-chat-server/src/main/java/com/mychat/service/knowledge/eval/**</code></td><td>新增指标计算、评估服务、JobHandler</td><td>后端</td></tr>
+      <tr><td><code>my-chat-server/src/main/java/com/mychat/controller/RagEvaluationController.java</code></td><td>新增 HTTP 适配器</td><td>后端</td></tr>
+      <tr><td><code>my-chat-server/src/main/java/com/mychat/job/StaleJobRecovery.java</code></td><td>扩展过期评估运行回收</td><td>后端</td></tr>
+      <tr><td><code>my-chat-vue3/src/api/knowledgeEval.ts</code>、<code>types/knowledgeStore/evaluation.ts</code></td><td>新增前端 API 与类型</td><td>前端</td></tr>
+      <tr><td><code>my-chat-vue3/src/views/knowledgeStore/KnowledgeStore.vue</code></td><td>新增“评估”主视图入口</td><td>前端</td></tr>
+      <tr><td><code>my-chat-vue3/src/views/knowledgeStore/components/RagEvaluationPanel.vue</code></td><td>新增评估看板组件</td><td>前端</td></tr>
+      <tr><td><code>my-chat-vue3/src/types/knowledgeStore/types.ts</code></td><td>分段/命中类型补充字段</td><td>前端</td></tr>
+      <tr><td><code>docs/my-chat项目介绍.md</code></td><td>补充评估模块/V27 说明</td><td>文档</td></tr>
+    </tbody>
+  </table>
+
+  <h3>页面落点调查结论</h3>
+  <ul>
+    <li><code>/lobby</code>：功能大厅 7 张卡片，本次不新增独立入口。</li>
+    <li><code>/store</code>：知识库管理页左侧选库，顶部操作已有“设置/召回测试/上传文档/开始问答/回到大厅/回到首页”，正文在文档表与召回测试间切换；评估作为第三个主视图最自然，未选知识库时按钮禁用。</li>
+    <li><code>/settings/agent-monitor</code>：已有 KPI 卡片、趋势图、场景对比、失败 Top、运行明细表格样式，作为评估看板视觉/信息密度参考，不把评估塞入监控页。</li>
+  </ul>
+</section>
+
+<section>
+  <h2>四、用户故事与验收标准</h2>
+
+  <div class="story">
+    <h3>故事 1：维护 RAG 评估集（Golden Set）</h3>
+    <p><strong>作为</strong>知识库配置者，<strong>我想要</strong>在知识库内新增、编辑问题/标准答案并从文档分段中选择期望命中的 chunk，支持 JSON 导入导出，<strong>以便</strong>建立可复现、可迁移的评估集。</p>
+    <p><strong>核心场景：</strong>在 <code>/store</code> 选中知识库 → 点击“评估” → 新增用例 → 选择文档分段作为期望 chunk → 保存；或导出 JSON、清空后导入恢复。</p>
+    <p><strong>异常场景：</strong>问题为空/超 1000 字；未选择期望 chunk；选择了不属于该知识库的 chunk；重复 chunk；导入文件中任一条非法。</p>
+    <table>
+      <thead><tr><th style="width:65%">验收标准（给定…当…则…）</th><th>判定方式</th></tr></thead>
+      <tbody>
+        <tr>
+          <td>给定知识库与已就绪文档分段，当新增/编辑/删除评估用例并选择期望 chunk，则用例持久化且列表返回规范 chunk 快照；query 为空/超长、期望 chunk 为空、chunk 不属于该库或重复时返回 400 且不落库。</td>
+          <td>后端单元测试 + 页面/curl 操作。</td>
+        </tr>
+        <tr>
+          <td>给定已有评估用例，当导出 JSON 后删除并重新导入，则用例内容可恢复；导入中存在非法用例时整体失败且不新增任何用例。</td>
+          <td>后端单元测试 + 页面导出/导入走查。</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="story">
+    <h3>故事 2：异步运行检索评估并查看指标与单题明细</h3>
+    <p><strong>作为</strong>知识库配置者，<strong>我想要</strong>按指定 topK/阈值异步运行评估，查看四项检索指标、配置快照和每道题命中/遗漏详情，<strong>以便</strong>定位检索问题并沉淀基线。</p>
+    <p><strong>核心场景：</strong>评估视图设置 topK/阈值（默认知识库设置）→ 运行评估 → 状态 PENDING/RUNNING → SUCCEEDED 后看指标卡与详情抽屉中的单题命中列表。</p>
+    <p><strong>异常场景：</strong>评估集为空；运行参数越界；已有进行中运行；任务失败/进程中断；接口错误提示。</p>
+    <table>
+      <thead><tr><th style="width:65%">验收标准（给定…当…则…）</th><th>判定方式</th></tr></thead>
+      <tbody>
+        <tr>
+          <td>给定评估用例与 topK/阈值，当启动评估，则创建 PENDING 运行并异步执行；完成后历史/详情展示四项指标与单题命中；运行保存实际参数快照；指标计算符合公式（如期望 2 chunk、topK=5、命中位于第 2/4 位时 Recall=1、Precision=0.4、MRR=0.5，NDCG 符合 DCG/IDCG）。</td>
+          <td><code>RagRetrievalMetricsTest</code>、<code>RagEvaluationServiceTest</code>、接口测试/SQL 检查。</td>
+        </tr>
+        <tr>
+          <td>给定 <code>rag_eval_run</code> 异步任务失败/进程中断，当执行启动回收，则仍处于 PENDING/RUNNING 的运行被标为 FAILED 并记录错误，页面不再永久转圈。</td>
+          <td>服务回收逻辑单测 + <code>StaleJobRecovery</code> 调用检查。</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="story">
+    <h3>故事 3：历史运行对比</h3>
+    <p><strong>作为</strong>知识库配置者，<strong>我想要</strong>选择同一知识库两次已完成运行对比指标变化，<strong>以便</strong>验证切分/检索/参数调整是否带来提升或退化。</p>
+    <table>
+      <thead><tr><th style="width:65%">验收标准（给定…当…则…）</th><th>判定方式</th></tr></thead>
+      <tbody>
+        <tr>
+          <td>给定同知识库两次已完成运行，当调用/使用运行对比，则返回四项指标基准值、目标值与 <code>target-base</code> 差值；跨知识库或未完成运行对比返回 400。</td>
+          <td>后端单元测试 + 页面选择两次运行对比。</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="story">
+    <h3>故事 4：知识库页内评估看板闭环</h3>
+    <p><strong>作为</strong>知识库配置者，<strong>我想要</strong>在知识库管理页直接完成评估集、运行、结果与对比，<strong>以便</strong>不离开当前页面也不增加入口负担。</p>
+    <table>
+      <thead><tr><th style="width:65%">验收标准（给定…当…则…）</th><th>判定方式</th></tr></thead>
+      <tbody>
+        <tr>
+          <td>给定知识库管理页 <code>/store</code>，当选择知识库并点击“评估”，则可在页内完成“维护/导入评估集 → 选择 chunk → 异步运行 → 查看汇总与单题明细 → 两次运行对比”；未选知识库时按钮禁用；现有文档表/召回测试/其他页面不变。</td>
+          <td>浏览器走查 + <code>cd my-chat-vue3; npm run build</code>。</td>
+        </tr>
+        <tr>
+          <td>给定后端代码，新增指标/服务/接口单测通过，现有知识库与相关模块测试不回归。</td>
+          <td>执行 <code>cd my-chat-server; .\mvnw.cmd -q -Dtest=RagRetrievalMetricsTest,RagEvaluationServiceTest,RagEvaluationControllerTest,KnowledgeRetrievalServiceTest,DocumentChunkServiceTest test</code> 及相关回归编译测试。</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section>
+  <h2>五、风险与依赖</h2>
+  <table>
+    <thead><tr><th>项</th><th>说明</th><th>应对</th></tr></thead>
+    <tbody>
+      <tr><td>风险</td><td>历史向量段 ID 与 <code>document_chunk.id</code> 不一致时，期望 chunk 无法命中。</td><td>评估走 <code>KnowledgeFacade.retrieve</code> 返回的 <code>chunkId</code>；走查确认旧文档需重新向量化，并在页面说明。</td></tr>
+      <tr><td>风险</td><td>相似度阈值导致 0 命中，用户误以为评估故障。</td><td>界面明确展示每次运行实际 topK/阈值与快照；默认取知识库设置且允许覆盖。</td></tr>
+      <tr><td>风险</td><td>用例编辑/删除影响历史可复现性。</td><td>结果表保存题目/答案/期望 chunk/hits 快照，历史只读快照不依赖当前用例表。</td></tr>
+      <tr><td>风险</td><td>JSONB TypeHandler 与 Java DTO 转换类型不一致。</td><td>服务层统一用 Jackson <code>ObjectMapper.convertValue</code> 转换并做往返单测。</td></tr>
+      <tr><td>风险</td><td>异步任务与 JobHandler 形成 Spring 构造循环依赖。</td><td><code>RagEvaluationService</code> 使用 <code>@Lazy AsyncJobService</code>；启动/构造契约测试验证。</td></tr>
+      <tr><td>风险</td><td>异步失败/进程中断导致运行长期 PENDING/RUNNING。</td><td>执行异常标记 FAILED；<code>StaleJobRecovery</code> 调用 <code>failStaleRunsForFailedJobs</code>。</td></tr>
+      <tr><td>风险</td><td>知识库页顶栏新增第 7 个按钮在 1280 宽度下挤压。</td><td>页面走查截图；必要时仅调整 <code>top-actions</code> 换行/gap，不改其他页面。</td></tr>
+      <tr><td>依赖</td><td>现有 <code>KnowledgeFacade.retrieve</code>、<code>RetrievalHit.chunkId</code>、分段接口。</td><td>复用并给分段项补 <code>chunkId</code>。</td></tr>
+      <tr><td>依赖</td><td>现有异步任务机制与前端 <code>notifyStore</code> SSE 通知。</td><td>复用 <code>rag_eval_run</code> 任务类型，不新建任务体系。</td></tr>
+      <tr><td>数据</td><td>Flyway 当前最新 V26，需新增 V27；当前运行实例暂无知识库数据。</td><td>重启后端执行迁移；走查前创建临时知识库/上传文档向量化，完成后清理。</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section>
+  <h2>六、未确认假设</h2>
+  <p>无关键未确认假设。已确认：单知识库离线检索评估；生成侧不计算只预留字段；用例手工维护 + 选择期望 chunk + JSON 导入导出；异步运行 + 历史与两次对比；评估参数可临时覆盖并保存快照；不区分登录态；新增评估表且不改现有表；验收为后端单测 + 前端构建 + 页面走查。</p>
+</section>
+
+<section>
+  <h2>附录：澄清记录</h2>
+  <table>
+    <thead><tr><th>轮次</th><th>问题</th><th>用户回答</th></tr></thead>
+    <tbody>
+      <tr><td>1</td><td>评估看板放在哪一层页面最合适？</td><td>知识库管理页内新视图。</td></tr>
+      <tr><td>1</td><td>RAG 评估机制做到哪一层？</td><td>先检索侧（离线检索指标 + 基线对比，生成侧留扩展点）。</td></tr>
+      <tr><td>1</td><td>Golden Set 怎么管理和标注？</td><td>手工标注入 + 选期望 chunk + JSON 导入导出。</td></tr>
+      <tr><td>2</td><td>评估如何触发、是否保留历史与对比？</td><td>异步任务 + 历史与两次运行对比。</td></tr>
+      <tr><td>2</td><td>评估运行时检索参数怎么确定？</td><td>可调参数并记录运行快照，默认取知识库设置。</td></tr>
+      <tr><td>2</td><td>RAG 评估页面是否区分登录态？</td><td>不区分登录态。</td></tr>
+      <tr><td>3</td><td>怎么验收？</td><td>后端新增单测 + 前端构建通过 + 页面走查核心闭环。</td></tr>
+      <tr><td>3</td><td>本期范围边界？</td><td>单库离线检索评估；不做生成侧计算/线上反馈/定时评估/多库汇总；结果表预留生成侧字段。</td></tr>
+      <tr><td>3</td><td>评估集、运行记录与单题结果怎么存储？</td><td>新增 Flyway 迁移与评估表，不改现有表。</td></tr>
+      <tr><td>4</td><td>范围声明是否确认？</td><td>确认，进入产出物生成。</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<footer>
+  本文档由需求规范化流程产出，与 <code>plan.md</code> 同源；两者范围不一致时以本文件为准并回改 plan.md。本次涉及前端看板页面开发，配套提供一次性原型 <code>prototype.html</code>。
+</footer>
+
+</main>
+</body>
+</html>

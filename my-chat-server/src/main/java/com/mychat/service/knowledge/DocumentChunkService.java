@@ -90,6 +90,7 @@ public class DocumentChunkService {
         out.setFilename(meta.getFilename());
         for (DocumentChunk row : rows) {
             DocumentChunkItemView item = new DocumentChunkItemView();
+            item.setChunkId(row.getId());
             item.setPosition(row.getPosition() != null ? row.getPosition() : 0);
             item.setContent(row.getContent());
             item.setSummary(row.getSummary());

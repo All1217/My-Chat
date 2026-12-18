@@ -29,6 +29,10 @@
             @click="toggleRetrieveTest">
             召回测试
           </el-button>
+          <el-button :icon="DataAnalysis" :disabled="!currentKb" :type="mainView === 'eval' ? 'primary' : 'default'"
+            @click="toggleEval">
+            评估
+          </el-button>
           <el-button type="primary" :icon="Upload" :disabled="!currentKb" @click="showUploadDialog = true">
             上传文档
           </el-button>
@@ -85,6 +89,9 @@
               </li>
             </ul>
           </div>
+        </template>
+        <template v-else-if="currentKb && mainView === 'eval'">
+          <RagEvaluationPanel :kb="currentKb" />
         </template>
         <el-table :data="docList" v-else-if="currentKb" stripe style="width: 100%" empty-text="暂无文档，点击上方上传">
           <el-table-column prop="filename" label="文件名" min-width="200" />
@@ -220,11 +227,12 @@
 import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import type { UploadUserFile } from 'element-plus'
-import { Plus, Upload, UploadFilled, Delete, House, ArrowLeft, ChatDotRound, Setting, RefreshRight, Search, View } from '@element-plus/icons-vue'
+import { Plus, Upload, UploadFilled, Delete, House, ArrowLeft, ChatDotRound, Setting, RefreshRight, Search, View, DataAnalysis } from '@element-plus/icons-vue'
 import { useRouter } from 'vue-router'
 import { knowledgeApi } from '@/api/knowledge'
 import { useNotifyStore } from '@/stores/notify'
 import type { KnowledgeBase, DocumentMeta, KnowledgeRetrieveHit, DocumentChunkItem } from '@/types/knowledgeStore/types'
+import RagEvaluationPanel from './components/RagEvaluationPanel.vue'
 
 const router = useRouter()
 const notifyStore = useNotifyStore()
@@ -249,7 +257,7 @@ const settingsForm = ref({
   similarityThreshold: 0.5,
 })
 const settingsSnapshot = ref({ chunkSize: 800, chunkOverlap: 0 })
-const mainView = ref<'docs' | 'retrieve'>('docs')
+const mainView = ref<'docs' | 'retrieve' | 'eval'>('docs')
 const retrieveQuery = ref('')
 const retrieveTopK = ref(5)
 const retrieveThreshold = ref(0.5)
@@ -320,6 +328,17 @@ function toggleRetrieveTest() {
   retrieveTopK.value = currentKb.value.topK ?? 5
   retrieveThreshold.value = currentKb.value.similarityThreshold ?? 0.5
   mainView.value = 'retrieve'
+}
+
+/** 切换评估看板与文档表。 */
+function toggleEval() {
+  if (!currentKb.value) return
+  if (mainView.value === 'eval') {
+    mainView.value = 'docs'
+    return
+  }
+  resetRetrievePanel()
+  mainView.value = 'eval'
 }
 
 function formatScore(score: number | null | undefined) {

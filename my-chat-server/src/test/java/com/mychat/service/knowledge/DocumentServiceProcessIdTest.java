@@ -53,4 +53,23 @@ class DocumentServiceProcessIdTest {
         assertFalse(fine.segments().isEmpty());
         assertTrue(fine.segments().size() >= coarse.segments().size());
     }
+
+    /** 默认切分需保留 Splitter 写入的父子/分块元数据，与改造前入库 metadata 一致。 */
+    @Test
+    void defaultChunkingPreservesSplitterMetadata() {
+        DocumentService svc = new DocumentService();
+        String text = "知识库入库测试段落。".repeat(80);
+        byte[] bytes = text.getBytes(StandardCharsets.UTF_8);
+
+        var processed = svc.processDocument(
+                new ByteArrayInputStream(bytes), "a.txt", "kb1", "doc-meta", 800, 0);
+
+        assertFalse(processed.segments().isEmpty());
+        var first = processed.segments().get(0);
+        assertEquals("doc-meta", first.getMetadata().get("parent_document_id"));
+        assertEquals(0, first.getMetadata().get("chunk_index"));
+        assertEquals(processed.segments().size(), first.getMetadata().get("total_chunks"));
+        assertEquals("a.txt", first.getMetadata().get("filename"));
+        assertEquals("kb1", first.getMetadata().get("kbId"));
+    }
 }

@@ -1,6 +1,7 @@
 package com.mychat.agent.memory;
 
 import com.mychat.agent.api.AgentStepResult;
+import com.mychat.common.ChatCitation;
 import org.springframework.stereotype.Component;
 
 import java.nio.charset.StandardCharsets;
@@ -65,13 +66,14 @@ public class ObservationGovernor {
         } else {
             List<?> citations = citations(step.metadata().get("citations"));
             if (!citations.isEmpty()) {
+                String factText = clip("检索命中 " + citations.size() + " 条："
+                        + citations.stream().limit(3)
+                        .map(ObservationGovernor::citationText)
+                        .collect(Collectors.joining("；")), FACT_CHARS);
                 facts.add(new MemoryItem(MemoryKind.FACT,
                         factKey == null ? "citations:s" + step.index() : factKey,
                         step.index(), MemoryStatus.ACTIVE,
-                        "检索命中 " + citations.size() + " 条："
-                                + citations.stream().limit(3)
-                                .map(String::valueOf)
-                                .collect(Collectors.joining("；")),
+                        factText,
                         Map.of("citationCount", citations.size()), originalChars));
             } else {
                 facts.add(new MemoryItem(MemoryKind.FACT,
@@ -106,6 +108,34 @@ public class ObservationGovernor {
     /** citations 可能是 List 或单值；非集合按空处理。 */
     private static List<?> citations(Object value) {
         return value instanceof List<?> list ? list : List.of();
+    }
+
+    /** 引用转稳定摘要文本：ChatCitation 只取来源标识，避免 DTO toString 随字段扩张。 */
+    private static String citationText(Object citation) {
+        if (citation instanceof ChatCitation c) {
+            String filename = c.getFilename() == null ? "" : c.getFilename().trim();
+            String documentId = c.getDocumentId() == null ? "" : c.getDocumentId().trim();
+            String kind = c.getKind() == null ? "" : c.getKind().trim();
+            StringBuilder sb = new StringBuilder();
+            if (!filename.isEmpty()) {
+                sb.append(filename);
+            }
+            if (!documentId.isEmpty()) {
+                if (sb.length() > 0) {
+                    sb.append('#');
+                }
+                sb.append(documentId);
+            }
+            if (!kind.isEmpty()) {
+                if (sb.length() > 0) {
+                    sb.append('(').append(kind).append(')');
+                } else {
+                    sb.append(kind);
+                }
+            }
+            return sb.length() == 0 ? "（无来源）" : sb.toString();
+        }
+        return String.valueOf(citation);
     }
 
     /** 安全文本。 */

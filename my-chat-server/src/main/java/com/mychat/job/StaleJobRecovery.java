@@ -40,7 +40,7 @@ public class StaleJobRecovery implements ApplicationRunner {
     public void run(ApplicationArguments args) {
         int n = asyncJobService.failStaleJobs(Duration.ofMinutes(staleMinutes));
         int docs = knowledgeFacade.failStaleIngestDocuments();
-        int runs = ragEvaluationFacade.failStaleRunsForFailedJobs();
+        int runs = ragEvaluationFacade.failInterruptedRunsOnStartup();
         log.info("过期任务回收完成 staleMinutes={} staleJobs={} staleDocs={} staleEvalRuns={}",
                 staleMinutes, n, docs, runs);
     }

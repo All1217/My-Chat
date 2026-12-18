@@ -47,10 +47,11 @@
 
 2. **新增评估表与持久层**
    - 做什么：
-     - 新建 `V27__rag_evaluation.sql`（位于 `src/main/resources/db/migration/`），按 V22 的 `TIMESTAMP` 口径与 V1 风格编写：
+    - 新建 `V27__rag_evaluation.sql`（位于 `src/main/resources/db/migration/`），按 V22 的 `TIMESTAMP` 口径与 V1 风格编写：
        - `rag_eval_case`：`id VARCHAR(64) PK`、`kb_id VARCHAR(64) NOT NULL REFERENCES knowledge_base(id) ON DELETE CASCADE`、`query TEXT NOT NULL`、`ground_truth_answer TEXT`、`expected_chunks JSONB NOT NULL DEFAULT '[]'::jsonb`、`created_at/updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP`；索引 `(kb_id, created_at)`；约束 query 非空。
        - `rag_eval_run`：`id PK`、`kb_id` 外键级联、`job_id VARCHAR(64)`、`status VARCHAR(16) NOT NULL DEFAULT 'PENDING'`（CHECK `PENDING/RUNNING/SUCCEEDED/FAILED`）、`strategy_id VARCHAR(32) NOT NULL DEFAULT 'vector'`、`top_k INTEGER NOT NULL`、`similarity_threshold DOUBLE PRECISION NOT NULL`、`metric_version VARCHAR(32) NOT NULL DEFAULT 'rag-eval-v1'`、`config_snapshot JSONB NOT NULL DEFAULT '{}'::jsonb`、`case_count INTEGER NOT NULL DEFAULT 0`、`recall_at_k/precision_at_k/mrr/ndcg_at_k DOUBLE PRECISION`、生成侧预留可空列 `faithfulness/answer_relevancy/context_relevancy/context_recall DOUBLE PRECISION`、`error_message TEXT`、`created_at/started_at/finished_at/updated_at TIMESTAMP`；索引 `(kb_id, created_at DESC)`、`job_id`。
        - `rag_eval_case_result`：`id PK`、`run_id VARCHAR(64) NOT NULL REFERENCES rag_eval_run(id) ON DELETE CASCADE`、`case_id VARCHAR(64)`（逻辑引用、不建外键）、`sequence_no INTEGER NOT NULL DEFAULT 0`、`query TEXT NOT NULL`、`ground_truth_answer TEXT`、`expected_chunks JSONB NOT NULL DEFAULT '[]'::jsonb`、`hits JSONB NOT NULL DEFAULT '[]'::jsonb`、`hit_count INTEGER NOT NULL DEFAULT 0`、`matched_chunk_ids JSONB NOT NULL DEFAULT '[]'::jsonb`、`missed_chunk_ids JSONB NOT NULL DEFAULT '[]'::jsonb`、`recall_at_k/precision_at_k/reciprocal_rank/ndcg_at_k DOUBLE PRECISION NOT NULL DEFAULT 0`、`generation_scores JSONB NOT NULL DEFAULT '{}'::jsonb`（生成侧预留）、`error_message TEXT`、`created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP`；索引 `(run_id, sequence_no)`。
+     - 新建 `V28__rag_eval_run_active_index.sql`：为 `rag_eval_run` 增加部分唯一索引 `uq_rag_eval_run_active_kb (kb_id) WHERE status IN ('PENDING','RUNNING')`，保证同库并发提交不会产生多个进行中运行。
      - 新增实体 `com.mychat.entity.po.RagEvalCase`、`RagEvalRun`、`RagEvalCaseResult`，使用 `JsonbListTypeHandler`（列表列）与 `JsonbMapTypeHandler`（`config_snapshot` / `generation_scores`），时间字段按项目 `@JsonFormat` / MyBatis-Plus fill 约定。
      - 在 `com.mychat.mapper` 新增 `RagEvalCaseMapper`、`RagEvalRunMapper`、`RagEvalCaseResultMapper`（`@Mapper extends BaseMapper<>`，复用现有 `@MapperScan`，不改 `Application.java`）。
    - 涉及文件：`src/main/resources/db/migration/V27__rag_evaluation.sql`、`entity/po/RagEval*.java`、`mapper/RagEval*Mapper.java`。
@@ -77,7 +78,8 @@
        - `executeRun(runId)`：不存在抛错；终态直接返回；标 RUNNING + startedAt；加载该库用例（顺序 `created_at ASC, id ASC`）；为空则标 FAILED“评估集为空”；否则逐题构造 `RetrievalRequest`（`kbId/query/topK/similarityThreshold/scope=VECTOR/strategyId="vector"`）调用 `knowledgeFacade.retrieve(request)`（不走向量 0 hit 的目录兜底），计算 `RagRetrievalMetrics.evaluate`；写入 `rag_eval_case_result`（题目/答案/期望 chunk/hits 快照、`hitCount`、`matchedChunkIds`、`missedChunkIds`、四项指标、`sequenceNo`、`generationScores={}`）；全部完成后求平均写回 `rag_eval_run` 的 4 项汇总指标、`caseCount`、`status=SUCCEEDED`、`finishedAt`、`updatedAt`；任一步异常则把运行标 FAILED（错误信息截断至 1000 字）并抛出异常，使异步任务 FAILED 以触发 SSE 失败通知。
        - `listRuns(kbId)` 按 `created_at DESC`；`getRun(runId)` 返回摘要 + 解析后的 `configSnapshot` + 按 `sequence_no ASC` 的单题结果（hits 转回 `RetrievalHit` 列表）；`compareRuns(baseRunId,targetRunId)` 校验两者存在、同 kbId、均为 SUCCEEDED，计算四项 `delta = target - base`（空值按 0 计）。
        - `failStaleRunsForFailedJobs()`：参考 `DocumentIngestService.failDocumentsForFailedIngestJobs()`，查询 `async_job` 中 `job_type=rag_eval_run AND status=FAILED` 的 refId，将对应 `rag_eval_run` 中 `PENDING/RUNNING` 标为 FAILED（错误“任务超时或进程中断”，补 finishedAt/updatedAt），返回更新条数。
-     - 扩展 `StaleJobRecovery` 注入 `RagEvaluationFacade` 并调用 `failStaleRunsForFailedJobs()`，日志输出回收数量。
+       - `failInterruptedRunsOnStartup()`：启动时把所有残留 PENDING/RUNNING 运行直接标为 FAILED（覆盖进程重启或 `job_id` 为空等任务表无法回收的情况）；`startRun` 在活跃运行检查前先回收已无有效任务的运行，并通过唯一索引冲突映射为业务错误。
+     - 扩展 `StaleJobRecovery` 注入 `RagEvaluationFacade` 并调用 `failInterruptedRunsOnStartup()`，日志输出回收数量。
    - 涉及文件：`service/knowledge/eval/RagEvaluationService.java`、`service/knowledge/eval/RagEvalJobHandler.java`、`job/StaleJobRecovery.java`、测试 `RagEvaluationServiceTest.java`。
    - 完成判据：单测覆盖用例校验/导入导出一致性、异步提交（mock AsyncJobService）、executeRun 结果与聚合指标、失败标记、对比校验与差值、过期回收；相关测试通过。
 

@@ -39,4 +39,7 @@ public interface RagEvaluationFacade {
 
     /** 启动回收：把因任务失败卡在 PENDING/RUNNING 的评估运行标为 FAILED。 */
     int failStaleRunsForFailedJobs();
+
+    /** 启动回收：进程重启后仍处于 PENDING/RUNNING 的运行不会自动恢复，统一标为 FAILED。 */
+    int failInterruptedRunsOnStartup();
 }

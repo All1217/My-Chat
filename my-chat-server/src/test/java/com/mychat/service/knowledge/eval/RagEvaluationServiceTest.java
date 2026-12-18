@@ -38,6 +38,7 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.springframework.dao.DuplicateKeyException;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -55,6 +56,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -230,7 +232,7 @@ class RagEvaluationServiceTest {
     @Test
     void startRunCreatesPendingRunAndSubmitsJob() {
         when(caseMapper.selectCount(any())).thenReturn(2L);
-        when(runMapper.selectCount(any())).thenReturn(0L);
+        when(runMapper.selectList(any())).thenReturn(List.of());
         AsyncJobVO job = new AsyncJobVO();
         job.setId("job-1");
         when(asyncJobService.submit(eq("rag_eval_run"), anyString(), anyString(), eq("{}")))
@@ -266,10 +268,53 @@ class RagEvaluationServiceTest {
                 assertThrows(IllegalArgumentException.class, () -> service.startRun(command)).getMessage());
 
         when(caseMapper.selectCount(any())).thenReturn(1L);
-        when(runMapper.selectCount(any())).thenReturn(1L);
+        RagEvalRun live = run("run-live", "kb-1", "RUNNING", 5, 0.5);
+        live.setJobId("job-live");
+        AsyncJob liveJob = new AsyncJob();
+        liveJob.setId("job-live");
+        liveJob.setStatus(AsyncJob.STATUS_RUNNING);
+        when(runMapper.selectList(any())).thenReturn(List.of(live));
+        when(asyncJobMapper.selectById("job-live")).thenReturn(liveJob);
         assertEquals("该知识库已有评估任务进行中",
                 assertThrows(IllegalArgumentException.class, () -> service.startRun(command)).getMessage());
         verify(runMapper, never()).insert(any(RagEvalRun.class));
+    }
+
+    /** 无 jobId 的残留运行在再次启动前被回收，不阻塞新运行。 */
+    @Test
+    void startRunRecoversDeadRunAndAllowsNew() {
+        when(caseMapper.selectCount(any())).thenReturn(1L);
+        RagEvalRun dead = run("run-dead", "kb-1", "PENDING", 5, 0.5);
+        when(runMapper.selectList(any())).thenReturn(List.of(dead));
+        AsyncJobVO job = new AsyncJobVO();
+        job.setId("job-new");
+        when(asyncJobService.submit(eq("rag_eval_run"), anyString(), anyString(), eq("{}")))
+                .thenReturn(job);
+        StartRagEvalRunCommand command = new StartRagEvalRunCommand();
+        command.setKbId("kb-1");
+
+        RagEvalRunSummaryView view = service.startRun(command);
+
+        assertEquals("PENDING", view.getStatus());
+        assertEquals(RagEvalRun.STATUS_FAILED, dead.getStatus());
+        assertEquals("任务记录不存在或已结束", dead.getErrorMessage());
+        verify(runMapper).updateById(dead);
+        verify(runMapper).insert(any(RagEvalRun.class));
+    }
+
+    /** 数据库唯一索引冲突时映射为业务 400 文案。 */
+    @Test
+    void startRunMapsActiveIndexConflictToBadRequest() {
+        when(caseMapper.selectCount(any())).thenReturn(1L);
+        when(runMapper.selectList(any())).thenReturn(List.of());
+        doThrow(new DuplicateKeyException("duplicate active run"))
+                .when(runMapper).insert(any(RagEvalRun.class));
+        StartRagEvalRunCommand command = new StartRagEvalRunCommand();
+        command.setKbId("kb-1");
+
+        assertEquals("该知识库已有评估任务进行中",
+                assertThrows(IllegalArgumentException.class, () -> service.startRun(command)).getMessage());
+        verify(asyncJobService, never()).submit(anyString(), anyString(), anyString(), anyString());
     }
 
     /** 执行运行：逐题检索计算指标、写结果快照并写回聚合指标。 */
@@ -368,6 +413,22 @@ class RagEvaluationServiceTest {
         assertEquals(RagEvalRun.STATUS_FAILED, run.getStatus());
         assertEquals("任务超时或进程中断", run.getErrorMessage());
         verify(runMapper).updateById(run);
+    }
+
+    /** 启动回收：所有残留 PENDING/RUNNING 运行（含无任务行的）均置 FAILED。 */
+    @Test
+    void failInterruptedRunsOnStartup() {
+        RagEvalRun pending = run("run-pending", "kb-1", "PENDING", 5, 0.5);
+        RagEvalRun running = run("run-running", "kb-2", "RUNNING", 5, 0.5);
+        running.setJobId("job-running");
+        when(runMapper.selectList(any())).thenReturn(List.of(pending, running));
+
+        int updated = service.failInterruptedRunsOnStartup();
+
+        assertEquals(2, updated);
+        assertEquals(RagEvalRun.STATUS_FAILED, pending.getStatus());
+        assertEquals(RagEvalRun.STATUS_FAILED, running.getStatus());
+        verify(runMapper, times(2)).updateById(any(RagEvalRun.class));
     }
 
     private static DocumentChunk chunk(String id, String docId, String kbId, int position) {

@@ -1,12 +1,14 @@
 package com.mychat.service.knowledge;
 
-import com.mychat.entity.dto.KnowledgeRetrieveHit;
-import com.mychat.entity.dto.KnowledgeRetrieveTestRequest;
-import com.mychat.entity.dto.KnowledgeRetrieveTestResponse;
 import com.mychat.entity.po.DocumentMeta;
 import com.mychat.entity.po.KnowledgeBase;
 import com.mychat.mapper.DocumentMetaMapper;
 import com.mychat.mapper.KnowledgeBaseMapper;
+import com.mychat.service.knowledge.api.KbScope;
+import com.mychat.service.knowledge.api.RagContext;
+import com.mychat.service.knowledge.api.RetrievalHit;
+import com.mychat.service.knowledge.api.RetrieveTestCommand;
+import com.mychat.service.knowledge.api.RetrieveTestResponse;
 import org.apache.ibatis.builder.MapperBuilderAssistant;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
@@ -68,7 +70,7 @@ class KnowledgeRetrievalServiceTest {
     /** 默认使用知识库已存 topK / 阈值，并带 kbId 过滤。 */
     @Test
     void retrieveTestUsesKbSettingsAndFilter() {
-        KnowledgeRetrieveTestRequest req = new KnowledgeRetrieveTestRequest();
+        RetrieveTestCommand req = new RetrieveTestCommand();
         req.setKbId("kb-1");
         req.setQuery("Java 三大特性");
 
@@ -84,7 +86,7 @@ class KnowledgeRetrievalServiceTest {
     /** 请求里的 topK / 阈值只作用于本次检索。 */
     @Test
     void retrieveTestOverridesTopKAndThreshold() {
-        KnowledgeRetrieveTestRequest req = new KnowledgeRetrieveTestRequest();
+        RetrieveTestCommand req = new RetrieveTestCommand();
         req.setKbId("kb-1");
         req.setQuery("封装");
         req.setTopK(3);
@@ -110,12 +112,12 @@ class KnowledgeRetrievalServiceTest {
         Document doc = new Document("seg-1", "【摘要】\n本节讲封装。\n\n【原文】\n封装把细节藏起来", meta);
         when(vectorStore.similaritySearch(any(SearchRequest.class))).thenReturn(List.of(doc));
 
-        KnowledgeRetrieveTestRequest req = new KnowledgeRetrieveTestRequest();
+        RetrieveTestCommand req = new RetrieveTestCommand();
         req.setKbId("kb-1");
         req.setQuery("封装");
-        KnowledgeRetrieveTestResponse resp = service.retrieveTest(req);
+        RetrieveTestResponse resp = service.retrieveTest(req);
 
-        KnowledgeRetrieveHit hit = resp.getHits().get(0);
+        RetrievalHit hit = resp.getHits().get(0);
         assertEquals("封装把细节藏起来", hit.getText());
         assertEquals("本节讲封装。", hit.getSummary());
         assertEquals("Java基础.md", hit.getFilename());
@@ -125,7 +127,7 @@ class KnowledgeRetrievalServiceTest {
 
     @Test
     void retrieveTestRejectsEmptyQuery() {
-        KnowledgeRetrieveTestRequest req = new KnowledgeRetrieveTestRequest();
+        RetrieveTestCommand req = new RetrieveTestCommand();
         req.setKbId("kb-1");
         req.setQuery("   ");
         IllegalArgumentException ex = assertThrows(
@@ -135,7 +137,7 @@ class KnowledgeRetrievalServiceTest {
 
     @Test
     void retrieveTestRejectsMissingKb() {
-        KnowledgeRetrieveTestRequest req = new KnowledgeRetrieveTestRequest();
+        RetrieveTestCommand req = new RetrieveTestCommand();
         req.setKbId("missing");
         req.setQuery("hello");
         IllegalArgumentException ex = assertThrows(
@@ -153,7 +155,7 @@ class KnowledgeRetrievalServiceTest {
         doc.setStatus(DocumentMeta.STATUS_READY);
         when(documentMetaMapper.selectList(any())).thenReturn(List.of(doc));
 
-        KnowledgeRetrievalService.RagContext ctx =
+        RagContext ctx =
                 service.buildRagContext("kb-1", "这个知识库总体而言讲了些什么？", KbScope.CATALOG);
 
         assertTrue(ctx.catalogUsed());
@@ -164,7 +166,7 @@ class KnowledgeRetrievalServiceTest {
         assertEquals(1, ctx.citations().size());
         assertEquals("Java基础.md", ctx.citations().get(0).getFilename());
         assertEquals("doc-java", ctx.citations().get(0).getDocumentId());
-        assertEquals(KnowledgeRetrieveHit.KIND_CATALOG, ctx.citations().get(0).getKind());
+        assertEquals(RetrievalHit.KIND_CATALOG, ctx.citations().get(0).getKind());
         verify(vectorStore, never()).similaritySearch(any(SearchRequest.class));
     }
 
@@ -184,14 +186,14 @@ class KnowledgeRetrievalServiceTest {
         doc.setChunkCount(8);
         when(documentMetaMapper.selectList(any())).thenReturn(List.of(doc));
 
-        KnowledgeRetrievalService.RagContext ctx = service.buildRagContext("kb-1", "量子纠缠");
+        RagContext ctx = service.buildRagContext("kb-1", "量子纠缠");
 
         assertTrue(ctx.catalogUsed());
         assertTrue(ctx.promptBlock().contains("计算机基础.pdf"));
         assertTrue(ctx.promptBlock().contains("未检索到足够相似"));
         assertEquals(1, ctx.citations().size());
         assertEquals("计算机基础.pdf", ctx.citations().get(0).getFilename());
-        assertEquals(KnowledgeRetrieveHit.KIND_CATALOG, ctx.citations().get(0).getKind());
+        assertEquals(RetrievalHit.KIND_CATALOG, ctx.citations().get(0).getKind());
         verify(vectorStore).similaritySearch(any(SearchRequest.class));
     }
 
@@ -206,15 +208,15 @@ class KnowledgeRetrievalServiceTest {
         Document doc = new Document("seg-1", "body", meta);
         when(vectorStore.similaritySearch(any(SearchRequest.class))).thenReturn(List.of(doc));
 
-        KnowledgeRetrievalService.RagContext ctx = service.buildRagContext("kb-1", "Java 封装");
+        RagContext ctx = service.buildRagContext("kb-1", "Java 封装");
 
         assertFalse(ctx.catalogUsed());
         assertEquals(1, ctx.chunkHits());
         assertEquals(1, ctx.citations().size());
-        KnowledgeRetrieveHit c = ctx.citations().get(0);
+        RetrievalHit c = ctx.citations().get(0);
         assertEquals("Java基础.md", c.getFilename());
         assertEquals("doc-1", c.getDocumentId());
-        assertEquals(KnowledgeRetrieveHit.KIND_CHUNK, c.getKind());
+        assertEquals(RetrievalHit.KIND_CHUNK, c.getKind());
         assertEquals(0.91, c.getScore());
         assertEquals(KnowledgeRetrievalService.CITATION_SNIPPET_MAX_CHARS, c.getText().length());
     }
@@ -222,7 +224,7 @@ class KnowledgeRetrievalServiceTest {
     /** 未绑定知识库时 citations 为空，不伪造文件名。 */
     @Test
     void emptyKbIdYieldsEmptyCitations() {
-        KnowledgeRetrievalService.RagContext ctx = service.buildRagContext(" ", "hello");
+        RagContext ctx = service.buildRagContext(" ", "hello");
         assertTrue(ctx.citations().isEmpty());
     }
 

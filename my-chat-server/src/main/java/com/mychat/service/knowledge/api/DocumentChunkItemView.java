@@ -1,4 +1,4 @@
-package com.mychat.entity.dto;
+package com.mychat.service.knowledge.api;
 
 import lombok.Data;
 
@@ -6,7 +6,7 @@ import lombok.Data;
  * 只读分段列表的单条：位置、原文、摘要（无检索分数）。
  */
 @Data
-public class DocumentChunkItem {
+public class DocumentChunkItemView {
 
     /** 切段下标，从 0 起 */
     private int position;

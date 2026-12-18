@@ -1,6 +1,6 @@
 package com.mychat.service.agent;
 
-import com.mychat.service.knowledge.DocumentService;
+import com.mychat.service.document.DocumentTextExtractor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
@@ -18,18 +18,18 @@ public class ChatUploadEnrichment {
     /** 单文件抽正文上限，超出则截断并标注。 */
     private static final int DOC_CONTENT_MAX_CHARS = 50_000;
 
-    private final DocumentService documentService;
+    private final DocumentTextExtractor documentTextExtractor;
     private final ChatUploadStore uploadStore;
 
     /** 兼容既有测试：不落附件存档。 */
-    public ChatUploadEnrichment(DocumentService documentService) {
-        this(documentService, null);
+    public ChatUploadEnrichment(DocumentTextExtractor documentTextExtractor) {
+        this(documentTextExtractor, null);
     }
 
     /** 生产装配：额外注入附件存档。 */
     @org.springframework.beans.factory.annotation.Autowired
-    public ChatUploadEnrichment(DocumentService documentService, ChatUploadStore uploadStore) {
-        this.documentService = documentService;
+    public ChatUploadEnrichment(DocumentTextExtractor documentTextExtractor, ChatUploadStore uploadStore) {
+        this.documentTextExtractor = documentTextExtractor;
         this.uploadStore = uploadStore;
     }
 
@@ -44,7 +44,7 @@ public class ChatUploadEnrichment {
                 continue;
             }
             try {
-                String text = documentService.extractPlainText(file.getInputStream(), filename);
+                String text = documentTextExtractor.extractPlainText(file.getInputStream(), filename);
                 if (text != null && !text.isBlank()) {
                     if (text.length() > DOC_CONTENT_MAX_CHARS) {
                         text = text.substring(0, DOC_CONTENT_MAX_CHARS) + "\n\n... [内容过长已截断]";
@@ -158,7 +158,7 @@ public class ChatUploadEnrichment {
                 continue;
             }
             try {
-                String text = documentService.extractPlainText(file.getInputStream(), filename);
+                String text = documentTextExtractor.extractPlainText(file.getInputStream(), filename);
                 if (!text.isBlank()) {
                     sb.append("\n--- ").append(filename).append(" ---\n");
                     if (text.length() > DOC_CONTENT_MAX_CHARS) {

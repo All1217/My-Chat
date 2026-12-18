@@ -1,4 +1,4 @@
-package com.mychat.service.knowledge;
+package com.mychat.service.knowledge.api;
 
 /**
  * 知识库检索范围：目录清单或向量片段。由编排器 kbScope 决定，不再用关键词猜测。

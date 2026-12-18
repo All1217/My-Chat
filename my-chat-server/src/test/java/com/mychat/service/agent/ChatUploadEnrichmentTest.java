@@ -1,6 +1,6 @@
 package com.mychat.service.agent;
 
-import com.mychat.service.knowledge.DocumentService;
+import com.mychat.service.document.DocumentTextExtractor;
 import org.junit.jupiter.api.Test;
 import org.springframework.mock.web.MockMultipartFile;
 
@@ -21,7 +21,7 @@ class ChatUploadEnrichmentTest {
     /** 附件正文与 Memory 文本保持现有分流语义。 */
     @Test
     void documentBodyOnlyEnrichesAgentInput() throws Exception {
-        DocumentService documents = mock(DocumentService.class);
+        DocumentTextExtractor documents = mock(DocumentTextExtractor.class);
         when(documents.extractPlainText(any(InputStream.class), eq("note.txt")))
                 .thenReturn("附件中的关键事实");
         ChatUploadEnrichment enrichment = new ChatUploadEnrichment(documents);

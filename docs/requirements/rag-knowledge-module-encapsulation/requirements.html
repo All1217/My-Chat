@@ -1,0 +1,266 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>需求文档 · RAG 知识库模块封装与扩展地基</title>
+<style>
+  :root {
+    --fg: #1f2328; --muted: #59636e; --line: #d1d9e0; --bg: #ffffff;
+    --bg-soft: #f6f8fa; --accent: #0969da; --warn: #9a6700; --warn-bg: #fff8c5;
+    --ok: #1a7f37; --ok-bg: #dafbe1; --bad: #cf222e; --bad-bg: #ffebe9;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 40px 24px 80px; background: var(--bg); color: var(--fg);
+    font: 15px/1.7 -apple-system, "Segoe UI", "Microsoft YaHei", "PingFang SC", sans-serif;
+  }
+  main { max-width: 920px; margin: 0 auto; }
+  header { border-bottom: 2px solid var(--line); padding-bottom: 20px; margin-bottom: 32px; }
+  h1 { font-size: 28px; margin: 0 0 12px; line-height: 1.3; }
+  h2 { font-size: 20px; margin: 40px 0 12px; padding-bottom: 6px; border-bottom: 1px solid var(--line); }
+  h3 { font-size: 16px; margin: 24px 0 8px; }
+  p { margin: 8px 0; }
+  .meta { display: flex; flex-wrap: wrap; gap: 8px 20px; color: var(--muted); font-size: 13px; }
+  .badge { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 12px; font-weight: 600; }
+  .badge.bug { color: var(--bad); background: var(--bad-bg); }
+  .badge.change { color: var(--warn); background: var(--warn-bg); }
+  .badge.feature { color: var(--ok); background: var(--ok-bg); }
+  .badge.research { color: var(--accent); background: #ddf4ff; }
+  .badge.draft { color: var(--warn); background: var(--warn-bg); }
+  table { width: 100%; border-collapse: collapse; margin: 12px 0; font-size: 14px; }
+  th, td { border: 1px solid var(--line); padding: 8px 10px; text-align: left; vertical-align: top; }
+  th { background: var(--bg-soft); font-weight: 600; }
+  ul, ol { margin: 8px 0; padding-left: 24px; }
+  li { margin: 4px 0; }
+  code { background: var(--bg-soft); padding: 1px 5px; border-radius: 4px; font-size: 13px; }
+  .callout { border-left: 4px solid var(--accent); background: #ddf4ff; padding: 10px 14px; margin: 16px 0; border-radius: 0 6px 6px 0; }
+  .callout.warn { border-color: var(--warn); background: var(--warn-bg); }
+  .story { border: 1px solid var(--line); border-radius: 8px; padding: 14px 16px; margin: 12px 0; }
+  .story h3 { margin-top: 0; }
+  footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line); color: var(--muted); font-size: 12px; }
+  @media print {
+    body { padding: 0; font-size: 12px; }
+    h2 { page-break-after: avoid; }
+    table, .story { page-break-inside: avoid; }
+    .callout { break-inside: avoid; }
+  }
+</style>
+</head>
+<body>
+<main>
+
+<header>
+  <h1>RAG 知识库模块封装与扩展地基</h1>
+  <div class="meta">
+    <span>分类：<span class="badge change">业务调整</span></span>
+    <span>状态：<span class="badge feature">已确认</span></span>
+    <span>版本：v1.0</span>
+    <span>日期：2026-12-18</span>
+    <span>作者：AI 代理 + 用户确认</span>
+  </div>
+</header>
+
+<section>
+  <h2>一、背景与目标</h2>
+
+  <h3>问题陈述</h3>
+  <p>当前知识库的核心逻辑已经集中在 <code>com.mychat.service.knowledge</code>，但对外入口分散在 Controller、Job、Agent Action、聊天附件与公共流事件中，且这些调用方直接依赖知识库内部 Service、Entity/Mapper 与 DTO；metadata key、检索过滤表达式和上下文提示词拼装也散落在模块内。知识库即将承接多场景应用，并引入评估机制与父子块、混合检索、Rerank 等检索优化，需要先固定对外契约与内部扩展点。</p>
+
+  <h3>目标与成功判据</h3>
+  <table>
+    <thead><tr><th>目标</th><th>成功判据（可观察）</th></tr></thead>
+    <tbody>
+      <tr><td>建立独立可复用的知识库模块边界</td><td>外部 Controller、Job、Agent Action、聊天附件与公共流事件只依赖知识库公开门面或公共模型，不再 import 内部 Service/Mapper/Entity/DTO。</td></tr>
+      <tr><td>为后续检索优化与评估打地基</td><td>存在结构化检索请求/命中结果、metadata 常量，以及入库切分、候选召回、重排、检索流水线的可替换接口；默认实现保持当前纯向量检索行为。</td></tr>
+      <tr><td>行为与接口兼容</td><td>现有 HTTP 路径、请求参数和响应既有字段保持兼容（只允许新增字段）；不新增/修改数据库迁移；前端无需修改；后端编译与现有受影响测试通过。</td></tr>
+    </tbody>
+  </table>
+
+  <div class="callout">
+    <strong>分类依据：</strong>知识库的增删改查、入库、检索与召回测试能力均已存在，本次只是对现有实现做模块边界整理与扩展点铺设，属于对已有实现的改进，未新增用户可见能力，故为业务调整。
+  </div>
+</section>
+
+<section>
+  <h2>二、现状与变更</h2>
+
+  <h3>变更前 / 变更后</h3>
+  <table>
+    <thead><tr><th style="width:50%">变更前（现状）</th><th style="width:50%">变更后（目标）</th></tr></thead>
+    <tbody>
+      <tr>
+        <td><code>KnowledgeBaseController</code> 直接依赖 <code>KnowledgeBaseService</code>、<code>DocumentIngestService</code>、<code>DocumentChunkService</code>、<code>KnowledgeRetrievalService</code> 与 <code>DocumentMetaMapper</code>，并返回 <code>KnowledgeBase</code>/<code>DocumentMeta</code> 实体。</td>
+        <td>Controller 只依赖公开门面 <code>KnowledgeFacade</code> 与 <code>api</code> 视图模型；创建知识库的 UUID/默认值/校验逻辑收口到门面。</td>
+      </tr>
+      <tr>
+        <td><code>FileController</code> 直接调用 <code>DocumentIngestService</code>；<code>KbIngestJobHandler</code>、<code>StaleJobRecovery</code>、<code>RetrieveKbActionHandler</code> 直接依赖知识库内部 Service。</td>
+        <td>旧 <code>/ai/file/upload</code>、<code>/ai/file/delete</code> 保留为薄适配器；Job、过期回收与 Agent Action 统一通过门面或公开常量访问知识库。</td>
+      </tr>
+      <tr>
+        <td><code>KnowledgeRetrievalService</code> 同时负责检索、目录兜底、提示词拼装和引用截断；召回与生成边界混合。</td>
+        <td>保留检索服务，内部拆出 <code>RagContextRenderer</code>；同时提供公开结构化检索结果 <code>RetrievalResult</code> 与聊天用 <code>RagContext</code>，默认行为不变。</td>
+      </tr>
+      <tr>
+        <td>知识库只有单一向量检索实现，切分逻辑写在 <code>DocumentService</code> 内，无阶段扩展接口。</td>
+        <td>定义 <code>ChunkingStrategy</code>、<code>CandidateRetriever</code>、<code>Reranker</code>、<code>RetrievalPipeline</code> 接口与默认实现，作为后续父子块、混合检索、Rerank 的接入点。</td>
+      </tr>
+      <tr>
+        <td>metadata 字段名与过滤表达式以字符串字面量散落在多个类中；检索命中 DTO 缺少 <code>chunkId</code> 等字段。</td>
+        <td>统一使用 <code>KnowledgeMetadataKeys</code>；公开命中模型补充 <code>chunkId</code>、<code>parentId</code>、<code>kbId</code>、<code>rank</code> 等可空/新增字段，旧字段保持不变。</td>
+      </tr>
+      <tr>
+        <td>聊天附件通过 <code>ChatUploadEnrichment</code> 直接依赖知识库 <code>DocumentService.extractPlainText</code>；<code>ChatStreamEvent</code> 直接 import <code>KnowledgeRetrieveHit</code>。</td>
+        <td>抽取共享 <code>DocumentTextExtractor</code> 供知识库与聊天附件共同使用；在公共层新增 <code>ChatCitation</code>，由 Agent Action 映射引用，保持 NDJSON 字段兼容。</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <h3>触发条件与兼容</h3>
+  <ul>
+    <li>新逻辑生效条件：全部生效（内部结构重构），无运行时开关。</li>
+    <li>旧行为是否保留：保留。既有 HTTP 路径、请求参数、响应字段语义、数据库表结构、前端页面与已入库数据均不变；仅允许响应新增向后兼容字段。</li>
+    <li>回滚方式：本次不涉及数据库迁移和数据写入，直接回退代码提交即可恢复。</li>
+  </ul>
+</section>
+
+<section>
+  <h2>三、范围</h2>
+
+  <h3>包含</h3>
+  <ul>
+    <li><code>com.mychat.service.knowledge.api</code>：公开门面 <code>KnowledgeFacade</code>、公开视图/命令、检索请求与结果模型、<code>RagContext</code>、<code>KbScope</code>、metadata 与任务常量。</li>
+    <li><code>com.mychat.service.knowledge.api.spi</code>：入库切分与检索阶段扩展接口。</li>
+    <li><code>KnowledgeFacadeImpl</code> 与默认实现：<code>DefaultChunkingStrategy</code>、<code>VectorCandidateRetriever</code>、<code>NoopReranker</code>、<code>DefaultRetrievalPipeline</code>、<code>RagContextRenderer</code>。</li>
+    <li>共享文本解析器 <code>com.mychat.service.document.DocumentTextExtractor</code> 与公共引用模型 <code>ChatCitation</code>。</li>
+    <li>Controller、Job、Agent Action、聊天附件与 <code>ChatStreamEvent</code> 的接入改造。</li>
+    <li>受影响的现有测试适配（import、Mock 目标、构造参数），断言语义不变。</li>
+  </ul>
+
+  <h3>明确不包含</h3>
+  <ul>
+    <li>不实现父子块、混合检索、Rerank、RAG 评估集/指标/评估器。</li>
+    <li>不修改前端页面、前端类型、HTTP 路径与既有字段语义，不生成前端原型。</li>
+    <li>不新增或修改 Flyway 迁移，不迁移历史数据。</li>
+    <li>不把 Entity/Mapper/Controller 物理迁移到新的功能包，不拆分 Maven 子模块。</li>
+    <li>不实现多知识库联合检索、场景绑定 UI、运行时开关、登录态/租户/权限隔离。</li>
+    <li>不升级依赖，不调整模型、向量库和异步任务配置。</li>
+  </ul>
+
+  <h3>涉及模块</h3>
+  <table>
+    <thead><tr><th>模块 / 文件</th><th>改动性质</th><th>负责方</th></tr></thead>
+    <tbody>
+      <tr><td><code>my-chat-server/src/main/java/com/mychat/service/knowledge/api/**</code></td><td>新增公开契约与 SPI</td><td>后端</td></tr>
+      <tr><td><code>my-chat-server/src/main/java/com/mychat/service/knowledge/**</code></td><td>修改内部服务与默认实现，新增门面实现</td><td>后端</td></tr>
+      <tr><td><code>my-chat-server/src/main/java/com/mychat/service/document/DocumentTextExtractor.java</code></td><td>新增共享解析器</td><td>后端</td></tr>
+      <tr><td><code>my-chat-server/src/main/java/com/mychat/controller/KnowledgeBaseController.java</code>、<code>FileController.java</code></td><td>修改为门面适配器</td><td>后端</td></tr>
+      <tr><td><code>my-chat-server/src/main/java/com/mychat/job/KbIngestJobHandler.java</code>、<code>StaleJobRecovery.java</code></td><td>修改为门面调用</td><td>后端</td></tr>
+      <tr><td><code>my-chat-server/src/main/java/com/mychat/agent/action/RetrieveKbActionHandler.java</code></td><td>修改为门面调用并映射引用</td><td>后端</td></tr>
+      <tr><td><code>my-chat-server/src/main/java/com/mychat/service/agent/ChatUploadEnrichment.java</code></td><td>改用共享文本解析器</td><td>后端</td></tr>
+      <tr><td><code>my-chat-server/src/main/java/com/mychat/common/ChatStreamEvent.java</code>、<code>ChatCitation.java</code></td><td>解耦知识库内部 DTO</td><td>后端</td></tr>
+      <tr><td><code>my-chat-server/src/test/java/com/mychat/service/knowledge/**</code> 等受影响测试</td><td>仅适配 import/Mock/构造，断言语义不变</td><td>后端</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section>
+  <h2>四、使用场景与验收标准</h2>
+
+  <div class="story">
+    <h3>场景 1：现有知识库页面继续工作</h3>
+    <p><strong>作为</strong>知识库使用者，<strong>我想要</strong>现有知识库管理、上传、分段查看和召回测试入口保持可用，<strong>以便</strong>内部封装调整不影响日常使用。</p>
+    <p><strong>核心路径：</strong>通过现有 HTTP 路径完成知识库列表/创建/更新/删除、文档上传/列表/重索引/删除、分段查询、召回测试。</p>
+    <p><strong>异常路径：</strong>知识库不存在、query 为空、参数越界、文件不支持等错误信息保持原有中文提示。</p>
+    <table>
+      <thead><tr><th style="width:65%">验收标准（给定…当…则…）</th><th>判定方式</th></tr></thead>
+      <tbody>
+        <tr>
+          <td>给定现有知识库 HTTP 接口与旧 <code>/ai/file/upload</code>、<code>/ai/file/delete</code>，当调用相同路径与参数时，则请求路径、参数名和响应既有字段保持兼容（只允许新增字段），且后端可编译。</td>
+          <td>执行 <code>cd my-chat-server; .\mvnw.cmd -q -DskipTests compile</code>，退出码 0；检查 Controller 响应模型字段与旧结构一致。</td>
+        </tr>
+        <tr>
+          <td>给定现有知识库相关单测，当运行测试时，则全部通过且断言未放宽。</td>
+          <td>执行 <code>cd my-chat-server; .\mvnw.cmd -q -Dtest=KnowledgeRetrievalServiceTest,DocumentIngestReindexTest,DocumentIngestNamingTest,DocumentChunkServiceTest,DocumentServiceProcessIdTest,EmbeddingServiceBatchTest,ChunkSummaryServiceTest,TokenSlidingSplitterTest,KnowledgeBaseSettingsTest test</code>，退出码 0。</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="story">
+    <h3>场景 2：聊天检索与引用行为不变</h3>
+    <p><strong>作为</strong>主聊天使用者，<strong>我想要</strong>引用知识库回答时的步骤展示、引用来源与落库轨迹保持原样，<strong>以便</strong>模块边界调整不破坏时间线回放。</p>
+    <table>
+      <thead><tr><th style="width:65%">验收标准（给定…当…则…）</th><th>判定方式</th></tr></thead>
+      <tbody>
+        <tr>
+          <td>给定 <code>RetrieveKbActionHandlerTest</code> 与 <code>TurnPartsReducerTest</code>，当执行检索动作和流事件归约时，则仍保留 <code>kbScope</code> 与 <code>citations</code>，落库/Reducer 行为不变。</td>
+          <td>执行 <code>cd my-chat-server; .\mvnw.cmd -q -Dtest=RetrieveKbActionHandlerTest,TurnPartsReducerTest test</code>，退出码 0。</td>
+        </tr>
+        <tr>
+          <td>给定 <code>ChatUploadEnrichmentTest</code>，当抽取聊天附件文本时，则解析行为不变。</td>
+          <td>执行 <code>cd my-chat-server; .\mvnw.cmd -q -Dtest=ChatUploadEnrichmentTest test</code>，退出码 0。</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="story">
+    <h3>场景 3：后续扩展只依赖公开契约</h3>
+    <p><strong>作为</strong>后续实现多场景与检索优化的开发者，<strong>我想要</strong>只通过公开门面、结构化请求/结果和阶段接口接入知识库，<strong>以便</strong>新增父子块、混合检索、Rerank 或评估时不必改动所有调用方。</p>
+    <table>
+      <thead><tr><th style="width:65%">验收标准（给定…当…则…）</th><th>判定方式</th></tr></thead>
+      <tbody>
+        <tr>
+          <td>给定知识库模块，当检查外部 Controller/Job/Agent/聊天附件源码时，则只依赖公开门面或公共模型，不再直接依赖内部 Service、Mapper、Entity/DTO；默认检索与上下文拼装行为保持现有测试结果。</td>
+          <td>代码检查 <code>import</code> 清单；结合场景 1、2 的现有测试结果。</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section>
+  <h2>五、风险与依赖</h2>
+  <table>
+    <thead><tr><th>项</th><th>说明</th><th>应对</th></tr></thead>
+    <tbody>
+      <tr><td>风险</td><td>View 与 Entity 字段/注解不一致导致 JSON 变化（日期格式、<code>storagePath</code>、<code>@JsonInclude(NON_NULL)</code>）。</td><td>对照 <code>KnowledgeBase</code>、<code>DocumentMeta</code>、<code>KnowledgeRetrieveHit</code> 逐字段复制注解与命名，在步骤 1 自检序列化字段。</td></tr>
+      <tr><td>风险</td><td><code>ChatCitation</code> 与旧 <code>KnowledgeRetrieveHit</code> 字段不一致，影响 <code>args.citations</code>、落库与前端回放。</td><td>保持字段名与 <code>kind</code> 常量一致；新增字段仅追加；更新相关测试但不改断言语义。</td></tr>
+      <tr><td>风险</td><td>抽取 <code>DocumentTextExtractor</code> 或 <code>RagContextRenderer</code> 时改变解析/文案/截断行为。</td><td>逐行迁移现有实现，保留原常量和提示词文本，由现有单测验证。</td></tr>
+      <tr><td>风险</td><td>现有测试直接 new 内部服务或 mock 内部类，接口迁移导致编译失败。</td><td>提供测试兼容构造或仅调整测试 import/构造/Mock 目标；不改业务断言。</td></tr>
+      <tr><td>风险</td><td>新 SPI 未来多实现时 Spring 注入歧义。</td><td>本轮仅保留一个默认实现；后续扩展时再引入策略注册/选择机制。</td></tr>
+      <tr><td>依赖</td><td>Spring AI <code>VectorStore</code>、<code>AsyncJobService</code>、MyBatis-Plus Mapper、现有数据库表。</td><td>全部复用，不新增依赖、不改表结构。</td></tr>
+      <tr><td>数据</td><td>本次无数据库迁移，无历史数据重算需求。</td><td>不需要数据迁移方案。</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section>
+  <h2>六、未确认假设</h2>
+  <p>无关键未确认假设。已确认：不区分登录态；保持现有接口/前端兼容；本次为纯封装行为不变；验收以编译与现有测试通过为准。若本地 Maven 测试环境无法连接外部服务，仅影响需要真实模型/数据库的用例，上述纯单测分类执行。</p>
+</section>
+
+<section>
+  <h2>附录：澄清记录</h2>
+  <table>
+    <thead><tr><th>轮次</th><th>问题</th><th>用户回答</th></tr></thead>
+    <tbody>
+      <tr><td>1</td><td>模块化力度做到哪一层？</td><td>轻量边界收拢，保留现有分层包，建立唯一公开门面和契约 DTO。</td></tr>
+      <tr><td>1</td><td>扩展地基做到什么程度？</td><td>契约与扩展点，不实现父子块、混合检索、Rerank、评估。</td></tr>
+      <tr><td>1</td><td>现有接口、页面和数据需要保持兼容吗？</td><td>保持兼容，旧入口作为薄适配器统一走门面。</td></tr>
+      <tr><td>2</td><td>怎么判定这次封装完成？</td><td>仅编译与现有测试通过，不新增依赖方向检查测试，不要求额外架构文档。</td></tr>
+      <tr><td>2</td><td>知识库模块是否区分登录态/用户隔离？</td><td>不区分登录态。</td></tr>
+      <tr><td>2</td><td>是否允许顺带调整现有检索/入库行为？</td><td>纯封装，行为不变。</td></tr>
+      <tr><td>3</td><td>范围声明是否确认？</td><td>确认，进入产出物生成。</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<footer>
+  本文档由需求规范化流程产出，与 <code>plan.md</code> 同源；两者范围不一致时以本文件为准并回改 plan.md。本次不涉及前端页面开发，不生成 prototype.html。
+</footer>
+
+</main>
+</body>
+</html>

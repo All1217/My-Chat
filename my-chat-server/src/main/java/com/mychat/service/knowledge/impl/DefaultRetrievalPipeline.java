@@ -1,5 +1,6 @@
 package com.mychat.service.knowledge.impl;
 
+import com.mychat.service.knowledge.api.KbScope;
 import com.mychat.service.knowledge.api.RetrievalHit;
 import com.mychat.service.knowledge.api.RetrievalRequest;
 import com.mychat.service.knowledge.api.RetrievalResult;
@@ -33,6 +34,15 @@ public class DefaultRetrievalPipeline implements RetrievalPipeline {
     public RetrievalResult retrieve(RetrievalRequest request) {
         if (request == null) {
             throw new IllegalArgumentException("检索请求不能为空");
+        }
+        if (!StringUtils.hasText(request.getKbId())) {
+            throw new IllegalArgumentException("必须绑定知识库");
+        }
+        if (!StringUtils.hasText(request.getQuery())) {
+            throw new IllegalArgumentException("query 不能为空");
+        }
+        if (request.getScope() != null && request.getScope() != KbScope.VECTOR) {
+            throw new IllegalArgumentException("暂不支持检索范围: " + request.getScope().wireValue());
         }
         String strategy = StringUtils.hasText(request.getStrategyId())
                 ? request.getStrategyId().trim()

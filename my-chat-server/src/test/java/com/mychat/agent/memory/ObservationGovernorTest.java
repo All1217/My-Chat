@@ -1,8 +1,10 @@
 package com.mychat.agent.memory;
 
 import com.mychat.agent.api.AgentStepResult;
+import com.mychat.common.ChatCitation;
 import org.junit.jupiter.api.Test;
 
+import java.util.List;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -88,6 +90,28 @@ class ObservationGovernorTest {
 
         assertThat(digest.facts()).isEmpty();
         assertThat(digest.discarded().get(0).text()).contains("文件不存在");
+    }
+
+    /** 引用事实不得依赖 DTO toString，且长度受 FACT_CHARS 约束，避免撑爆落库上限。 */
+    @Test
+    void shouldBoundCitationFactTextAndIgnoreExtendedFields() {
+        ChatCitation citation = new ChatCitation();
+        citation.setFilename("long.md");
+        citation.setDocumentId("doc-1");
+        citation.setKbId("kb-1");
+        citation.setChunkId("chunk-1");
+        citation.setKind(ChatCitation.KIND_CHUNK);
+        citation.setText("甲".repeat(200));
+        citation.setSummary("乙".repeat(200));
+        AgentStepResult step = step(3, "retrieve_kb", "正文",
+                Map.of("citations", List.of(citation, citation, citation)));
+
+        ObservationDigest digest = governor.govern(step, Map.of());
+
+        String fact = digest.facts().get(0).text();
+        assertThat(fact.length()).isLessThanOrEqualTo(300);
+        assertThat(fact).doesNotContain("ChatCitation(");
+        assertThat(fact).doesNotContain("chunkId=");
     }
 
     /** 构造步骤。 */

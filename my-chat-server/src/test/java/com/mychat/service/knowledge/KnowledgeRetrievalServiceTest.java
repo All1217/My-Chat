@@ -7,8 +7,10 @@ import com.mychat.mapper.KnowledgeBaseMapper;
 import com.mychat.service.knowledge.api.KbScope;
 import com.mychat.service.knowledge.api.RagContext;
 import com.mychat.service.knowledge.api.RetrievalHit;
+import com.mychat.service.knowledge.api.RetrievalRequest;
 import com.mychat.service.knowledge.api.RetrieveTestCommand;
 import com.mychat.service.knowledge.api.RetrieveTestResponse;
+import com.mychat.service.knowledge.impl.DefaultRetrievalPipeline;
 import org.apache.ibatis.builder.MapperBuilderAssistant;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
@@ -226,6 +228,37 @@ class KnowledgeRetrievalServiceTest {
     void emptyKbIdYieldsEmptyCitations() {
         RagContext ctx = service.buildRagContext(" ", "hello");
         assertTrue(ctx.citations().isEmpty());
+    }
+
+    /** 结构化检索入口当前只支持向量，catalog 范围需明确拒绝而非静默走向量。 */
+    @Test
+    void retrieveRejectsCatalogScope() {
+        RetrievalRequest req = new RetrievalRequest();
+        req.setKbId("kb-1");
+        req.setQuery("封装");
+        req.setScope(KbScope.CATALOG);
+
+        IllegalArgumentException ex = assertThrows(
+                IllegalArgumentException.class, () -> service.retrieve(req));
+        assertEquals("暂不支持检索范围: catalog", ex.getMessage());
+    }
+
+    /** 检索流水线自身也需校验必填项，避免 SPI 直接调用产生非法过滤表达式。 */
+    @Test
+    void retrievalPipelineRejectsBlankKbAndQuery() {
+        DefaultRetrievalPipeline pipeline = new DefaultRetrievalPipeline(
+                req -> List.of(), (req, candidates) -> candidates);
+        RetrievalRequest noKb = new RetrievalRequest();
+        noKb.setQuery("封装");
+        IllegalArgumentException kbEx = assertThrows(
+                IllegalArgumentException.class, () -> pipeline.retrieve(noKb));
+        assertEquals("必须绑定知识库", kbEx.getMessage());
+
+        RetrievalRequest noQuery = new RetrievalRequest();
+        noQuery.setKbId("kb-1");
+        IllegalArgumentException queryEx = assertThrows(
+                IllegalArgumentException.class, () -> pipeline.retrieve(noQuery));
+        assertEquals("query 不能为空", queryEx.getMessage());
     }
 
     private SearchRequest captureSearch() {

@@ -29,7 +29,8 @@ public class DefaultChunkingStrategy implements ChunkingStrategy {
             List<Document> parts = splitter.split(document);
             List<ChunkDraft> drafts = new ArrayList<>(parts.size());
             for (Document part : parts) {
-                drafts.add(new ChunkDraft(part.getText()));
+                // 保留 Splitter 写入的 parent_document_id / chunk_index / total_chunks 元数据
+                drafts.add(new ChunkDraft(part.getText(), part.getMetadata()));
             }
             return drafts;
         }

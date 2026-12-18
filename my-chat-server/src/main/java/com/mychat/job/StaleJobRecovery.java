@@ -1,6 +1,7 @@
 package com.mychat.job;
 
 import com.mychat.service.knowledge.api.KnowledgeFacade;
+import com.mychat.service.knowledge.api.RagEvaluationFacade;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.ApplicationArguments;
@@ -21,14 +22,17 @@ public class StaleJobRecovery implements ApplicationRunner {
 
     private final AsyncJobService asyncJobService;
     private final KnowledgeFacade knowledgeFacade;
+    private final RagEvaluationFacade ragEvaluationFacade;
     private final long staleMinutes;
 
     public StaleJobRecovery(
             AsyncJobService asyncJobService,
             KnowledgeFacade knowledgeFacade,
+            RagEvaluationFacade ragEvaluationFacade,
             @Value("${app.jobs.stale-minutes:10}") long staleMinutes) {
         this.asyncJobService = asyncJobService;
         this.knowledgeFacade = knowledgeFacade;
+        this.ragEvaluationFacade = ragEvaluationFacade;
         this.staleMinutes = staleMinutes;
     }
 
@@ -36,6 +40,8 @@ public class StaleJobRecovery implements ApplicationRunner {
     public void run(ApplicationArguments args) {
         int n = asyncJobService.failStaleJobs(Duration.ofMinutes(staleMinutes));
         int docs = knowledgeFacade.failStaleIngestDocuments();
-        log.info("过期任务回收完成 staleMinutes={} staleJobs={} staleDocs={}", staleMinutes, n, docs);
+        int runs = ragEvaluationFacade.failStaleRunsForFailedJobs();
+        log.info("过期任务回收完成 staleMinutes={} staleJobs={} staleDocs={} staleEvalRuns={}",
+                staleMinutes, n, docs, runs);
     }
 }

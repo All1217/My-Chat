@@ -47,6 +47,11 @@ export interface KnowledgeRetrieveHit {
   filename?: string | null
   documentId?: string | null
   summary?: string | null
+  chunkId?: string | null
+  kbId?: string | null
+  parentId?: string | null
+  kind?: string | null
+  rank?: number | null
 }
 
 export interface KnowledgeRetrieveTestResponse {
@@ -58,6 +63,7 @@ export interface KnowledgeRetrieveTestResponse {
 
 /** 只读分段列表的单条 */
 export interface DocumentChunkItem {
+  chunkId: string
   position: number
   content: string
   summary?: string | null

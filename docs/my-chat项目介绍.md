@@ -134,7 +134,7 @@ flowchart LR
   subgraph HOST["阿里云 CentOS 7.9 · 2C4G · /data/my-chat"]
     NG["nginx<br/>静态资源 + /rag 反代"]
     APP["my-chat-app<br/>Spring Boot 4 / JDK 25"]
-    PG[("PostgreSQL<br/>pgvector · Flyway V1–V17")]
+  PG[("PostgreSQL<br/>pgvector · Flyway V1–V27")]
     CR["mcp-crawler<br/>Python FastMCP :8103"]
     JEN["Jenkins<br/>Build Now"]
     OPS["Dozzle :8888<br/>Adminer :8889"]
@@ -165,7 +165,7 @@ flowchart LR
 - **一套 Runtime 多场景**：主聊天、股市分析、角色扮演、模拟炒股都通过 `AgentScenarioProfile` 注册动作 / 工具 / 预算，差异不进 Runtime 的 `switch`。
 - **RAG 与工作区并列**：`retrieve_kb` 走知识库（PGVector），`file` / `shell` 走会话工作目录；两者可在同一轮同时使用。
 - **异步任务独立成线**：知识库入库、paper 五条工作流都经 `AsyncJobService` 落库并后台执行，`JobEventHub` 用 SSE 把状态推给浏览器；任务表只管调度，`agent_run` 管语义执行。
-- **存储边界**：业务会话 / 知识库 / 任务 / Runtime / 模拟炒股分属不同表组，统一由 Flyway V1–V17 管理；向量在 `vector_store` / `document_chunk`。
+- **存储边界**：业务会话 / 知识库 / 任务 / Runtime / 模拟炒股 / RAG 评估分属不同表组，统一由 Flyway V1–V27 管理；向量在 `vector_store` / `document_chunk`。
 - **外部依赖可降级**：MCP 惰性握手、单连接失败只跳过；搜索按 Exa → Bocha → Tavily → DuckDuckGo 兜底；评估邮件未配 SMTP 时返回 `SKIPPED`。
 - **部署**：云上 nginx 暴露 80，app 只走内网 8100，crawler 只内网 8103；Jenkins 串行 build 后 `docker compose up -d`；Dozzle / Adminer 仅本机端口，经 SSH 隧道访问。
 
@@ -1643,6 +1643,49 @@ sequenceDiagram
 - 面板：textarea +「测试」；旁侧 topK、阈值，打开时从 `currentKb` 拷贝，文案注明**仅本次有效，不保存到设置**
 - 结果：无命中 `el-empty`；命中列表显示分数、文件名、正文（过长折叠）
 - 文档表另有「分段」「重新向量化」操作
+
+---
+
+## RAG 检索评估
+
+离线检索侧评估机制（**2026-12 新增**，Flyway `V27__rag_evaluation.sql`）：为知识库维护 Golden Set，异步运行当前结构化向量检索，落库汇总/单题指标与配置快照，并在知识库管理页内查看与对比。生成侧 RAGAS 四维本期只预留表字段，不计算。
+
+### 数据表（V27）
+
+| 表 | 作用 | 关键点 |
+| --- | --- | --- |
+| `rag_eval_case` | 评估用例 | `kb_id`、`query`、`ground_truth_answer`、`expected_chunks JSONB`（chunkId/documentId/filename/position 快照） |
+| `rag_eval_run` | 评估运行 | `job_id`、`status`、`strategy_id`、`top_k`、`similarity_threshold`、`config_snapshot JSONB`、`recall_at_k/precision_at_k/mrr/ndcg_at_k`、生成侧预留可空字段 |
+| `rag_eval_case_result` | 单题结果 | 题目/期望 chunk/hits 快照、`matched_chunk_ids`/`missed_chunk_ids`、单题指标、`generation_scores` 预留 |
+
+### 指标口径（`rag-eval-v1`）
+
+- 评估调用 `KnowledgeFacade.retrieve()` 的结构化向量检索（`scope=VECTOR`、`strategyId=vector`，不走向量 0 hit 的目录兜底）。
+- `Recall@K = 命中期望 chunk 数 / 期望 chunk 总数`；`Precision@K = 命中期望 chunk 数 / K`；`MRR` 取首个期望 chunk 排名的倒数；`NDCG@K` 使用二值相关度，IDCG 取 `min(|期望|, K)` 个理想位置。
+- K 为本次运行实际使用的 `topK`，默认取知识库设置并允许页面临时覆盖；`config_snapshot` 记录实际参数，保证复现；汇总指标为各题算术平均。
+
+### API（前缀 `/ai/knowledge-base/eval`）
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| GET | `/cases?kbId=` | 列出评估用例 |
+| POST / PUT / DELETE | `/cases`、`/cases/{id}` | 新增/编辑/删除用例；校验期望 chunk 属于当前知识库 |
+| GET / POST | `/cases/export?kbId=`、`/cases/import` | JSON 导出/导入；导入任一条非法整体失败 |
+| POST | `/runs` | 提交异步评估（body：`kbId`、可选 `topK`/`similarityThreshold`）；任务类型 `rag_eval_run`，同库有 PENDING/RUNNING 运行则拒绝 |
+| GET | `/runs?kbId=`、`/runs/{runId}` | 运行历史与详情（配置快照 + 单题结果/命中） |
+| GET | `/runs/compare?baseRunId=&targetRunId=` | 同库两次已完成运行的指标基准/目标/差值 |
+
+### 异步执行与回收
+
+- `RagEvaluationService.executeRun` 由 `RagEvalJobHandler`（`rag_eval_run`）在任务线程执行：逐题调用检索、计算指标、写入单题快照，成功后写汇总指标并置 `SUCCEEDED`；异常则置 `FAILED` 并记录错误、抛出异常让任务失败。
+- `StaleJobRecovery` 启动时调用 `RagEvaluationFacade.failStaleRunsForFailedJobs()`，把对应 `rag_eval_run` 任务失败的卡住运行标为 `FAILED`。
+- 前端复用全局 `notifyStore` SSE 终态通知，在知识库页评估面板内轮询/监听完成并刷新。
+
+### 前端（知识库管理页内）
+
+- `KnowledgeStore.vue` 顶栏新增「评估」按钮，与「召回测试」并列；未选知识库禁用；`mainView` 增加 `eval`，切库回到文档表。
+- `views/knowledgeStore/components/RagEvaluationPanel.vue`：评估集表与新增/编辑弹窗（按文档加载分段勾选期望 chunk）、JSON 导入导出、运行参数 topK/阈值、四项 KPI 卡片、运行历史与两次对比、运行详情抽屉（配置快照、单题命中/遗漏与命中片段）。
+- 分段接口 `GET /documents/chunks` 的条目新增 `chunkId` 字段（向后兼容），供选择期望 chunk 与指标匹配。
 
 ---
 

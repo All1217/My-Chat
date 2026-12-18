@@ -8,6 +8,9 @@ import lombok.Data;
 @Data
 public class DocumentChunkItemView {
 
+    /** 切段 ID（与向量段 ID 一致），供评估标注期望命中 chunk。 */
+    private String chunkId;
+
     /** 切段下标，从 0 起 */
     private int position;
 

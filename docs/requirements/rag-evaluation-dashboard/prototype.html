@@ -1,0 +1,337 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>原型 · RAG 离线检索评估机制与知识库评估看板</title>
+<style>
+  :root {
+    --fg:#1f2328; --muted:#59636e; --line:#d1d9e0; --soft:#f6f8fa;
+    --accent:#437dff; --accent-soft:#ecf5ff; --warn:#9a6700; --warn-bg:#fff8c5;
+    --ok:#1a7f37; --ok-bg:#dafbe1; --bad:#cf222e; --bad-bg:#ffebe9;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 24px; background: var(--soft); color: var(--fg);
+    font: 14px/1.6 -apple-system, "Segoe UI", "Microsoft YaHei", "PingFang SC", sans-serif;
+  }
+  .banner {
+    max-width: 1180px; margin: 0 auto 20px; padding: 10px 16px; border-radius: 8px;
+    background: var(--warn-bg); color: var(--warn); border: 1px solid #d4a72c;
+    font-weight: 600;
+  }
+  .meta { max-width: 1180px; margin: 0 auto 24px; color: var(--muted); font-size: 13px; }
+  .meta strong { color: var(--fg); }
+  h1 { font-size: 22px; margin: 0 0 6px; }
+  h2 { font-size: 16px; margin: 0 0 10px; }
+  h3 { font-size: 14px; margin: 16px 0 8px; }
+  .screen {
+    max-width: 1180px; margin: 0 auto 24px; background: #fff;
+    border: 1px solid var(--line); border-radius: 10px; overflow: hidden;
+  }
+  .screen > header {
+    padding: 10px 16px; background: var(--soft); border-bottom: 1px solid var(--line);
+    font-size: 12px; color: var(--muted);
+  }
+  .screen > .body { padding: 18px; }
+  .ph {
+    border: 1px dashed #b6c2cf; border-radius: 6px; padding: 12px;
+    color: var(--muted); background: #fbfcfd; margin: 8px 0; font-size: 13px;
+  }
+  .row { display: flex; gap: 12px; flex-wrap: wrap; }
+  .row > * { flex: 1 1 0; min-width: 170px; }
+  .btn {
+    display: inline-block; padding: 6px 13px; border-radius: 6px; background: var(--accent);
+    color: #fff; font-size: 13px; cursor: pointer; border: 0; font: inherit;
+  }
+  .btn.ghost { background: #fff; color: var(--fg); border: 1px solid var(--line); }
+  .btn.small { padding: 3px 9px; font-size: 12px; }
+  .btn.danger { background: #fff; color: var(--bad); border: 1px solid #f3c1c1; }
+  .tag { display: inline-block; padding: 1px 7px; border-radius: 999px; background: #ddf4ff; color: var(--accent); font-size: 12px; }
+  .tag.ok { background: var(--ok-bg); color: var(--ok); }
+  .tag.warn { background: var(--warn-bg); color: var(--warn); }
+  .tag.bad { background: var(--bad-bg); color: var(--bad); }
+  table { width: 100%; border-collapse: collapse; margin: 10px 0; font-size: 13px; }
+  th, td { border: 1px solid var(--line); padding: 7px 9px; text-align: left; vertical-align: top; }
+  th { background: var(--soft); }
+  ul { margin: 8px 0; padding-left: 22px; }
+  code { background: var(--soft); padding: 1px 5px; border-radius: 4px; }
+  .note { border-left: 3px solid var(--accent); padding: 8px 12px; background: #ddf4ff; border-radius: 0 6px 6px 0; margin: 12px 0; }
+  .ks-layout { display: flex; min-height: 560px; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+  .ks-sidebar { width: 210px; border-right: 1px solid var(--line); background: #fff; flex-shrink: 0; }
+  .ks-sidebar h3 { margin: 0; padding: 14px 14px 10px; border-bottom: 1px solid #ebeef5; font-size: 18px; }
+  .ks-kb { padding: 10px 14px; font-size: 13px; border-bottom: 1px solid #f5f5f5; color: #606266; }
+  .ks-kb.active { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+  .ks-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+  .ks-top {
+    display: flex; justify-content: space-between; align-items: center; gap: 8px;
+    padding: 10px 14px; border-bottom: 1px solid #ebeef5; flex-wrap: wrap;
+  }
+  .ks-title { font-size: 16px; font-weight: 600; }
+  .ks-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+  .ks-content { padding: 14px; background: #fff; }
+  .metric-grid { display: grid; grid-template-columns: repeat(4, minmax(120px, 1fr)); gap: 10px; margin: 10px 0; }
+  .metric-card { border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; background: #fff; }
+  .metric-card .label { color: var(--muted); font-size: 12px; }
+  .metric-card .value { font-size: 22px; font-weight: 700; margin-top: 2px; color: var(--fg); }
+  .metric-card .sub { color: var(--muted); font-size: 11px; margin-top: 2px; }
+  .toolbar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 10px 0; font-size: 13px; color: #606266; }
+  .input { display: inline-block; border: 1px solid var(--line); border-radius: 4px; padding: 4px 8px; min-width: 70px; background: #fff; color: var(--fg); }
+  .chunk-list { border: 1px solid var(--line); border-radius: 6px; padding: 8px; background: #fbfcfd; max-height: 180px; overflow: auto; }
+  .chunk-item { display: flex; gap: 8px; padding: 6px 4px; border-bottom: 1px solid #eef1f5; }
+  .chunk-item:last-child { border-bottom: 0; }
+  .drawer { border: 1px solid var(--line); border-radius: 8px; background: #fff; padding: 14px; }
+  .hit-row { border: 1px solid #eef1f5; border-radius: 6px; padding: 8px 10px; margin: 6px 0; background: #fafafa; font-size: 12px; }
+  @media print { body { background: #fff; } .banner { border-width: 2px; } }
+</style>
+</head>
+<body>
+
+<div class="banner">一次性验证物，不合并 —— 仅用于对齐交互与视觉方向，不进入生产代码，不随需求合入主分支。</div>
+
+<div class="meta">
+  <h1>RAG 离线检索评估机制与知识库评估看板 · 页面原型</h1>
+  <div>
+    <strong>要验证的问题：</strong>评估集维护、运行控制、指标看板与历史对比在知识库管理页内是否层级清楚、操作路径是否顺手；Top 栏增加“评估”后信息密度是否可接受。<br>
+    <strong>关联需求文档：</strong>requirements.html ｜ <strong>关联计划：</strong>plan.md ｜ <strong>日期：</strong>2026-12-19
+  </div>
+</div>
+
+<section class="screen">
+  <header>页面清单</header>
+  <div class="body">
+    <table>
+      <thead><tr><th>页面 / 区块</th><th>入口</th><th>要验证的交互</th></tr></thead>
+      <tbody>
+        <tr><td>知识库管理 · 评估主视图</td><td><code>/store</code> 选中知识库 → 顶栏“评估”</td><td>评估集列表、运行参数与状态、四项指标卡、运行历史与对比选择</td></tr>
+        <tr><td>新增 / 编辑评估用例弹窗</td><td>评估集区“新增用例”或行内“编辑”</td><td>填写问题/标准答案、按文档勾选期望 chunk、保存校验</td></tr>
+        <tr><td>运行详情抽屉</td><td>历史表“查看详情”或运行完成后打开</td><td>配置快照、单题指标、命中/遗漏期望 chunk、命中片段展开</td></tr>
+        <tr><td>JSON 导入 / 导出</td><td>评估集区“导入 JSON / 导出 JSON”</td><td>文件选择、格式错误提示、导入数量反馈、导出一致性</td></tr>
+      </tbody>
+    </table>
+    <div class="note">只画关键页面与状态；真实代码复用 Element Plus 与知识库页现有布局/主题，不新增路由与大厅入口。</div>
+  </div>
+</section>
+
+<section class="screen">
+  <header>页面 A · 知识库管理 · 评估主视图 <span class="tag">列表 + 看板</span></header>
+  <div class="body">
+    <div class="ks-layout">
+      <aside class="ks-sidebar">
+        <h3>知识库</h3>
+        <div class="ks-kb active">Java 学习资料</div>
+        <div class="ks-kb">模拟炒股研报</div>
+        <div class="ks-kb">角色设定库</div>
+        <div style="padding:10px 14px;color:#909399;font-size:12px">未选知识库时，“评估”按钮禁用</div>
+      </aside>
+      <div class="ks-main">
+        <div class="ks-top">
+          <span class="ks-title">Java 学习资料</span>
+          <div class="ks-actions">
+            <button class="btn ghost small" type="button">设置</button>
+            <button class="btn ghost small" type="button">召回测试</button>
+            <button class="btn small" type="button">评估</button>
+            <button class="btn small" type="button">上传文档</button>
+            <button class="btn ghost small" type="button">开始问答</button>
+            <button class="btn small" type="button">回到大厅</button>
+            <button class="btn small" type="button">回到首页</button>
+          </div>
+        </div>
+        <div class="ks-content">
+          <div class="toolbar" style="justify-content:space-between">
+            <div><strong>评估看板</strong> <span class="tag">离线检索评估</span> <span style="color:#909399">指标版本 rag-eval-v1</span></div>
+            <div class="toolbar" style="margin:0">
+              <span>topK</span><span class="input">5</span>
+              <span>相似度阈值</span><span class="input">0.50</span>
+              <button class="btn" type="button">运行评估</button>
+              <span class="tag warn">评估运行中…</span>
+            </div>
+          </div>
+
+          <div class="metric-grid">
+            <div class="metric-card"><div class="label">Recall@5</div><div class="value">0.78</div><div class="sub">平均召回率</div></div>
+            <div class="metric-card"><div class="label">Precision@5</div><div class="value">0.42</div><div class="sub">平均精准率</div></div>
+            <div class="metric-card"><div class="label">MRR</div><div class="value">0.66</div><div class="sub">首个相关命中排名</div></div>
+            <div class="metric-card"><div class="label">NDCG@5</div><div class="value">0.71</div><div class="sub">排序质量</div></div>
+          </div>
+          <div class="ph">指标卡对应“最近一次选中/完成的运行”；运行中显示上一完成结果或占位，顶部状态标签展示 PENDING / RUNNING / SUCCEEDED / FAILED。</div>
+
+          <h3>评估集（Golden Set）</h3>
+          <div class="toolbar">
+            <button class="btn small" type="button">+ 新增用例</button>
+            <button class="btn ghost small" type="button">导入 JSON</button>
+            <button class="btn ghost small" type="button">导出 JSON</button>
+            <span style="color:#909399">共 12 条用例 · 期望 chunk 可来自多个文档</span>
+          </div>
+          <table>
+            <thead><tr><th>问题</th><th>标准答案</th><th>期望命中 chunk</th><th>更新时间</th><th>操作</th></tr></thead>
+            <tbody>
+              <tr>
+                <td>Java 的三大特性是什么？</td>
+                <td>封装、继承、多态……</td>
+                <td><span class="tag">Java基础.md · #1</span> <span class="tag">Java基础.md · #2</span></td>
+                <td>2026-12-19 00:10</td>
+                <td><button class="btn ghost small" type="button">编辑</button> <button class="btn danger small" type="button">删除</button></td>
+              </tr>
+              <tr>
+                <td>线程池的核心参数有哪些？</td>
+                <td>corePoolSize、maximumPoolSize……</td>
+                <td><span class="tag">并发编程.md · #4</span></td>
+                <td>2026-12-18 23:52</td>
+                <td><button class="btn ghost small" type="button">编辑</button> <button class="btn danger small" type="button">删除</button></td>
+              </tr>
+            </tbody>
+          </table>
+
+          <h3>运行历史与对比</h3>
+          <div class="toolbar">
+            <span>勾选两次已完成运行：</span>
+            <span class="tag">A：2026-12-19 00:12</span>
+            <span class="tag">B：2026-12-19 00:05</span>
+            <button class="btn small" type="button">对比选中运行</button>
+            <span style="color:#909399">仅允许同一知识库、已完成运行</span>
+          </div>
+          <table>
+            <thead><tr><th></th><th>时间</th><th>状态</th><th>参数</th><th>用例数</th><th>Recall@K</th><th>Precision@K</th><th>MRR</th><th>NDCG@K</th><th>操作</th></tr></thead>
+            <tbody>
+              <tr>
+                <td>☑</td><td>2026-12-19 00:12</td><td><span class="tag ok">SUCCEEDED</span></td><td>topK 5 / 阈值 0.50</td><td>12</td>
+                <td>0.78</td><td>0.42</td><td>0.66</td><td>0.71</td>
+                <td><button class="btn ghost small" type="button">查看详情</button></td>
+              </tr>
+              <tr>
+                <td>☑</td><td>2026-12-19 00:05</td><td><span class="tag ok">SUCCEEDED</span></td><td>topK 5 / 阈值 0.50</td><td>12</td>
+                <td>0.72</td><td>0.38</td><td>0.61</td><td>0.65</td>
+                <td><button class="btn ghost small" type="button">查看详情</button></td>
+              </tr>
+              <tr>
+                <td></td><td>2026-12-19 00:15</td><td><span class="tag warn">RUNNING</span></td><td>topK 8 / 阈值 0.30</td><td>12</td>
+                <td>—</td><td>—</td><td>—</td><td>—</td>
+                <td><button class="btn ghost small" type="button">刷新状态</button></td>
+              </tr>
+              <tr>
+                <td></td><td>2026-12-18 23:40</td><td><span class="tag bad">FAILED</span></td><td>topK 5 / 阈值 0.50</td><td>0</td>
+                <td>—</td><td>—</td><td>—</td><td>—</td>
+                <td><button class="btn ghost small" type="button">查看错误</button></td>
+              </tr>
+            </tbody>
+          </table>
+          <div class="ph">
+            <strong>对比结果区：</strong>打开对比后展示 A（基准）→ B（目标）与差值，例如 Recall@K 0.72 → 0.78（+0.06）、Precision@K 0.38 → 0.42（+0.04）；下降用红色、提升用绿色；未选满两次或跨库/未完成时按钮禁用并提示。
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="screen">
+  <header>页面 B · 新增 / 编辑评估用例 <span class="tag">弹窗 + 分段选择</span></header>
+  <div class="body">
+    <h2>新增评估用例</h2>
+    <div class="ph">问题（必填，最多 1000 字，textarea）</div>
+    <div class="ph">标准答案（可选，textarea；本期仅保存，供后续生成侧评估使用）</div>
+    <div class="ph">
+      <strong>期望命中的 chunk（至少选择 1 个）</strong>
+      <div class="toolbar" style="margin-top:8px">
+        <span>选择文档</span>
+        <span class="input">Java基础.md</span>
+        <span class="input">并发编程.md</span>
+        <span style="color:#909399">切换文档不清空已选；已选 2 个 chunk</span>
+      </div>
+      <div class="row">
+        <div class="chunk-list" style="flex:2 1 360px">
+          <div class="chunk-item"><span>☑</span><div><strong>Java基础.md · #1（position 0）</strong><div style="color:#909399">摘要/正文预览……</div></div></div>
+          <div class="chunk-item"><span>☑</span><div><strong>Java基础.md · #2（position 1）</strong><div style="color:#909399">摘要/正文预览……</div></div></div>
+          <div class="chunk-item"><span>☐</span><div><strong>Java基础.md · #3（position 2）</strong><div style="color:#909399">摘要/正文预览……</div></div></div>
+        </div>
+        <div style="flex:1 1 220px">
+          <div class="ph" style="margin-top:0">已选期望 chunk：<br>Java基础.md · #1 ×<br>Java基础.md · #2 ×</div>
+          <div style="color:#909399;font-size:12px">chunkId 由分段接口返回并随用例保存，运行评估时按 chunkId 匹配命中。</div>
+        </div>
+      </div>
+    </div>
+    <p style="margin-top:14px;text-align:right">
+      <button class="btn ghost" type="button">取消</button>
+      <button class="btn" type="button">保存</button>
+    </p>
+    <div class="note">校验失败（如问题为空、未选期望 chunk、导入的 chunk 不属于当前知识库）以表单/消息提示告知，不关闭弹窗、不落库。</div>
+  </div>
+</section>
+
+<section class="screen">
+  <header>页面 C · 运行详情抽屉 <span class="tag">详情 + 单题明细</span></header>
+  <div class="body">
+    <div class="drawer">
+      <div class="toolbar" style="justify-content:space-between">
+        <div><strong>运行详情</strong> <span class="tag ok">SUCCEEDED</span></div>
+        <div style="color:#909399">运行 ID：run-xxxx · 任务 ID：job-xxxx</div>
+      </div>
+      <div class="ph">配置快照：知识库 Java 学习资料 · topK 5 · 阈值 0.50 · strategy=vector · scope=vector · metricVersion=rag-eval-v1 · 用例数 12 · 完成时间 2026-12-19 00:12</div>
+      <div class="metric-grid">
+        <div class="metric-card"><div class="label">Recall@5</div><div class="value">0.78</div><div class="sub">汇总平均</div></div>
+        <div class="metric-card"><div class="label">Precision@5</div><div class="value">0.42</div><div class="sub">汇总平均</div></div>
+        <div class="metric-card"><div class="label">MRR</div><div class="value">0.66</div><div class="sub">汇总平均</div></div>
+        <div class="metric-card"><div class="label">NDCG@5</div><div class="value">0.71</div><div class="sub">汇总平均</div></div>
+      </div>
+      <h3>单题结果</h3>
+      <table>
+        <thead><tr><th>#</th><th>问题</th><th>命中数</th><th>Recall</th><th>Precision</th><th>MRR</th><th>NDCG</th><th>命中/遗漏</th></tr></thead>
+        <tbody>
+          <tr>
+            <td>1</td><td>Java 的三大特性是什么？</td><td>3</td><td>1.00</td><td>0.40</td><td>0.50</td><td>0.63</td>
+            <td>命中 2 / 遗漏 0</td>
+          </tr>
+          <tr>
+            <td>2</td><td>线程池的核心参数有哪些？</td><td>5</td><td>0.50</td><td>0.20</td><td>1.00</td><td>0.47</td>
+            <td>命中 1 / 遗漏 1</td>
+          </tr>
+        </tbody>
+      </table>
+      <div class="hit-row">
+        <strong>第 1 题展开 · 期望 chunk：</strong>
+        <span class="tag ok">Java基础.md #1（命中）</span>
+        <span class="tag ok">Java基础.md #2（命中）</span>
+      </div>
+      <div class="hit-row">
+        <strong>命中片段（按 rank 排序）</strong><br>
+        #1 Java基础.md · score 0.91 · chunkId 7f... · 片段正文/摘要预览（可折叠展开）<br>
+        #2 Java基础.md · score 0.87 · chunkId 9a... · 片段正文/摘要预览<br>
+        #3 并发编程.md · score 0.72 · chunkId c3... · 片段正文/摘要预览
+      </div>
+      <div class="note">命中片段展示文件名、排名、分数、chunkId 与可折叠正文/摘要；遗漏期望 chunk 以红色/警示标签展示，便于定位召回缺口。</div>
+    </div>
+  </div>
+</section>
+
+<section class="screen">
+  <header>交互与状态说明</header>
+  <div class="body">
+    <table>
+      <thead><tr><th>交互点</th><th>触发</th><th>反馈</th><th>异常处理</th></tr></thead>
+      <tbody>
+        <tr><td>切换“评估”视图</td><td>选中知识库后点击顶栏“评估”</td><td>正文切换为评估看板；再次点击回到文档表</td><td>未选知识库时按钮禁用；切库回到文档表并清空当前评估状态</td></tr>
+        <tr><td>新增/编辑用例</td><td>保存按钮</td><td>成功刷新用例列表并提示</td><td>问题为空/超长、未选期望 chunk、chunk 不属于该库时提示并保留弹窗</td></tr>
+        <tr><td>导入 JSON</td><td>选择 .json 文件</td><td>成功提示导入条数并刷新</td><td>解析失败/后端校验失败提示具体原因；整体失败不新增</td></tr>
+        <tr><td>导出 JSON</td><td>点击导出</td><td>下载 <code>rag-eval-知识库名.json</code></td><td>接口失败提示错误</td></tr>
+        <tr><td>运行评估</td><td>点击运行</td><td>创建 PENDING 运行，轮询/SSE 到终态后刷新指标与历史</td><td>评估集为空、参数越界、已有运行中任务时提示；FAILED 展示错误信息</td></tr>
+        <tr><td>对比运行</td><td>勾选两次已完成运行后点击对比</td><td>展示基准/目标/差值，正负用颜色区分</td><td>未选满两次、跨知识库或运行未完成时禁用/提示</td></tr>
+        <tr><td>查看运行详情</td><td>点击历史行“查看详情”</td><td>抽屉展示配置快照、汇总指标、单题与命中片段</td><td>详情加载失败提示，不阻塞历史列表</td></tr>
+        <tr><td>异步任务通知</td><td>任务终态</td><td>复用全局 notifyStore 提示成功/失败并刷新评估历史</td><td>失败显示任务错误原因</td></tr>
+      </tbody>
+    </table>
+
+    <h2>本原型不实现的部分</h2>
+    <ul>
+      <li>真实数据、接口调用、登录鉴权、埋点与持久化；</li>
+      <li>生成侧 RAGAS 指标、线上采样/反馈、定时评估、多知识库汇总或跨库对比；</li>
+      <li>检索算法本身（父子块/混合检索/Rerank）与聊天链路修改；</li>
+      <li>响应式断点细节（除走查 1280 宽度顶栏不溢出外）。</li>
+    </ul>
+
+    <div class="note">验证结论请写回需求文档的“未确认假设”或 plan.md 的风险表，不要留在这份原型里。</div>
+  </div>
+</section>
+
+</body>
+</html>

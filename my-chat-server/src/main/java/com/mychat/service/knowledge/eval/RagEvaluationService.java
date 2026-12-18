@@ -44,6 +44,7 @@ import com.mychat.service.knowledge.api.StartRagEvalRunCommand;
 import com.mychat.vo.AsyncJobVO;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.annotation.Lazy;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
@@ -260,11 +261,17 @@ public class RagEvaluationService implements RagEvaluationFacade {
                 KnowledgeBaseSettings.DEFAULT_CHUNK_OVERLAP,
                 topK,
                 threshold);
-        Long active = runMapper.selectCount(new LambdaQueryWrapper<RagEvalRun>()
+        List<RagEvalRun> activeRuns = runMapper.selectList(new LambdaQueryWrapper<RagEvalRun>()
                 .eq(RagEvalRun::getKbId, kb.getId())
                 .in(RagEvalRun::getStatus, RagEvalRun.STATUS_PENDING, RagEvalRun.STATUS_RUNNING));
-        if (active != null && active > 0) {
-            throw new IllegalArgumentException("该知识库已有评估任务进行中");
+        if (activeRuns != null) {
+            for (RagEvalRun activeRun : activeRuns) {
+                if (isDeadRun(activeRun)) {
+                    markFailed(activeRun, "任务记录不存在或已结束");
+                } else {
+                    throw new IllegalArgumentException("该知识库已有评估任务进行中");
+                }
+            }
         }
         RagEvalRun run = new RagEvalRun();
         LocalDateTime now = LocalDateTime.now();
@@ -279,7 +286,11 @@ public class RagEvaluationService implements RagEvaluationFacade {
         run.setCaseCount(count);
         run.setCreatedAt(now);
         run.setUpdatedAt(now);
-        runMapper.insert(run);
+        try {
+            runMapper.insert(run);
+        } catch (DuplicateKeyException exception) {
+            throw new IllegalArgumentException("该知识库已有评估任务进行中");
+        }
         submitRunJob(kb, run);
         return toSummaryView(run);
     }
@@ -368,16 +379,32 @@ public class RagEvaluationService implements RagEvaluationFacade {
                     || RagEvalRun.STATUS_RUNNING.equals(run.getStatus()))) {
                 continue;
             }
-            LocalDateTime now = LocalDateTime.now();
-            run.setStatus(RagEvalRun.STATUS_FAILED);
-            run.setErrorMessage("任务超时或进程中断");
-            run.setFinishedAt(now);
-            run.setUpdatedAt(now);
-            runMapper.updateById(run);
-            updated++;
+            if (markFailed(run, "任务超时或进程中断")) {
+                updated++;
+            }
         }
         if (updated > 0) {
             log.warn("已将 {} 条卡住的 RAG 评估运行标为 FAILED", updated);
+        }
+        return updated;
+    }
+
+    /** 启动回收：进程已重启，所有残留 PENDING/RUNNING 运行都失去执行线程，统一标失败。 */
+    @Override
+    public int failInterruptedRunsOnStartup() {
+        List<RagEvalRun> activeRuns = runMapper.selectList(new LambdaQueryWrapper<RagEvalRun>()
+                .in(RagEvalRun::getStatus, RagEvalRun.STATUS_PENDING, RagEvalRun.STATUS_RUNNING));
+        if (activeRuns == null || activeRuns.isEmpty()) {
+            return 0;
+        }
+        int updated = 0;
+        for (RagEvalRun run : activeRuns) {
+            if (markFailed(run, "任务中断或进程重启")) {
+                updated++;
+            }
+        }
+        if (updated > 0) {
+            log.warn("启动回收已将 {} 条未完成的 RAG 评估运行标为 FAILED", updated);
         }
         return updated;
     }
@@ -431,12 +458,7 @@ public class RagEvaluationService implements RagEvaluationFacade {
             runMapper.updateById(run);
         } catch (Exception exception) {
             // 失败时写 FAILED 与错误信息，再抛给异步调度器标记任务失败
-            LocalDateTime failedAt = LocalDateTime.now();
-            run.setStatus(RagEvalRun.STATUS_FAILED);
-            run.setErrorMessage(truncateError(exception.getMessage()));
-            run.setFinishedAt(failedAt);
-            run.setUpdatedAt(failedAt);
-            runMapper.updateById(run);
+            markFailed(run, exception.getMessage());
             log.warn("RAG 评估失败 runId={}: {}", runId, exception.getMessage());
             throw new IllegalStateException("评估失败：" + (exception.getMessage() == null
                     ? "未知错误" : exception.getMessage()), exception);
@@ -493,8 +515,9 @@ public class RagEvaluationService implements RagEvaluationFacade {
     /** 提交异步任务并回写 jobId（用更新器避免覆盖工作线程可能已改的状态）。 */
     private void submitRunJob(KnowledgeBase kb, RagEvalRun run) {
         try {
+            String title = truncate("RAG 评估：" + kb.getName(), 200);
             AsyncJobVO job = asyncJobService.submit(
-                    KnowledgeJobs.RAG_EVAL_RUN, "RAG 评估：" + kb.getName(), run.getId(), "{}");
+                    KnowledgeJobs.RAG_EVAL_RUN, title, run.getId(), "{}");
             String jobId = job == null ? null : job.getId();
             run.setJobId(jobId);
             LambdaUpdateWrapper<RagEvalRun> update = new LambdaUpdateWrapper<>();
@@ -509,6 +532,34 @@ public class RagEvaluationService implements RagEvaluationFacade {
             runMapper.updateById(run);
             throw new IllegalStateException("提交评估任务失败：" + exception.getMessage(), exception);
         }
+    }
+
+    /** 判断进行中的运行是否已无有效任务：无 jobId、任务行不存在或任务已终态。 */
+    private boolean isDeadRun(RagEvalRun run) {
+        if (!StringUtils.hasText(run.getJobId())) {
+            return true;
+        }
+        AsyncJob job = asyncJobMapper.selectById(run.getJobId());
+        return job == null || AsyncJob.isTerminal(job.getStatus());
+    }
+
+    /** 将运行标为 FAILED 并写入终态时间。 */
+    private boolean markFailed(RagEvalRun run, String message) {
+        LocalDateTime now = LocalDateTime.now();
+        run.setStatus(RagEvalRun.STATUS_FAILED);
+        run.setErrorMessage(truncateError(message));
+        run.setFinishedAt(now);
+        run.setUpdatedAt(now);
+        runMapper.updateById(run);
+        return true;
+    }
+
+    /** 通用截断工具。 */
+    private static String truncate(String value, int max) {
+        if (value == null) {
+            return "";
+        }
+        return value.length() <= max ? value : value.substring(0, max);
     }
 
     /** 运行参数快照：用于复现结果。 */

@@ -134,7 +134,7 @@ flowchart LR
   subgraph HOST["阿里云 CentOS 7.9 · 2C4G · /data/my-chat"]
     NG["nginx<br/>静态资源 + /rag 反代"]
     APP["my-chat-app<br/>Spring Boot 4 / JDK 25"]
-  PG[("PostgreSQL<br/>pgvector · Flyway V1–V27")]
+    PG[("PostgreSQL<br/>pgvector · Flyway V1–V28")]
     CR["mcp-crawler<br/>Python FastMCP :8103"]
     JEN["Jenkins<br/>Build Now"]
     OPS["Dozzle :8888<br/>Adminer :8889"]
@@ -165,7 +165,7 @@ flowchart LR
 - **一套 Runtime 多场景**：主聊天、股市分析、角色扮演、模拟炒股都通过 `AgentScenarioProfile` 注册动作 / 工具 / 预算，差异不进 Runtime 的 `switch`。
 - **RAG 与工作区并列**：`retrieve_kb` 走知识库（PGVector），`file` / `shell` 走会话工作目录；两者可在同一轮同时使用。
 - **异步任务独立成线**：知识库入库、paper 五条工作流都经 `AsyncJobService` 落库并后台执行，`JobEventHub` 用 SSE 把状态推给浏览器；任务表只管调度，`agent_run` 管语义执行。
-- **存储边界**：业务会话 / 知识库 / 任务 / Runtime / 模拟炒股 / RAG 评估分属不同表组，统一由 Flyway V1–V27 管理；向量在 `vector_store` / `document_chunk`。
+- **存储边界**：业务会话 / 知识库 / 任务 / Runtime / 模拟炒股 / RAG 评估分属不同表组，统一由 Flyway V1–V28 管理；向量在 `vector_store` / `document_chunk`。
 - **外部依赖可降级**：MCP 惰性握手、单连接失败只跳过；搜索按 Exa → Bocha → Tavily → DuckDuckGo 兜底；评估邮件未配 SMTP 时返回 `SKIPPED`。
 - **部署**：云上 nginx 暴露 80，app 只走内网 8100，crawler 只内网 8103；Jenkins 串行 build 后 `docker compose up -d`；Dozzle / Adminer 仅本机端口，经 SSH 隧道访问。
 
@@ -1648,7 +1648,7 @@ sequenceDiagram
 
 ## RAG 检索评估
 
-离线检索侧评估机制（**2026-12 新增**，Flyway `V27__rag_evaluation.sql`）：为知识库维护 Golden Set，异步运行当前结构化向量检索，落库汇总/单题指标与配置快照，并在知识库管理页内查看与对比。生成侧 RAGAS 四维本期只预留表字段，不计算。
+离线检索侧评估机制（**2026-12 新增**，Flyway `V27__rag_evaluation.sql` + `V28__rag_eval_run_active_index.sql`）：为知识库维护 Golden Set，异步运行当前结构化向量检索，落库汇总/单题指标与配置快照，并在知识库管理页内查看与对比。生成侧 RAGAS 四维本期只预留表字段，不计算。
 
 ### 数据表（V27）
 

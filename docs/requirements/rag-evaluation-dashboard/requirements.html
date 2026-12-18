@@ -122,7 +122,7 @@
 
   <h3>包含</h3>
   <ul>
-    <li>Flyway V27 与评估实体/Mapper：用例、运行、单题结果三张表；仅新增表。</li>
+    <li>Flyway V27 评估三表与 V28 活跃运行部分唯一索引；仅新增表/索引，不改现有表。</li>
     <li>后端公开契约 <code>RagEvaluationFacade</code>、指标计算 <code>RagRetrievalMetrics</code>、评估服务、<code>rag_eval_run</code> 异步任务与启动回收、<code>RagEvaluationController</code>（前缀 <code>/ai/knowledge-base/eval</code>）。</li>
     <li>评估接口：用例列表/新增/编辑/删除、JSON 导入导出、启动运行、运行历史、运行详情、运行对比。</li>
     <li>评估调用现有 <code>KnowledgeFacade.retrieve()</code> 结构化向量检索路径（scope=VECTOR、strategyId=vector），应用本次 topK/阈值，不走目录兜底。</li>

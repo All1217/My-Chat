@@ -48,7 +48,7 @@
 
     <div v-if="compareResult" class="compare-panel">
       <div class="section-head">
-        <h3>运行对比：{{ compareResult.base.id.slice(0, 8) }}（基准） → {{ compareResult.target.id.slice(0, 8) }}（目标）</h3>
+        <h3>运行对比：{{ runLabel(compareResult.base) }}（基准） → {{ runLabel(compareResult.target) }}（目标）</h3>
         <el-button link type="primary" size="small" @click="compareResult = null">收起</el-button>
       </div>
       <div class="compare-grid">
@@ -213,7 +213,8 @@
       </template>
     </el-dialog>
 
-    <el-drawer v-model="detailDrawerOpen" title="评估运行详情" size="760px" destroy-on-close>
+    <el-drawer v-model="detailDrawerOpen" title="评估运行详情" size="760px" destroy-on-close
+      @closed="handleDetailClosed">
       <div v-loading="detailLoading" class="detail-body">
         <template v-if="currentRun">
           <div class="detail-head">
@@ -350,6 +351,7 @@ const expandedResultHits = ref<Record<string, boolean>>({})
 
 let pollTimer: ReturnType<typeof setInterval> | undefined
 let unsubscribeJob: (() => void) | undefined
+let disposed = false
 
 const activeRun = computed(() => runs.value.find((run) => isActiveStatus(run.status)) ?? null)
 const isRunning = computed(() => activeRun.value !== null)
@@ -404,6 +406,11 @@ function formatTime(value: string | null | undefined) {
   return value || '—'
 }
 
+/** 运行对比标题：用时间/参数标识运行，避免只有不可辨认的短 ID。 */
+function runLabel(run: RagEvalRunSummary) {
+  return `${formatTime(run.createdAt)} · topK ${run.topK} / 阈值 ${run.similarityThreshold}`
+}
+
 /** 重置评估面板状态（切换知识库时）。 */
 function resetPanel() {
   stopPolling()
@@ -454,6 +461,10 @@ async function loadAll() {
 
 /** 同步轮询：存在进行中运行时每 2 秒刷新历史与详情。 */
 function syncPolling() {
+  if (disposed) {
+    stopPolling()
+    return
+  }
   if (activeRun.value && !pollTimer) {
     pollTimer = setInterval(pollTick, 2000)
   } else if (!activeRun.value) {
@@ -472,6 +483,7 @@ function stopPolling() {
 /** 轮询一次：刷新历史；查看中的运行进入终态时刷新详情。 */
 async function pollTick() {
   await loadRuns()
+  if (disposed) return
   if (detailDrawerOpen.value && viewingRunId.value) {
     const summary = runs.value.find((run) => run.id === viewingRunId.value)
     if (summary && !isActiveStatus(summary.status)
@@ -480,6 +492,13 @@ async function pollTick() {
     }
   }
   syncPolling()
+}
+
+/** 运行详情抽屉关闭后释放当前详情，避免 KPI 区停留在旧运行快照。 */
+function handleDetailClosed() {
+  detailDrawerOpen.value = false
+  currentRun.value = null
+  viewingRunId.value = ''
 }
 
 /** 静默刷新当前详情。 */
@@ -495,6 +514,7 @@ async function refreshDetail() {
 /** 打开运行详情抽屉。 */
 async function openRunDetail(runId: string) {
   viewingRunId.value = runId
+  currentRun.value = null
   detailDrawerOpen.value = true
   detailLoading.value = true
   expandedResultHits.value = {}
@@ -524,6 +544,7 @@ async function startRun() {
     viewingRunId.value = ''
     ElMessage.success('已提交评估运行')
     await loadRuns()
+    if (disposed) return
     syncPolling()
   } catch {
     /* ragClient 已提示 */
@@ -555,8 +576,14 @@ async function compareRunsNow() {
   if (compareSelection.value.length !== 2) return
   comparing.value = true
   try {
+    // 按创建时间升序确定基准/目标，避免依赖点击顺序导致差值方向相反
+    const selected = compareSelection.value
+      .map((id) => runs.value.find((run) => run.id === id))
+      .filter((run): run is RagEvalRunSummary => !!run)
+      .sort((a, b) => `${a.createdAt ?? ''}|${a.id}`.localeCompare(`${b.createdAt ?? ''}|${b.id}`))
+    if (selected.length !== 2) return
     compareResult.value = await knowledgeEvalApi.compareRuns(
-      compareSelection.value[0], compareSelection.value[1])
+      selected[0].id, selected[1].id)
   } catch {
     /* ragClient 已提示 */
   } finally {
@@ -798,6 +825,7 @@ function isResultHitExpanded(resultId: string, idx: number) {
 
 /** 全局异步任务终态回调：评估任务结束后刷新历史与详情。 */
 async function onJobTerminal(job: AsyncJob) {
+  if (disposed) return
   if (job.jobType !== 'rag_eval_run') return
   await loadRuns()
   if (detailDrawerOpen.value && viewingRunId.value) {
@@ -810,6 +838,7 @@ watch(() => props.kb.id, () => { loadAll() }, { immediate: true })
 unsubscribeJob = notifyStore.onJobTerminal(onJobTerminal)
 
 onUnmounted(() => {
+  disposed = true
   stopPolling()
   unsubscribeJob?.()
 })

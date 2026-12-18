@@ -3,8 +3,8 @@ package com.mychat.controller;
 import com.mychat.common.result.Result;
 import com.mychat.entity.FileInfo;
 import com.mychat.entity.FileTreeNode;
-import com.mychat.entity.po.DocumentMeta;
-import com.mychat.service.knowledge.DocumentIngestService;
+import com.mychat.service.knowledge.api.DocumentView;
+import com.mychat.service.knowledge.api.KnowledgeFacade;
 import com.mychat.utils.WorkspaceUtil;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -21,20 +21,20 @@ public class FileController {
     @Autowired
     private WorkspaceUtil workspaceUtil;
     @Autowired
-    private DocumentIngestService documentIngestService;
+    private KnowledgeFacade knowledgeFacade;
 
     /**
      * 兼容旧路径：必须带 kbId，转调同一套异步入库。
      */
     @PostMapping(value = "/upload", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
-    public Result<List<DocumentMeta>> uploadDocument(
+    public Result<List<DocumentView>> uploadDocument(
             @RequestParam("file") MultipartFile file,
             @RequestParam(value = "kbId", required = false) String kbId) {
         if (kbId == null || kbId.isEmpty()) {
             return Result.fail(400, "必须绑定知识库");
         }
         try {
-            return Result.ok(documentIngestService.accept(kbId, List.of(file)));
+            return Result.ok(knowledgeFacade.uploadDocuments(kbId, List.of(file)));
         } catch (IllegalArgumentException e) {
             return Result.fail(400, e.getMessage());
         } catch (Exception e) {
@@ -51,7 +51,7 @@ public class FileController {
         String id = body.get("id");
         if (id == null || id.isEmpty()) return Result.fail("参数 id 不能为空");
         try {
-            documentIngestService.deleteDocument(id);
+            knowledgeFacade.deleteDocument(id);
             return Result.ok();
         } catch (Exception e) {
             log.error("Failed to delete document: {}", id, e);

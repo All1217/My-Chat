@@ -1,5 +1,6 @@
 package com.mychat.service.knowledge;
 
+import com.mychat.service.knowledge.api.KnowledgeMetadataKeys;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.document.Document;
@@ -22,8 +23,8 @@ public class ChunkSummaryService {
     /** 送给摘要模型的原文上限，避免单块撑爆上下文 */
     public static final int SUMMARIZE_INPUT_MAX_CHARS = 4000;
 
-    static final String META_SUMMARY = "summary";
-    static final String META_ORIGINAL = "original";
+    static final String META_SUMMARY = KnowledgeMetadataKeys.SUMMARY;
+    static final String META_ORIGINAL = KnowledgeMetadataKeys.ORIGINAL;
 
     private static final String SYSTEM_PROMPT = """
             你是知识库切片摘要器。只根据用户给出的原文写 2～4 句中文摘要。

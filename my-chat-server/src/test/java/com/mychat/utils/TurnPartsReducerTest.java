@@ -2,8 +2,8 @@ package com.mychat.utils;
 
 import com.mychat.agent.api.AgentStepResult;
 import com.mychat.agent.api.PublicProgressEvent;
+import com.mychat.common.ChatCitation;
 import com.mychat.common.ChatStreamEvent;
-import com.mychat.entity.dto.KnowledgeRetrieveHit;
 import com.mychat.vo.MessagePartVO;
 import org.junit.jupiter.api.Test;
 
@@ -23,10 +23,10 @@ class TurnPartsReducerTest {
     /** retrieve_kb 的 citations 原样进入 parts.args。 */
     @Test
     void stepCitationsLandInPartsArgs() {
-        KnowledgeRetrieveHit hit = new KnowledgeRetrieveHit();
+        ChatCitation hit = new ChatCitation();
         hit.setFilename("Java基础.md");
         hit.setDocumentId("doc-1");
-        hit.setKind(KnowledgeRetrieveHit.KIND_CHUNK);
+        hit.setKind(ChatCitation.KIND_CHUNK);
         ChatStreamEvent event = ChatStreamEvent.step(
                 "t1",
                 new AtomicInteger(0),
@@ -49,7 +49,7 @@ class TurnPartsReducerTest {
         assertTrue(args.containsKey("citations"));
         assertEquals("vector", args.get("kbScope"));
         @SuppressWarnings("unchecked")
-        List<KnowledgeRetrieveHit> citations = (List<KnowledgeRetrieveHit>) args.get("citations");
+        List<ChatCitation> citations = (List<ChatCitation>) args.get("citations");
         assertEquals(1, citations.size());
         assertEquals("Java基础.md", citations.get(0).getFilename());
         assertEquals("doc-1", citations.get(0).getDocumentId());

@@ -3,7 +3,6 @@ package com.mychat.common;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.mychat.agent.api.AgentStepResult;
 import com.mychat.agent.api.PublicProgressEvent;
-import com.mychat.entity.dto.KnowledgeRetrieveHit;
 
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -132,7 +131,7 @@ public record ChatStreamEvent(
             String reasoning,
             String instruction,
             String observationPreview,
-            List<KnowledgeRetrieveHit> citations) {
+            List<ChatCitation> citations) {
         return step(turnId, seq, stepIndex, action, reasoning, instruction, observationPreview, citations, null);
     }
 
@@ -155,7 +154,7 @@ public record ChatStreamEvent(
             String reasoning,
             String instruction,
             String observationPreview,
-            List<KnowledgeRetrieveHit> citations,
+            List<ChatCitation> citations,
             String kbScope) {
         String[] trunc = truncatePreview(observationPreview);
         Map<String, Object> args = new HashMap<>();

@@ -1,6 +1,6 @@
 package com.mychat.job;
 
-import com.mychat.service.knowledge.DocumentIngestService;
+import com.mychat.service.knowledge.api.KnowledgeFacade;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.ApplicationArguments;
@@ -20,22 +20,22 @@ import java.time.Duration;
 public class StaleJobRecovery implements ApplicationRunner {
 
     private final AsyncJobService asyncJobService;
-    private final DocumentIngestService documentIngestService;
+    private final KnowledgeFacade knowledgeFacade;
     private final long staleMinutes;
 
     public StaleJobRecovery(
             AsyncJobService asyncJobService,
-            DocumentIngestService documentIngestService,
+            KnowledgeFacade knowledgeFacade,
             @Value("${app.jobs.stale-minutes:10}") long staleMinutes) {
         this.asyncJobService = asyncJobService;
-        this.documentIngestService = documentIngestService;
+        this.knowledgeFacade = knowledgeFacade;
         this.staleMinutes = staleMinutes;
     }
 
     @Override
     public void run(ApplicationArguments args) {
         int n = asyncJobService.failStaleJobs(Duration.ofMinutes(staleMinutes));
-        int docs = documentIngestService.failDocumentsForFailedIngestJobs();
+        int docs = knowledgeFacade.failStaleIngestDocuments();
         log.info("过期任务回收完成 staleMinutes={} staleJobs={} staleDocs={}", staleMinutes, n, docs);
     }
 }

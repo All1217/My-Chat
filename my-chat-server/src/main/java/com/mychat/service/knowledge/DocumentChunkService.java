@@ -1,12 +1,12 @@
 package com.mychat.service.knowledge;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
-import com.mychat.entity.dto.DocumentChunkItem;
-import com.mychat.entity.dto.DocumentChunkListResponse;
 import com.mychat.entity.po.DocumentChunk;
 import com.mychat.entity.po.DocumentMeta;
 import com.mychat.mapper.DocumentChunkMapper;
 import com.mychat.mapper.DocumentMetaMapper;
+import com.mychat.service.knowledge.api.DocumentChunkItemView;
+import com.mychat.service.knowledge.api.DocumentChunkListView;
 import org.springframework.ai.document.Document;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -72,7 +72,7 @@ public class DocumentChunkService {
     /**
      * 按 position 升序返回切段；文档不存在抛 400；无行返回空列表。
      */
-    public DocumentChunkListResponse listByDocumentId(String documentId) {
+    public DocumentChunkListView listByDocumentId(String documentId) {
         if (!StringUtils.hasText(documentId)) {
             throw new IllegalArgumentException("文档不存在");
         }
@@ -85,11 +85,11 @@ public class DocumentChunkService {
                 .orderByAsc(DocumentChunk::getPosition);
         List<DocumentChunk> rows = documentChunkMapper.selectList(q);
 
-        DocumentChunkListResponse out = new DocumentChunkListResponse();
+        DocumentChunkListView out = new DocumentChunkListView();
         out.setDocumentId(meta.getId());
         out.setFilename(meta.getFilename());
         for (DocumentChunk row : rows) {
-            DocumentChunkItem item = new DocumentChunkItem();
+            DocumentChunkItemView item = new DocumentChunkItemView();
             item.setPosition(row.getPosition() != null ? row.getPosition() : 0);
             item.setContent(row.getContent());
             item.setSummary(row.getSummary());

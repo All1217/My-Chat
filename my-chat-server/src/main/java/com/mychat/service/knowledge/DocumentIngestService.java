@@ -13,6 +13,8 @@ import com.mychat.job.AsyncJobService;
 import com.mychat.mapper.AsyncJobMapper;
 import com.mychat.mapper.DocumentMetaMapper;
 import com.mychat.mapper.KnowledgeBaseMapper;
+import com.mychat.service.knowledge.api.KnowledgeMetadataKeys;
+import com.mychat.service.knowledge.api.KnowledgeJobs;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Service;
@@ -37,7 +39,7 @@ import java.util.UUID;
 @Service
 public class DocumentIngestService {
 
-    public static final String JOB_TYPE = "kb_ingest";
+    public static final String JOB_TYPE = KnowledgeJobs.KB_INGEST;
 
     private static final int ERROR_MAX_CHARS = 1000;
 
@@ -384,10 +386,10 @@ public class DocumentIngestService {
     private String toPayload(String kbId, String documentId, String storagePath, String filename) {
         try {
             return objectMapper.writeValueAsString(Map.of(
-                    "kbId", kbId,
-                    "documentId", documentId,
+                    KnowledgeMetadataKeys.KB_ID, kbId,
+                    KnowledgeMetadataKeys.DOCUMENT_ID, documentId,
                     "storagePath", storagePath,
-                    "filename", filename));
+                    KnowledgeMetadataKeys.FILENAME, filename));
         } catch (JsonProcessingException e) {
             throw new IllegalStateException("序列化入库 payload 失败", e);
         }

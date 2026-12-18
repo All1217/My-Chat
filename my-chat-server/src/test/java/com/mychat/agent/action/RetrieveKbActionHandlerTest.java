@@ -5,9 +5,11 @@ import com.mychat.agent.api.AgentRunRequest;
 import com.mychat.agent.api.AgentScenarioId;
 import com.mychat.agent.api.AgentStepResult;
 import com.mychat.agent.runtime.AgentDecision;
-import com.mychat.entity.dto.KnowledgeRetrieveHit;
-import com.mychat.service.knowledge.KbScope;
-import com.mychat.service.knowledge.KnowledgeRetrievalService;
+import com.mychat.common.ChatCitation;
+import com.mychat.service.knowledge.api.KbScope;
+import com.mychat.service.knowledge.api.KnowledgeFacade;
+import com.mychat.service.knowledge.api.RagContext;
+import com.mychat.service.knowledge.api.RetrievalHit;
 import org.junit.jupiter.api.Test;
 import org.springframework.ai.chat.client.ChatClient;
 
@@ -27,13 +29,13 @@ class RetrieveKbActionHandlerTest {
     @Test
     void shouldPreserveScopeAndCitations() {
         ChatClient chatClient = mock(ChatClient.class, RETURNS_DEEP_STUBS);
-        KnowledgeRetrievalService retrieval = mock(KnowledgeRetrievalService.class);
-        KnowledgeRetrieveHit citation = new KnowledgeRetrieveHit();
+        KnowledgeFacade facade = mock(KnowledgeFacade.class);
+        RetrievalHit citation = new RetrievalHit();
         citation.setFilename("guide.md");
-        when(retrieval.buildRagContext("kb-1", "original question", KbScope.CATALOG))
-                .thenReturn(new KnowledgeRetrievalService.RagContext(
+        when(facade.buildRagContext("kb-1", "original question", KbScope.CATALOG))
+                .thenReturn(new RagContext(
                         "material", true, 0, List.of(citation)));
-        RetrieveKbActionHandler handler = new RetrieveKbActionHandler(chatClient, retrieval);
+        RetrieveKbActionHandler handler = new RetrieveKbActionHandler(chatClient, facade);
         AgentRunContext context = new AgentRunContext("run", AgentScenarioId.MAIN_CHAT,
                 "conversation", "user", "kb-1", null, null, Map.of());
         AgentRunRequest request = new AgentRunRequest("original question", context, Map.of());
@@ -43,8 +45,10 @@ class RetrieveKbActionHandlerTest {
 
         assertThat(result.observation()).isEmpty();
         assertThat(result.metadata().get("kbScope")).isEqualTo("catalog");
-        assertThat(result.metadata().get("citations")).isEqualTo(List.of(citation));
-        verify(retrieval).buildRagContext(
+        ChatCitation expected = new ChatCitation();
+        expected.setFilename("guide.md");
+        assertThat(result.metadata().get("citations")).isEqualTo(List.of(expected));
+        verify(facade).buildRagContext(
                 "kb-1", "original question", KbScope.CATALOG);
     }
 }

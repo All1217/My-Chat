@@ -1,5 +1,6 @@
 package com.mychat.service.knowledge;
 
+import com.mychat.service.knowledge.api.KnowledgeMetadataKeys;
 import org.springframework.ai.vectorstore.SearchRequest;
 
 /**
@@ -18,6 +19,6 @@ public final class KbSearchRequests {
         return SearchRequest.builder()
                 .topK(topK)
                 .similarityThreshold(threshold)
-                .filterExpression("kbId == '" + id + "'");
+                .filterExpression(KnowledgeMetadataKeys.KB_ID + " == '" + id + "'");
     }
 }

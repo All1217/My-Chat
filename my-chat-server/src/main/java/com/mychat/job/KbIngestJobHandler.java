@@ -1,7 +1,8 @@
 package com.mychat.job;
 
 import com.mychat.entity.po.AsyncJob;
-import com.mychat.service.knowledge.DocumentIngestService;
+import com.mychat.service.knowledge.api.KnowledgeFacade;
+import com.mychat.service.knowledge.api.KnowledgeJobs;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Component;
@@ -14,16 +15,16 @@ import org.springframework.util.StringUtils;
 @Component
 public class KbIngestJobHandler implements JobHandler {
 
-    private final DocumentIngestService documentIngestService;
+    private final KnowledgeFacade knowledgeFacade;
 
-    public KbIngestJobHandler(@Lazy DocumentIngestService documentIngestService) {
-        this.documentIngestService = documentIngestService;
+    public KbIngestJobHandler(@Lazy KnowledgeFacade knowledgeFacade) {
+        this.knowledgeFacade = knowledgeFacade;
     }
 
     // 自报家门：我专门处理哪种类型的 job
     @Override
     public String type() {
-        return DocumentIngestService.JOB_TYPE;
+        return KnowledgeJobs.KB_INGEST;
     }
 
     @Override
@@ -33,6 +34,6 @@ public class KbIngestJobHandler implements JobHandler {
             throw new IllegalArgumentException("kb_ingest 缺少 refId（document_meta.id）");
         }
         log.info("开始入库 documentId={} jobId={}", documentId, job.getId());
-        documentIngestService.ingest(documentId);
+        knowledgeFacade.ingestDocument(documentId);
     }
 }

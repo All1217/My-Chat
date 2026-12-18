@@ -2,12 +2,12 @@ package com.mychat.service.knowledge.impl;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
-import com.mychat.entity.dto.KnowledgeBaseUpdateRequest;
 import com.mychat.entity.po.DocumentMeta;
 import com.mychat.entity.po.KnowledgeBase;
 import com.mychat.entity.po.KnowledgeBaseSettings;
 import com.mychat.mapper.DocumentMetaMapper;
 import com.mychat.mapper.KnowledgeBaseMapper;
+import com.mychat.service.knowledge.api.UpdateKnowledgeBaseCommand;
 import com.mychat.service.knowledge.DocumentIngestService;
 import com.mychat.service.knowledge.EmbeddingService;
 import com.mychat.service.knowledge.KnowledgeBaseService;
@@ -46,7 +46,7 @@ public class KnowledgeBaseServiceImpl extends ServiceImpl<KnowledgeBaseMapper, K
     }
 
     @Override
-    public KnowledgeBase updateKb(KnowledgeBaseUpdateRequest request) {
+    public KnowledgeBase updateKb(UpdateKnowledgeBaseCommand request) {
         if (request == null || !StringUtils.hasText(request.getId())) {
             throw new IllegalArgumentException("知识库 ID 不能为空");
         }

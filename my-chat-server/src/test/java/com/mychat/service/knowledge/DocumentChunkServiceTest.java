@@ -2,11 +2,11 @@ package com.mychat.service.knowledge;
 
 import com.baomidou.mybatisplus.core.MybatisConfiguration;
 import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
-import com.mychat.entity.dto.DocumentChunkListResponse;
 import com.mychat.entity.po.DocumentChunk;
 import com.mychat.entity.po.DocumentMeta;
 import com.mychat.mapper.DocumentChunkMapper;
 import com.mychat.mapper.DocumentMetaMapper;
+import com.mychat.service.knowledge.api.DocumentChunkListView;
 import org.apache.ibatis.builder.MapperBuilderAssistant;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
@@ -107,7 +107,7 @@ class DocumentChunkServiceTest {
         when(documentMetaMapper.selectById("doc-1")).thenReturn(meta);
         when(documentChunkMapper.selectList(any())).thenReturn(List.of());
 
-        DocumentChunkListResponse out = service.listByDocumentId("doc-1");
+        DocumentChunkListView out = service.listByDocumentId("doc-1");
 
         assertEquals("doc-1", out.getDocumentId());
         assertEquals("notes.md", out.getFilename());
@@ -130,7 +130,7 @@ class DocumentChunkServiceTest {
         b.setContent("第二段");
         when(documentChunkMapper.selectList(any())).thenReturn(List.of(a, b));
 
-        DocumentChunkListResponse out = service.listByDocumentId("doc-1");
+        DocumentChunkListView out = service.listByDocumentId("doc-1");
 
         assertEquals(2, out.getChunks().size());
         assertEquals(0, out.getChunks().get(0).getPosition());

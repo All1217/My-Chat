@@ -15,6 +15,7 @@ const INGEST_COALESCE_MS = 1500
  */
 export const useNotifyStore = defineStore('notify', () => {
   const activeJobs = ref<AsyncJob[]>([])
+  const recentJobs = ref<AsyncJob[]>([])
   const connected = ref(false)
 
   let eventSource: EventSource | null = null
@@ -100,7 +101,39 @@ export const useNotifyStore = defineStore('notify', () => {
   function onJobEvent(job: AsyncJob) {
     upsertActive(job)
     if (isTerminalStatus(job.status)) {
+      pushRecent(job)
       notifyTerminal(job)
+    }
+  }
+
+  /** 把终态任务写入最近列表（按 id 去重，保留最新 20 条）。 */
+  function pushRecent(job: AsyncJob) {
+    const idx = recentJobs.value.findIndex(j => j.id === job.id)
+    if (idx >= 0) {
+      recentJobs.value[idx] = job
+    } else {
+      recentJobs.value.unshift(job)
+    }
+    recentJobs.value = recentJobs.value
+      .sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')))
+      .slice(0, 20)
+  }
+
+  /** 拉取最近任务（含历史终态），用于面板首次打开/刷新补洞。 */
+  async function loadRecent(limit = 20) {
+    try {
+      recentJobs.value = (await jobsApi.listRecent(limit)) ?? []
+    } catch {
+      // 保留现有列表
+    }
+  }
+
+  /** 重新拉取进行中任务：SSE 断线重连/后端重启后用于清掉已失效的本地任务。 */
+  async function refreshActive() {
+    try {
+      activeJobs.value = (await jobsApi.listActive()) ?? []
+    } catch {
+      // 拉取失败保留现有列表，等待下次重试
     }
   }
 
@@ -119,16 +152,16 @@ export const useNotifyStore = defineStore('notify', () => {
     })
     eventSource.onopen = () => {
       connected.value = true
+      // SSE 不重放历史；重连后必须重新拉 active/recent，否则后端重启前的任务会永远挂在本地
+      void refreshActive()
+      void loadRecent()
     }
     eventSource.onerror = () => {
       connected.value = false
     }
 
-    try {
-      activeJobs.value = (await jobsApi.listActive()) ?? []
-    } catch {
-      activeJobs.value = []
-    }
+    await refreshActive()
+    void loadRecent()
   }
 
   function disconnect() {
@@ -147,9 +180,12 @@ export const useNotifyStore = defineStore('notify', () => {
 
   return {
     activeJobs,
+    recentJobs,
     connected,
     connect,
     disconnect,
+    loadRecent,
+    refreshActive,
     unlockSound: unlockNotifySound,
     onJobTerminal,
   }

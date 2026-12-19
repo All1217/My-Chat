@@ -13,6 +13,9 @@ public class AsyncJobVO {
     private String refId;
     private String errorMessage;
     private Boolean notifyOnSuccess;
+    private Integer progress;
+    private String currentStep;
+    private String progressText;
     private String createdAt;
     private String updatedAt;
     private String finishedAt;

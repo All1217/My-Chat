@@ -29,6 +29,8 @@ import org.springframework.util.StringUtils;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.io.InputStream;
+import java.io.File;
+import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
@@ -104,7 +106,85 @@ public class DocumentIngestService {
 
         List<DocumentMeta> accepted = new ArrayList<>(valid.size());
         for (MultipartFile file : valid) {
-            accepted.add(acceptOne(kbId.trim(), file));
+            accepted.add(acceptOne(kbId.trim(), file, null));
+        }
+        return accepted;
+    }
+
+    /** 本地派生文档（可带篇章标识，用于角色目录自动知识库单库多文档）。 */
+    public record LocalDocumentFile(Path path, String arc) {
+    }
+
+    /**
+     * 服务端本地文件入库（角色扮演自动知识库用）：校验路径、扩展名与单文件上限后复用 {@link #accept}。
+     * 不经过 HTTP Multipart，不修改源文件（acceptOne 会复制到知识库存储）。
+     */
+    public List<DocumentMeta> acceptLocalFiles(String kbId, List<Path> paths) {
+        if (paths == null || paths.isEmpty()) {
+            throw new IllegalArgumentException("请选择文件");
+        }
+        List<LocalDocumentFile> files = new ArrayList<>(paths.size());
+        for (Path path : paths) {
+            files.add(new LocalDocumentFile(path, null));
+        }
+        return acceptLocalFilesWithArcs(kbId, files);
+    }
+
+    /**
+     * 服务端本地文件入库（可逐文件带 arc 元数据）：校验知识库、路径、扩展名与单文件上限后逐个登记并提交 kb_ingest。
+     * 用于角色目录自动知识库：一个知识库内按 arc 放多个文档，检索时按当前篇章过滤。
+     */
+    public List<DocumentMeta> acceptLocalFilesWithArcs(String kbId, List<LocalDocumentFile> docs) {
+        if (!StringUtils.hasText(kbId)) {
+            throw new IllegalArgumentException("必须绑定知识库");
+        }
+        KnowledgeBase kb = knowledgeBaseMapper.selectById(kbId.trim());
+        if (kb == null) {
+            throw new IllegalArgumentException("知识库不存在");
+        }
+        if (docs == null || docs.isEmpty()) {
+            throw new IllegalArgumentException("请选择文件");
+        }
+        if (docs.size() > ingestProperties.getMaxFilesPerRequest()) {
+            throw new IllegalArgumentException("单次最多上传 " + ingestProperties.getMaxFilesPerRequest() + " 个文件");
+        }
+        // 1. 先校验全部本地路径并构造 MultipartFile 适配器，避免中途失败已落盘
+        List<MultipartFile> files = new ArrayList<>(docs.size());
+        List<String> arcs = new ArrayList<>(docs.size());
+        for (LocalDocumentFile doc : docs) {
+            if (doc == null || doc.path() == null) {
+                throw new IllegalArgumentException("文件路径不能为空");
+            }
+            Path path = doc.path().toAbsolutePath().normalize();
+            if (!Files.isRegularFile(path)) {
+                throw new IllegalArgumentException("文件不存在：" + path);
+            }
+            String filename = path.getFileName().toString();
+            String ext = extensionOf(filename);
+            if (!ingestProperties.allowedExtSet().contains(ext)) {
+                throw new IllegalArgumentException("不支持的文件类型: " + ext);
+            }
+            long size;
+            try {
+                size = Files.size(path);
+            } catch (IOException exception) {
+                throw new IllegalStateException("读取文件失败：" + filename, exception);
+            }
+            if (size <= 0) {
+                throw new IllegalArgumentException("空文件非法！");
+            }
+            if (size > ingestProperties.maxFileSizeBytes()) {
+                throw new IllegalArgumentException("单文件不能超过 " + ingestProperties.getMaxFileSizeMb() + "MB");
+            }
+            MultipartFile file = new LocalPathMultipartFile(path, filename, size);
+            validateOne(file);
+            files.add(file);
+            arcs.add(doc.arc());
+        }
+        // 2. 逐个登记（落盘 + document_meta + 异步 kb_ingest）
+        List<DocumentMeta> accepted = new ArrayList<>(files.size());
+        for (int i = 0; i < files.size(); i++) {
+            accepted.add(acceptOne(kbId.trim(), files.get(i), arcs.get(i)));
         }
         return accepted;
     }
@@ -157,7 +237,7 @@ public class DocumentIngestService {
             // 2. 记录处理快照与告警，便于追溯旧文档按哪套策略生成
             updateProcessingMeta(meta, processed);
             // 3. 转向量段并双写切段表
-            List<Document> segments = toVectorSegments(documentId, meta.getKbId(), processed);
+            List<Document> segments = toVectorSegments(documentId, meta.getKbId(), processed, meta.getArc());
             documentChunkService.replaceProcessed(documentId, meta.getKbId(), processed.getChunks());
             written = embeddingService.storeSegmentsBatched(
                     segments, ingestProperties.getEmbedBatchSize());
@@ -186,7 +266,7 @@ public class DocumentIngestService {
 
     /** 把处理产物转为现有向量 Document：embeddingText 入库，原文/摘要/结构元数据进 metadata。 */
     private static List<Document> toVectorSegments(String documentId, String kbId,
-                                                   ProcessedDocument processed) {
+                                                   ProcessedDocument processed, String arc) {
         List<Document> segments = new ArrayList<>();
         List<ProcessedChunk> chunks = processed.getChunks();
         for (int i = 0; i < chunks.size(); i++) {
@@ -196,6 +276,9 @@ public class DocumentIngestService {
             meta.put(KnowledgeMetadataKeys.DOCUMENT_ID, documentId);
             if (kbId != null && !kbId.isEmpty()) {
                 meta.put(KnowledgeMetadataKeys.KB_ID, kbId);
+            }
+            if (StringUtils.hasText(arc)) {
+                meta.put(KnowledgeMetadataKeys.ARC, arc.trim());
             }
             meta.put(KnowledgeMetadataKeys.ORIGINAL,
                     chunk.getText() == null ? "" : chunk.getText());
@@ -359,7 +442,7 @@ public class DocumentIngestService {
         }
     }
 
-    private DocumentMeta acceptOne(String kbId, MultipartFile file) {
+    private DocumentMeta acceptOne(String kbId, MultipartFile file, String arc) {
         String filename = file.getOriginalFilename();
         String docId = UUID.randomUUID().toString();
         String safeName = safeFilename(filename);
@@ -383,6 +466,7 @@ public class DocumentIngestService {
         meta.setChunkCount(0);
         meta.setStatus(DocumentMeta.STATUS_PROCESSING);
         meta.setStoragePath(dest.toString());
+        meta.setArc(StringUtils.hasText(arc) ? arc.trim() : null);
         documentMetaMapper.insert(meta);
 
         String payload = toPayload(kbId, docId, dest.toString(), filename);
@@ -473,6 +557,59 @@ public class DocumentIngestService {
                     KnowledgeMetadataKeys.FILENAME, filename));
         } catch (JsonProcessingException e) {
             throw new IllegalStateException("序列化入库 payload 失败", e);
+        }
+    }
+
+    /** 把本地 Path 适配成 MultipartFile 供既有 accept/acceptOne 复用，不读取整文件到内存。 */
+    private static final class LocalPathMultipartFile implements MultipartFile {
+        private final Path path;
+        private final String originalFilename;
+        private final long size;
+
+        private LocalPathMultipartFile(Path path, String originalFilename, long size) {
+            this.path = path;
+            this.originalFilename = originalFilename;
+            this.size = size;
+        }
+
+        @Override
+        public String getName() {
+            return "files";
+        }
+
+        @Override
+        public String getOriginalFilename() {
+            return originalFilename;
+        }
+
+        @Override
+        public String getContentType() {
+            return null;
+        }
+
+        @Override
+        public boolean isEmpty() {
+            return size <= 0;
+        }
+
+        @Override
+        public long getSize() {
+            return size;
+        }
+
+        @Override
+        public byte[] getBytes() throws IOException {
+            return Files.readAllBytes(path);
+        }
+
+        @Override
+        public InputStream getInputStream() throws IOException {
+            return Files.newInputStream(path);
+        }
+
+        @Override
+        public void transferTo(File dest) throws IOException, IllegalStateException {
+            Files.copy(path, dest.toPath(), StandardCopyOption.REPLACE_EXISTING);
         }
     }
 

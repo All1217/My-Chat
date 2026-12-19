@@ -15,6 +15,11 @@ import type {
   RoleplaySessionArc,
   RoleplaySessionDetail,
   RoleplaySessionKnowledge,
+  RoleplayWorkspaceImport,
+  RoleplayWorkspaceSaveRequest,
+  RoleplayWorkspaceSaveResult,
+  RoleplayWorkspaceScan,
+  RoleplayWorkspaceStartRequest,
 } from '@/apps/roleplay/types'
 
 /** 角色扮演 JSON API；NDJSON 对话见 api/stream.ts。 */
@@ -147,4 +152,30 @@ export const roleplayApi = {
 
   events: (sessionId: string) =>
     ragClient.get<RoleplayEventSummary[]>(`/ai/apps/roleplay/sessions/${sessionId}/events`),
+
+  /** 扫描服务端本地目录，返回识别报告（不落库、不调 LLM）。 */
+  scanWorkspace: (payload: { path: string; collectionId?: string; includeExtras?: boolean }) =>
+    ragClient.post<RoleplayWorkspaceScan>('/ai/apps/roleplay/creation/workspace/scan', payload, {
+      timeout: 60_000,
+    }),
+
+  /** 启动目录一键生成（异步任务）。 */
+  startWorkspace: (payload: RoleplayWorkspaceStartRequest) =>
+    ragClient.post<RoleplayWorkspaceImport>('/ai/apps/roleplay/creation/workspace/start', payload, {
+      timeout: 60_000,
+    }),
+
+  /** 轮询目录生成任务。 */
+  getWorkspace: (id: string) =>
+    ragClient.get<RoleplayWorkspaceImport>(`/ai/apps/roleplay/creation/workspace/${id}`),
+
+  /** 失败后重试（复用已完成节点）。 */
+  retryWorkspace: (id: string) =>
+    ragClient.post<RoleplayWorkspaceImport>(`/ai/apps/roleplay/creation/workspace/${id}/retry`, {}),
+
+  /** 保存草稿并（可选）直接开始聊天、自动建/绑知识库。 */
+  saveWorkspace: (id: string, payload: RoleplayWorkspaceSaveRequest) =>
+    ragClient.post<RoleplayWorkspaceSaveResult>(`/ai/apps/roleplay/creation/workspace/${id}/save`, payload, {
+      timeout: 120_000,
+    }),
 }

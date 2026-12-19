@@ -16,9 +16,12 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 /** 角色/会话知识库绑定的校验、替换与生效解析。 */
@@ -152,9 +155,71 @@ public class RoleplayKnowledgeBindingService {
             row.setPriority(priorityOf(item));
             row.setEnabled(item.enabled() == null ? Boolean.TRUE : item.enabled());
             row.setArc(RoleplayArcRules.validate(item.arc()));
+            row.setArcScoped(Boolean.TRUE.equals(item.arcScoped()));
             mapper.insert(row);
         }
         return list(ownerType, ownerId, false);
+    }
+
+    /**
+     * 把指向旧自动知识库（按篇章分库）的所有角色/会话绑定迁移到新单库。
+     * <p>保留其它非自动 KB 绑定；新单库绑定使用 arc=ALL + arcScoped=true，由检索按当前篇章过滤文档。
+     * 调用方在迁移完成后负责删除旧 KB，级联清理残留绑定。</p>
+     */
+    @Transactional
+    public void migrateBindingsFromKbs(Collection<String> oldKbIds, String newKbId) {
+        if (oldKbIds == null || oldKbIds.isEmpty() || !StringUtils.hasText(newKbId)) {
+            return;
+        }
+        Set<String> oldIds = new LinkedHashSet<>();
+        for (String id : oldKbIds) {
+            if (StringUtils.hasText(id) && !newKbId.equals(id)) {
+                oldIds.add(id.trim());
+            }
+        }
+        if (oldIds.isEmpty()) {
+            return;
+        }
+        LambdaQueryWrapper<RoleplayKnowledgeBinding> query = new LambdaQueryWrapper<>();
+        query.in(RoleplayKnowledgeBinding::getKbId, oldIds);
+        List<RoleplayKnowledgeBinding> affected = mapper.selectList(query);
+        if (affected == null || affected.isEmpty()) {
+            return;
+        }
+        // 1. 收集受影响的 owner（角色/会话），每个 owner 只处理一次
+        Set<String> owners = new LinkedHashSet<>();
+        for (RoleplayKnowledgeBinding row : affected) {
+            if (row != null && StringUtils.hasText(row.getOwnerType()) && StringUtils.hasText(row.getOwnerId())) {
+                owners.add(row.getOwnerType() + "|" + row.getOwnerId());
+            }
+        }
+        // 2. 每个 owner：移除旧库绑定，保留其它绑定，补一条新单库（arcScoped）绑定
+        for (String ownerKey : owners) {
+            int split = ownerKey.indexOf('|');
+            if (split <= 0) {
+                continue;
+            }
+            String ownerType = ownerKey.substring(0, split);
+            String ownerId = ownerKey.substring(split + 1);
+            List<RoleplayKnowledgeBinding> existing = listRaw(ownerType, ownerId, false);
+            List<RoleplayKnowledgeBindingRequest.BindingItem> items = new ArrayList<>();
+            boolean hasNew = false;
+            for (RoleplayKnowledgeBinding row : existing) {
+                if (oldIds.contains(row.getKbId())) {
+                    continue;
+                }
+                if (newKbId.equals(row.getKbId())) {
+                    hasNew = true;
+                }
+                items.add(new RoleplayKnowledgeBindingRequest.BindingItem(
+                        row.getKbId(), row.getPriority(), row.getEnabled(), row.getArc(), row.getArcScoped()));
+            }
+            if (!hasNew) {
+                items.add(new RoleplayKnowledgeBindingRequest.BindingItem(
+                        newKbId, DEFAULT_PRIORITY, true, RoleplayArcRules.ALL, true));
+            }
+            replace(ownerType, ownerId, new RoleplayKnowledgeBindingRequest(items));
+        }
     }
 
     /** 校验 items：知识库存在、kbId 不重复、priority 合法。 */
@@ -191,6 +256,15 @@ public class RoleplayKnowledgeBindingService {
 
     /** 读取绑定行；onlyEnabled 用于生效列表。 */
     private List<RoleplayKnowledgeBindingVO> list(String ownerType, String ownerId, boolean onlyEnabled) {
+        List<RoleplayKnowledgeBindingVO> result = new ArrayList<>();
+        for (RoleplayKnowledgeBinding row : listRaw(ownerType, ownerId, onlyEnabled)) {
+            result.add(toVO(row));
+        }
+        return result;
+    }
+
+    /** 读取原始绑定行（migration/替换时保留 arcScoped 等字段）。 */
+    private List<RoleplayKnowledgeBinding> listRaw(String ownerType, String ownerId, boolean onlyEnabled) {
         LambdaQueryWrapper<RoleplayKnowledgeBinding> query = new LambdaQueryWrapper<>();
         query.eq(RoleplayKnowledgeBinding::getOwnerType, ownerType)
                 .eq(RoleplayKnowledgeBinding::getOwnerId, ownerId);
@@ -200,14 +274,10 @@ public class RoleplayKnowledgeBindingService {
         query.orderByAsc(RoleplayKnowledgeBinding::getPriority)
                 .orderByAsc(RoleplayKnowledgeBinding::getId);
         List<RoleplayKnowledgeBinding> rows = mapper.selectList(query);
-        List<RoleplayKnowledgeBindingVO> result = new ArrayList<>();
         if (rows == null) {
-            return result;
+            return List.of();
         }
-        for (RoleplayKnowledgeBinding row : rows) {
-            result.add(toVO(row));
-        }
-        return result;
+        return rows;
     }
 
     /** 行转 VO，补知识库名称。 */
@@ -217,6 +287,7 @@ public class RoleplayKnowledgeBindingService {
                 row.getId(), row.getOwnerType(), row.getOwnerId(), row.getKbId(),
                 kb == null ? "未知知识库" : kb.getName(),
                 row.getPriority(), row.getEnabled(), RoleplayArcRules.normalize(row.getArc()),
+                Boolean.TRUE.equals(row.getArcScoped()),
                 row.getCreatedAt(), row.getUpdatedAt());
     }
 

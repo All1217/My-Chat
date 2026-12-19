@@ -57,10 +57,9 @@ interface MenuItem {
 const menuItems: MenuItem[] = [
   { label: '大模型管理', route: '/settings/model' },
   { label: '工作区管理', route: '/settings/workspace' },
-  { label: '提示词管理', route: '/settings/prompt' },
-  { label: '角色卡片管理', route: '/settings/role' },
   { label: 'MCP工具管理', route: '/settings/mcp' },
   { label: 'Agent 运行', route: '/settings/agent-monitor' },
+  { label: '后台任务', route: '/settings/tasks' },
 ]
 
 function goHome() {

@@ -37,6 +37,10 @@ public class RoleplayKnowledgeBinding {
     @TableField("arc")
     private String arc;
 
+    /** true 时该 KB 内文档按 arc 元数据按会话当前篇章过滤。 */
+    @TableField("arc_scoped")
+    private Boolean arcScoped;
+
     @TableField(value = "created_at", fill = FieldFill.INSERT)
     @JsonFormat(pattern = "yyyy-MM-dd HH:mm:ss", timezone = "GMT+8")
     private LocalDateTime createdAt;

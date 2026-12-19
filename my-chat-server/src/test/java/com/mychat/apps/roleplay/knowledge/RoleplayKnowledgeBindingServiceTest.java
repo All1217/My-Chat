@@ -202,6 +202,33 @@ class RoleplayKnowledgeBindingServiceTest {
                 .hasMessageContaining("篇章标识");
     }
 
+    /** 旧按篇章自动 KB 迁移：旧绑定移除，保留其它绑定，补一条新单库 arcScoped 绑定。 */
+    @Test
+    void shouldMigrateOldKbBindingsToSingleScopedKb() {
+        RoleplayKnowledgeBinding oldRow = row("CHARACTER", "c1", "old1", 10, "chapter010");
+        RoleplayKnowledgeBinding keepRow = row("CHARACTER", "c1", "keep", 20, "ALL");
+        when(mapper.selectList(any())).thenReturn(
+                List.of(oldRow),
+                List.of(oldRow, keepRow),
+                List.of());
+        when(knowledgeBaseMapper.selectById("old1")).thenReturn(kb("old1", "旧库"));
+        when(knowledgeBaseMapper.selectById("keep")).thenReturn(kb("keep", "手工库"));
+        when(knowledgeBaseMapper.selectById("new1")).thenReturn(kb("new1", "单库"));
+        when(mapper.delete(any())).thenReturn(1);
+        when(mapper.insert(any(RoleplayKnowledgeBinding.class))).thenReturn(1);
+
+        service.migrateBindingsFromKbs(List.of("old1"), "new1");
+
+        org.mockito.ArgumentCaptor<RoleplayKnowledgeBinding> captor =
+                org.mockito.ArgumentCaptor.forClass(RoleplayKnowledgeBinding.class);
+        verify(mapper, org.mockito.Mockito.times(2)).insert(captor.capture());
+        assertThat(captor.getAllValues()).extracting(RoleplayKnowledgeBinding::getKbId)
+                .containsExactly("keep", "new1");
+        RoleplayKnowledgeBinding migrated = captor.getAllValues().get(1);
+        assertThat(migrated.getArc()).isEqualTo("ALL");
+        assertThat(migrated.getArcScoped()).isTrue();
+    }
+
     /** 绑定行。 */
     private RoleplayKnowledgeBinding row(String ownerType, String ownerId, String kbId, int priority) {
         return row(ownerType, ownerId, kbId, priority, "ALL");

@@ -18,6 +18,8 @@ public final class KnowledgeMetadataKeys {
     public static final String PAGE_START = "pageStart";
     public static final String PAGE_END = "pageEnd";
     public static final String CHUNK_TYPE = "chunkType";
+    /** 可选篇章标识（角色目录自动知识库按 arc 入库）。 */
+    public static final String ARC = "arc";
 
     private KnowledgeMetadataKeys() {
     }

@@ -43,7 +43,8 @@ public class VectorCandidateRetriever implements CandidateRetriever {
             topK = Math.max(topK, pool);
         }
         double threshold = KnowledgeBaseSettings.thresholdOrDefault(request.getSimilarityThreshold());
-        SearchRequest searchRequest = KbSearchRequests.filtered(request.getKbId(), topK, threshold)
+        SearchRequest searchRequest = KbSearchRequests.filtered(request.getKbId(), topK, threshold,
+                        request.getMetadataFilters())
                 .query(request.getQuery())
                 .build();
         List<Document> docs = vectorStore.similaritySearch(searchRequest);

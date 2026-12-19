@@ -14,6 +14,7 @@
           @keyup.enter="load"
           @clear="load"
         />
+        <el-button type="primary" @click="createFromWorkspace">整本/目录一键生成</el-button>
         <el-button @click="createFromMaterial">从资料创建</el-button>
         <el-button type="primary" @click="createNew">新建角色</el-button>
       </div>
@@ -110,6 +111,11 @@ function createNew() {
 /** 从资料创建角色（创作工作台）。 */
 function createFromMaterial() {
   router.push({ name: 'app-roleplay-creation' })
+}
+
+/** 整本/目录一键生成角色（P1 工作区导入）。 */
+function createFromWorkspace() {
+  router.push({ name: 'app-roleplay-workspace' })
 }
 
 /** 打开角色详情。 */

@@ -20,6 +20,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.RETURNS_DEEP_STUBS;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 /** LLM 增强：文档级与逐块组合调用、embeddingText 拼装与失败降级。 */
@@ -80,5 +81,26 @@ class LlmDocumentEnricherTest {
         assertEquals("原文", chunk.getText());
         assertEquals("【章节】\nA\n\n原文", chunk.getEmbeddingText());
         assertTrue(parsed.getWarnings().size() >= 2);
+    }
+
+    @Test
+    void llmDocumentDisabledSkipsBothDocumentAndChunkCalls() {
+        ChatClient chatClient = mock(ChatClient.class, RETURNS_DEEP_STUBS);
+        LlmDocumentEnricher enricher = new LlmDocumentEnricher(chatClient, new ObjectMapper(),
+                new DocumentProcessingProperties());
+        ParsedDocument parsed = new ParsedDocument();
+        parsed.setFilename("arc-chapter010.md");
+        ProcessedChunk chunk = new ProcessedChunk();
+        chunk.setText("原文");
+        chunk.setEmbeddingText("原文");
+        // llmChunkMode 仍为 summary（默认值），但总开关关闭时不得逐块调用 LLM
+        ProcessingProfile profile = new ProcessingProfile(ParseMode.STRUCTURED,
+                ChunkStrategy.STRUCTURE, 200, 20, false, LlmChunkMode.SUMMARY, null);
+
+        enricher.enrich(parsed, List.of(chunk), profile);
+
+        verifyNoInteractions(chatClient);
+        assertEquals("原文", chunk.getEmbeddingText());
+        assertTrue(parsed.getWarnings().isEmpty());
     }
 }

@@ -55,6 +55,11 @@ const routes: RouteRecordRaw[] = [
         name: 'settings-agent-monitor',
         component: () => import('@/views/settings/components/AgentMonitorView.vue'),
       },
+      {
+        path: 'tasks',
+        name: 'settings-tasks',
+        component: () => import('@/views/settings/components/TaskManagement.vue'),
+      },
     ],
   },
 ]

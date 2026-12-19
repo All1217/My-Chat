@@ -10,6 +10,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.MediaType;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
@@ -34,6 +35,12 @@ public class JobController {
     @GetMapping("/active")
     public Result<List<AsyncJobVO>> active() {
         return Result.ok(asyncJobService.listActive());
+    }
+
+    /** 最近任务（含已完成/失败），供前端全局后台任务面板展示历史。 */
+    @GetMapping("/recent")
+    public Result<List<AsyncJobVO>> recent(@RequestParam(value = "limit", defaultValue = "20") int limit) {
+        return Result.ok(asyncJobService.listRecent(limit));
     }
 
     /**

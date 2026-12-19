@@ -57,6 +57,10 @@ public class DocumentMeta {
     @TableField(value = "error_message")
     private String errorMessage;
 
+    @Schema(description = "可选篇章标识（角色目录自动知识库按 arc 入库）")
+    @TableField(value = "arc")
+    private String arc;
+
     @Schema(description = "文档处理器版本")
     @TableField(value = "processor_version")
     private String processorVersion;

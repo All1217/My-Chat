@@ -108,7 +108,7 @@ class RoleplayWorkspaceValidateServiceTest {
     }
 
     @Test
-    void shouldMarkBlockedWhenReviewerReturnsBlock() {
+    void shouldDowngradeReviewerBlockToWarnWithoutBlockingAutoStart() {
         RoleplayWorkspacePayload validated = service.validate(raw(List.of()), content, manifest,
                 sampling, List.of(), List.of());
 
@@ -118,8 +118,9 @@ class RoleplayWorkspaceValidateServiceTest {
                 new RoleplayWorkspacePayload.ReviewIssue("BLOCK", "card", "开场白出现后续人物雷姆",
                         List.of("chapter020#0"), "删除雷姆")));
 
-        assertThat(reviewed.selfCheck().issues()).hasSize(2);
-        assertThat(reviewed.selfCheck().blocked()).isTrue();
+        assertThat(reviewed.selfCheck().issues()).hasSize(2)
+                .allMatch(issue -> "WARN".equals(issue.severity()));
+        assertThat(reviewed.selfCheck().blocked()).isFalse();
     }
 
     @Test

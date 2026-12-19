@@ -121,23 +121,32 @@ public class RoleplayWorkspaceAutoKbService {
             }
             String kbId = kb.getId();
 
-            // 3. 清理/迁移同源旧版按篇章分库：旧绑定迁到新单库，旧库删除（级联文档/向量）
-            List<String> oldAutoKbIds = allKbs.stream()
+            // 3. 清理/迁移旧版按篇章分库：
+            //    同源旧库 → 绑定迁移到新单库后删除；其它来源旧库 → 直接删除（级联清理绑定/文档/向量）
+            List<String> legacyIds = allKbs.stream()
                     .filter(item -> item != null && StringUtils.hasText(item.getId()))
                     .filter(item -> !kbId.equals(item.getId()))
-                    .filter(item -> isOldAutoKb(item, sourceName))
+                    .filter(this::isLegacyAutoKb)
                     .map(KnowledgeBaseView::getId)
                     .toList();
-            if (!oldAutoKbIds.isEmpty()) {
-                bindingService.migrateBindingsFromKbs(oldAutoKbIds, kbId);
-                for (String oldId : oldAutoKbIds) {
-                    try {
-                        knowledgeFacade.deleteKnowledgeBase(oldId);
-                    } catch (Exception exception) {
-                        log.warn("清理旧自动知识库失败 kbId={}: {}", oldId, exception.getMessage());
-                        warnings.add("旧自动知识库清理失败（" + oldId + "）：" + safeMessage(exception));
-                    }
+            List<String> sameSourceOldIds = legacyIds.stream()
+                    .filter(oldId -> allKbs.stream().anyMatch(item -> oldId.equals(item.getId())
+                            && isOldAutoKbForSource(item, sourceName)))
+                    .toList();
+            if (!sameSourceOldIds.isEmpty()) {
+                bindingService.migrateBindingsFromKbs(sameSourceOldIds, kbId);
+            }
+            for (String oldId : legacyIds) {
+                try {
+                    knowledgeFacade.deleteKnowledgeBase(oldId);
+                } catch (Exception exception) {
+                    log.warn("清理旧自动知识库失败 kbId={}: {}", oldId, exception.getMessage());
+                    warnings.add("旧自动知识库清理失败（" + oldId + "）：" + safeMessage(exception));
                 }
+            }
+            if (!legacyIds.isEmpty()) {
+                log.info("已清理旧版按篇章自动知识库 count={} (sameSourceMigrated={})",
+                        legacyIds.size(), sameSourceOldIds.size());
             }
 
             // 4. 入库：新库或空库提交 kb_ingest 异步向量化（单库多文档，每文档带 arc）；已有文档则复用
@@ -229,8 +238,14 @@ public class RoleplayWorkspaceAutoKbService {
         return null;
     }
 
-    /** 识别旧版按篇章自动生成的 KB：旧描述前缀 + 同名来源前缀。 */
-    private boolean isOldAutoKb(KnowledgeBaseView kb, String sourceName) {
+    /** 识别旧版按篇章自动生成的 KB：旧描述前缀。 */
+    private boolean isLegacyAutoKb(KnowledgeBaseView kb) {
+        String description = kb.getDescription() == null ? "" : kb.getDescription();
+        return description.startsWith(OLD_AUTO_KB_DESC_PREFIX);
+    }
+
+    /** 旧版 KB 是否属于当前来源（按名称前缀）。 */
+    private boolean isOldAutoKbForSource(KnowledgeBaseView kb, String sourceName) {
         String description = kb.getDescription() == null ? "" : kb.getDescription();
         String name = kb.getName() == null ? "" : kb.getName();
         return description.startsWith(OLD_AUTO_KB_DESC_PREFIX)

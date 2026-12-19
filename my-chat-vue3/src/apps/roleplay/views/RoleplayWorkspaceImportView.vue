@@ -157,8 +157,6 @@
         </span>
       </div>
 
-      <el-alert v-if="selfCheck?.blocked" type="error" :closable="false"
-        title="自检存在阻断问题，请先修改后再开始聊天" show-icon class="rp-mb" />
       <el-alert v-if="selfCheck?.failedChapters?.length" type="warning" :closable="false"
         :title="`以下章节抽取失败：${selfCheck.failedChapters.join('、')}；已成功的部分仍可使用，可稍后重试`"
         show-icon class="rp-mb" />
@@ -236,7 +234,7 @@
           <span>模式：{{ selfCheck.mode }}</span>
           <span>采样：{{ formatNumber(selfCheck.sampledChars) }} / {{ formatNumber(selfCheck.totalChars) }} 字（{{ selfCheck.coveragePercent }}%）</span>
           <span>失败章节：{{ selfCheck.failedChapters.length }}</span>
-          <span>问题：{{ selfCheck.issues.length }}（BLOCK {{ blockCount }}）</span>
+          <span>问题提醒：{{ selfCheck.issues.length }}</span>
         </div>
         <div v-if="selfCheck.warnings.length" class="rp-warnings">
           <div v-for="(w, i) in selfCheck.warnings.slice(0, 10)" :key="i" class="rp-warning-line">· {{ w }}</div>
@@ -339,7 +337,6 @@ const progressPercent = computed(() => {
   if (p.chaptersTotal > 0) return Math.min(99, Math.round((p.chaptersDone / p.chaptersTotal) * 100))
   return 5
 })
-const blockCount = computed(() => (selfCheck.value?.issues || []).filter(i => i.severity === 'BLOCK').length)
 
 /** 空角色卡。 */
 function emptyCard(): RoleplayCardRequest {
@@ -413,14 +410,11 @@ function applyTask(task: RoleplayWorkspaceImport) {
   if (task.status === 'SUCCEEDED') {
     stopTimers()
     openPreview(task.result)
-    const cardBlocked = isCardBlocked(task.result)
-    if (autoStart.value && task.result && !cardBlocked && !task.savedCharacterId) {
+    if (autoStart.value && task.result && !task.savedCharacterId) {
       if (!autoSaving) {
         autoSaving = true
         saveDraft(true)
       }
-    } else if (autoStart.value && cardBlocked) {
-      ElMessage.warning('自检存在阻断问题，已停留在预览页，请修改后再开始聊天')
     }
     return
   }
@@ -469,19 +463,6 @@ function stopTimers(keepElapsed = false) {
     elapsedTimer = null
   }
   if (!keepElapsed) return
-}
-
-/** 仅角色卡本身的 BLOCK 阻断自动开聊；世界书/arc 的 BLOCK 仅提示，避免误拦角色创建。 */
-function isCardBlocked(result?: RoleplayWorkspacePayload | null): boolean {
-  const check = result?.selfCheck
-  if (!check?.blocked) return false
-  const issues = check.issues || []
-  if (issues.length === 0) return true
-  return issues.some(
-    issue =>
-      String(issue.severity).toUpperCase() === 'BLOCK' &&
-      (/^card/i.test(String(issue.target || '')) || String(issue.target || '').includes('角色卡')),
-  )
 }
 
 /** 进入预览编辑：回填角色卡、世界书、篇章与自检。 */

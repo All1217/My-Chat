@@ -169,4 +169,19 @@ class RoleplayWorkspaceAutoKbServiceTest {
         verify(knowledgeFacade, never()).createKnowledgeBase(anyString(), anyString());
         verify(documentIngestService, never()).acceptLocalFilesWithArcs(anyString(), anyList());
     }
+
+    @Test
+    void shouldDeleteLegacyAutoKbsFromOtherSourcesWithoutMigratingThem() {
+        KnowledgeBaseView other = new KnowledgeBaseView();
+        other.setId("kb_other");
+        other.setName("other-book · chapter010");
+        other.setDescription(RoleplayWorkspaceAutoKbService.OLD_AUTO_KB_DESC_PREFIX + "chapter010");
+        when(knowledgeFacade.listKnowledgeBases()).thenReturn(List.of(other));
+
+        service.bind("rpw_1", manifest, payload, "char_1");
+
+        verify(bindingService, never()).migrateBindingsFromKbs(anyList(), anyString());
+        verify(knowledgeFacade).deleteKnowledgeBase("kb_other");
+        verify(knowledgeFacade).createKnowledgeBase(eq("corpus · 角色知识库"), anyString());
+    }
 }

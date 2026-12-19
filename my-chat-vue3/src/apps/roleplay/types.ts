@@ -198,3 +198,185 @@ export interface RoleplayCreationSaveRequest {
   card: RoleplayCardRequest
   lorebookEntries: RoleplayLorebookEntryRequest[]
 }
+
+/** 目录一键生成：候选集合。 */
+export interface RoleplayWorkspaceCollection {
+  id: string
+  path: string
+  language: string
+  fileCount: number
+  charCount: number
+  chapterCount: number
+  recommended: boolean
+}
+
+/** 目录一键生成：章节预览。 */
+export interface RoleplayWorkspaceChapter {
+  id: string
+  label: string
+  order: number
+  fileCount: number
+  charCount: number
+  extra: boolean
+}
+
+/** 目录一键生成：忽略组。 */
+export interface RoleplayWorkspaceIgnored {
+  reason: string
+  path: string
+  fileCount: number
+  bytes: number
+}
+
+/** 目录预扫描报告。 */
+export interface RoleplayWorkspaceScan {
+  sourcePath: string
+  rootPath: string
+  collections: RoleplayWorkspaceCollection[]
+  selectedCollectionId: string
+  chapters: RoleplayWorkspaceChapter[]
+  ignored: RoleplayWorkspaceIgnored[]
+  stats: {
+    totalFiles: number
+    totalBytes: number
+    selectedFiles: number
+    selectedBytes: number
+    selectedChars: number
+    chapterCount: number
+    ignoredFiles: number
+    ignoredBytes: number
+  }
+  warnings: string[]
+}
+
+/** 生成进度步骤。 */
+export interface RoleplayWorkspaceStep {
+  key: string
+  label: string
+  status: 'PENDING' | 'RUNNING' | 'SUCCEEDED' | 'FAILED' | 'SKIPPED' | string
+  detail: string
+}
+
+/** 生成进度。 */
+export interface RoleplayWorkspaceProgress {
+  phase: string
+  steps: RoleplayWorkspaceStep[]
+  chaptersTotal: number
+  chaptersDone: number
+  mapTotal: number
+  mapDone: number
+  coverageNote: string
+  failedChapters: string[]
+  warnings: string[]
+}
+
+/** 草稿世界书条目（含篇章与来源引用）。 */
+export interface RoleplayWorkspaceLorebookEntry {
+  keys: string[]
+  content: string
+  priority: number
+  position: 'BEFORE_ROLE' | 'AFTER_ROLE' | string
+  enabled: boolean
+  arc: string
+  sourceRefs?: string[]
+}
+
+/** 草稿篇章视图。 */
+export interface RoleplayWorkspaceArc {
+  id: string
+  label: string
+  order: number
+  sourceChapters: string[]
+  summary: string
+  keyState: string
+  knowledgeBoundary: string[]
+  charCount: number
+}
+
+/** Reviewer 问题。 */
+export interface RoleplayWorkspaceReviewIssue {
+  severity: 'WARN' | 'BLOCK' | string
+  target?: string
+  message: string
+  evidenceRefs?: string[]
+  suggestion?: string
+}
+
+/** 生成结果草稿。 */
+export interface RoleplayWorkspacePayload {
+  card: RoleplayCardRequest
+  lorebookEntries: RoleplayWorkspaceLorebookEntry[]
+  arcs: RoleplayWorkspaceArc[]
+  initialArc: string
+  targetCharacter?: string
+  targetCandidates?: string[]
+  selfCheck?: {
+    mode: string
+    totalChars: number
+    sampledChars: number
+    coveragePercent: number
+    failedChapters: string[]
+    warnings: string[]
+    issues: RoleplayWorkspaceReviewIssue[]
+    blocked: boolean
+  }
+  coverage?: {
+    depth: string
+    requestedDepth: string
+    totalChars: number
+    sampledChars: number
+    mapCalls: number
+    totalChunks: number
+    selectedChunks: number
+    failedChunks: number
+    percent: number
+  }
+}
+
+/** 目录一键生成任务。 */
+export interface RoleplayWorkspaceImport {
+  id: string
+  status: 'PENDING' | 'RUNNING' | 'SUCCEEDED' | 'FAILED' | string
+  jobId?: string | null
+  sourcePath: string
+  configJson?: string | null
+  progress?: RoleplayWorkspaceProgress | null
+  result?: RoleplayWorkspacePayload | null
+  errorMessage?: string | null
+  savedCharacterId?: string | null
+  savedSessionId?: string | null
+  createdAt?: string | null
+  finishedAt?: string | null
+  updatedAt?: string | null
+}
+
+/** 目录一键生成保存请求。 */
+export interface RoleplayWorkspaceSaveRequest {
+  card: RoleplayCardRequest
+  lorebookEntries: RoleplayLorebookEntryRequest[]
+  initialArc?: string
+  startSession?: boolean
+  autoKb?: boolean
+}
+
+/** 目录一键生成保存结果。 */
+export interface RoleplayWorkspaceSaveResult {
+  characterId: string
+  sessionId?: string | null
+  initialArc: string
+  kbBindings: RoleplayKnowledgeBinding[]
+  warnings: string[]
+  kbWarnings: string[]
+}
+
+/** 目录一键生成启动请求。 */
+export interface RoleplayWorkspaceStartRequest {
+  path: string
+  collectionId?: string
+  includeExtras?: boolean
+  targetCharacter?: string
+  targetAliases?: string[]
+  depth?: 'auto' | 'quick' | 'standard' | 'deep' | string
+  autoKb?: boolean
+  autoStart?: boolean
+}

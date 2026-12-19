@@ -29,6 +29,8 @@ import org.springframework.util.StringUtils;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.io.InputStream;
+import java.io.File;
+import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
@@ -107,6 +109,45 @@ public class DocumentIngestService {
             accepted.add(acceptOne(kbId.trim(), file));
         }
         return accepted;
+    }
+
+    /**
+     * 服务端本地文件入库（角色扮演自动知识库用）：校验路径、扩展名与单文件上限后复用 {@link #accept}。
+     * 不经过 HTTP Multipart，不修改源文件（acceptOne 会复制到知识库存储）。
+     */
+    public List<DocumentMeta> acceptLocalFiles(String kbId, List<Path> paths) {
+        if (paths == null || paths.isEmpty()) {
+            throw new IllegalArgumentException("请选择文件");
+        }
+        List<MultipartFile> files = new ArrayList<>(paths.size());
+        for (Path raw : paths) {
+            if (raw == null) {
+                throw new IllegalArgumentException("文件路径不能为空");
+            }
+            Path path = raw.toAbsolutePath().normalize();
+            if (!Files.isRegularFile(path)) {
+                throw new IllegalArgumentException("文件不存在：" + path);
+            }
+            String filename = path.getFileName().toString();
+            String ext = extensionOf(filename);
+            if (!ingestProperties.allowedExtSet().contains(ext)) {
+                throw new IllegalArgumentException("不支持的文件类型: " + ext);
+            }
+            long size;
+            try {
+                size = Files.size(path);
+            } catch (IOException exception) {
+                throw new IllegalStateException("读取文件失败：" + filename, exception);
+            }
+            if (size <= 0) {
+                throw new IllegalArgumentException("空文件非法！");
+            }
+            if (size > ingestProperties.maxFileSizeBytes()) {
+                throw new IllegalArgumentException("单文件不能超过 " + ingestProperties.getMaxFileSizeMb() + "MB");
+            }
+            files.add(new LocalPathMultipartFile(path, filename, size));
+        }
+        return accept(kbId, files);
     }
 
     /**
@@ -473,6 +514,59 @@ public class DocumentIngestService {
                     KnowledgeMetadataKeys.FILENAME, filename));
         } catch (JsonProcessingException e) {
             throw new IllegalStateException("序列化入库 payload 失败", e);
+        }
+    }
+
+    /** 把本地 Path 适配成 MultipartFile 供既有 accept/acceptOne 复用，不读取整文件到内存。 */
+    private static final class LocalPathMultipartFile implements MultipartFile {
+        private final Path path;
+        private final String originalFilename;
+        private final long size;
+
+        private LocalPathMultipartFile(Path path, String originalFilename, long size) {
+            this.path = path;
+            this.originalFilename = originalFilename;
+            this.size = size;
+        }
+
+        @Override
+        public String getName() {
+            return "files";
+        }
+
+        @Override
+        public String getOriginalFilename() {
+            return originalFilename;
+        }
+
+        @Override
+        public String getContentType() {
+            return null;
+        }
+
+        @Override
+        public boolean isEmpty() {
+            return size <= 0;
+        }
+
+        @Override
+        public long getSize() {
+            return size;
+        }
+
+        @Override
+        public byte[] getBytes() throws IOException {
+            return Files.readAllBytes(path);
+        }
+
+        @Override
+        public InputStream getInputStream() throws IOException {
+            return Files.newInputStream(path);
+        }
+
+        @Override
+        public void transferTo(File dest) throws IOException, IllegalStateException {
+            Files.copy(path, dest.toPath(), StandardCopyOption.REPLACE_EXISTING);
         }
     }
 

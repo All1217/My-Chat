@@ -311,3 +311,28 @@ agent:
     safety-margin: 512
     scenario-budgets:
       MAIN_CHAT: 24000
+
+# 角色扮演：目录/整本资料一键生成（P1 工作区导入）
+roleplay:
+  workspace:
+    max-files: 3000
+    max-file-mb: 50
+    max-total-chars: 12000000
+    chunk-chars: 30000
+    map-concurrency: 4
+    max-retries: 2
+    call-timeout-seconds: 120
+    job-timeout-seconds: 1800
+    quick-sample-chars: 600000
+    standard-sample-chars: 2500000
+    initial-arc-max-chars: 300000
+    reduce-max-chars: 60000
+    max-arcs: 16
+    max-lorebook-entries: 80
+    depth: auto
+    auto-kb: true
+    review-enabled: true
+    summary-model-id: ""
+    reduce-model-id: ""
+    reviewer-model-id: ""
+    inline: false

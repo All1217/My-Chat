@@ -29,6 +29,11 @@ export const roleplayApp: AppManifest = {
       component: () => import('./views/RoleplayCreationView.vue'),
     },
     {
+      path: 'workspace',
+      name: 'app-roleplay-workspace',
+      component: () => import('./views/RoleplayWorkspaceImportView.vue'),
+    },
+    {
       path: 'character/:characterId',
       name: 'app-roleplay-character',
       component: () => import('./views/RoleplayCharacterView.vue'),

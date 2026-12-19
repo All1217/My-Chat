@@ -128,6 +128,15 @@ export const useNotifyStore = defineStore('notify', () => {
     }
   }
 
+  /** 重新拉取进行中任务：SSE 断线重连/后端重启后用于清掉已失效的本地任务。 */
+  async function refreshActive() {
+    try {
+      activeJobs.value = (await jobsApi.listActive()) ?? []
+    } catch {
+      // 拉取失败保留现有列表，等待下次重试
+    }
+  }
+
   async function connect() {
     bindUnlockGesture()
     if (eventSource) return
@@ -143,16 +152,15 @@ export const useNotifyStore = defineStore('notify', () => {
     })
     eventSource.onopen = () => {
       connected.value = true
+      // SSE 不重放历史；重连后必须重新拉 active/recent，否则后端重启前的任务会永远挂在本地
+      void refreshActive()
+      void loadRecent()
     }
     eventSource.onerror = () => {
       connected.value = false
     }
 
-    try {
-      activeJobs.value = (await jobsApi.listActive()) ?? []
-    } catch {
-      activeJobs.value = []
-    }
+    await refreshActive()
     void loadRecent()
   }
 
@@ -177,6 +185,7 @@ export const useNotifyStore = defineStore('notify', () => {
     connect,
     disconnect,
     loadRecent,
+    refreshActive,
     unlockSound: unlockNotifySound,
     onJobTerminal,
   }

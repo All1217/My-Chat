@@ -91,7 +91,7 @@ const recentJobs = computed(() => {
 async function refreshRecent() {
   recentLoading.value = true
   try {
-    await notifyStore.loadRecent()
+    await Promise.all([notifyStore.refreshActive(), notifyStore.loadRecent()])
   } finally {
     recentLoading.value = false
   }

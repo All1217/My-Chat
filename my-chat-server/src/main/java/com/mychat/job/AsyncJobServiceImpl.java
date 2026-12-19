@@ -156,17 +156,34 @@ public class AsyncJobServiceImpl extends ServiceImpl<AsyncJobMapper, AsyncJob> i
      */
     @Override
     public int failStaleJobs(Duration olderThan) {
-        LocalDateTime cutoff = LocalDateTime.now().minus(olderThan);
+        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime cutoff = now.minus(olderThan);
+        // updated_at 为空的旧数据也要能被回收（原逻辑只比较 < cutoff，NULL 永远不会命中）
+        LambdaQueryWrapper<AsyncJob> query = new LambdaQueryWrapper<>();
+        query.in(AsyncJob::getStatus, AsyncJob.STATUS_PENDING, AsyncJob.STATUS_RUNNING)
+                .and(w -> w.isNull(AsyncJob::getUpdatedAt).or().lt(AsyncJob::getUpdatedAt, cutoff));
+        List<AsyncJob> staleRows = asyncJobMapper.selectList(query);
+        if (staleRows == null || staleRows.isEmpty()) {
+            return 0;
+        }
         LambdaUpdateWrapper<AsyncJob> wrapper = new LambdaUpdateWrapper<>();
         wrapper.in(AsyncJob::getStatus, AsyncJob.STATUS_PENDING, AsyncJob.STATUS_RUNNING)
-                .lt(AsyncJob::getUpdatedAt, cutoff)
+                .and(w -> w.isNull(AsyncJob::getUpdatedAt).or().lt(AsyncJob::getUpdatedAt, cutoff))
                 .set(AsyncJob::getStatus, AsyncJob.STATUS_FAILED)
                 .set(AsyncJob::getErrorMessage, "任务超时未完成（进程重启或卡住）")
-                .set(AsyncJob::getFinishedAt, LocalDateTime.now())
-                .set(AsyncJob::getUpdatedAt, LocalDateTime.now());
+                .set(AsyncJob::getFinishedAt, now)
+                .set(AsyncJob::getUpdatedAt, now);
         int n = asyncJobMapper.update(null, wrapper);
         if (n > 0) {
             log.warn("已将 {} 条过期任务标为 FAILED cutoff={}", n, cutoff);
+            // 通知前端把任务从「进行中」移除（SSE 只推增量，重连/轮询兜底在前端）
+            for (AsyncJob row : staleRows) {
+                row.setStatus(AsyncJob.STATUS_FAILED);
+                row.setErrorMessage("任务超时未完成（进程重启或卡住）");
+                row.setFinishedAt(now);
+                row.setUpdatedAt(now);
+                jobEventHub.emit(AsyncJobMapperSupport.toVo(row));
+            }
         }
         return n;
     }

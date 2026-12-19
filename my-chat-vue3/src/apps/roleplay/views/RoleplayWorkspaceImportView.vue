@@ -413,12 +413,13 @@ function applyTask(task: RoleplayWorkspaceImport) {
   if (task.status === 'SUCCEEDED') {
     stopTimers()
     openPreview(task.result)
-    if (autoStart.value && task.result && !task.result.selfCheck?.blocked && !task.savedCharacterId) {
+    const cardBlocked = isCardBlocked(task.result)
+    if (autoStart.value && task.result && !cardBlocked && !task.savedCharacterId) {
       if (!autoSaving) {
         autoSaving = true
         saveDraft(true)
       }
-    } else if (autoStart.value && task.result?.selfCheck?.blocked) {
+    } else if (autoStart.value && cardBlocked) {
       ElMessage.warning('自检存在阻断问题，已停留在预览页，请修改后再开始聊天')
     }
     return
@@ -468,6 +469,19 @@ function stopTimers(keepElapsed = false) {
     elapsedTimer = null
   }
   if (!keepElapsed) return
+}
+
+/** 仅角色卡本身的 BLOCK 阻断自动开聊；世界书/arc 的 BLOCK 仅提示，避免误拦角色创建。 */
+function isCardBlocked(result?: RoleplayWorkspacePayload | null): boolean {
+  const check = result?.selfCheck
+  if (!check?.blocked) return false
+  const issues = check.issues || []
+  if (issues.length === 0) return true
+  return issues.some(
+    issue =>
+      String(issue.severity).toUpperCase() === 'BLOCK' &&
+      (/^card/i.test(String(issue.target || '')) || String(issue.target || '').includes('角色卡')),
+  )
 }
 
 /** 进入预览编辑：回填角色卡、世界书、篇章与自检。 */

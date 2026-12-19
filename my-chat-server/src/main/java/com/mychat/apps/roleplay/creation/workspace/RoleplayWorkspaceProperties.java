@@ -31,8 +31,8 @@ public class RoleplayWorkspaceProperties {
     /** 结构化抽取专用输出上限（与聊天思考模式隔离，避免 8192 被思考耗尽）。 */
     private int structuredMaxTokens = 16384;
 
-    /** E2 世界书分批：每批覆盖的 arc 数量。 */
-    private int lorebookBatchArcs = 3;
+    /** E2 世界书分批：每批覆盖的 arc 数量（默认 1，隔离篇章边界，避免后续篇章内容串入早期 arc）。 */
+    private int lorebookBatchArcs = 1;
 
     /** 单节点最大重试次数（总尝试 = maxRetries + 1）。 */
     private int maxRetries = 2;

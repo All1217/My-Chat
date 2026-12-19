@@ -160,7 +160,7 @@ public class RoleplayWorkspaceValidateService {
                 selfCheck, coverage);
     }
 
-    /** 合并 Reviewer 问题；任一 BLOCK 则标记 blocked（前端不自动开聊）。 */
+    /** 合并 Reviewer 问题；仅角色卡 BLOCK 标记 blocked（前端不自动开聊），世界书/arc 的 BLOCK 自动降级为 WARN。 */
     public RoleplayWorkspacePayload applyReview(RoleplayWorkspacePayload draft,
                                                 List<RoleplayWorkspacePayload.ReviewIssue> issues) {
         List<RoleplayWorkspacePayload.ReviewIssue> clean = new ArrayList<>();
@@ -170,14 +170,19 @@ public class RoleplayWorkspaceValidateService {
                     continue;
                 }
                 String severity = "BLOCK".equalsIgnoreCase(issue.severity()) ? "BLOCK" : "WARN";
+                String target = trim(issue.target(), 80);
+                // 仅角色卡本身的硬性问题阻断自动开聊；世界书/arc 问题降级为 WARN，由用户预览决定是否修改
+                if ("BLOCK".equals(severity) && !isCardTarget(target)) {
+                    severity = "WARN";
+                }
                 clean.add(new RoleplayWorkspacePayload.ReviewIssue(
-                        severity, trim(issue.target(), 80), trim(issue.message(), 500),
+                        severity, target, trim(issue.message(), 500),
                         issue.evidenceRefs() == null ? List.of()
                                 : issue.evidenceRefs().stream().filter(StringUtils::hasText).limit(10).toList(),
                         trim(issue.suggestion(), 400)));
             }
         }
-        boolean blocked = clean.stream().anyMatch(i -> "BLOCK".equals(i.severity()));
+        boolean blocked = clean.stream().anyMatch(i -> "BLOCK".equals(i.severity()) && isCardTarget(i.target()));
         RoleplayWorkspacePayload.SelfCheck old = draft.selfCheck();
         RoleplayWorkspacePayload.SelfCheck selfCheck = old == null
                 ? new RoleplayWorkspacePayload.SelfCheck("", 0, 0, 0, List.of(), List.of(), clean, blocked)
@@ -186,6 +191,15 @@ public class RoleplayWorkspaceValidateService {
         return new RoleplayWorkspacePayload(draft.card(), draft.lorebookEntries(), draft.arcs(),
                 draft.initialArc(), draft.targetCharacter(), draft.targetCandidates(), selfCheck,
                 draft.coverage());
+    }
+
+    /** 审核问题是否针对角色卡本身。 */
+    private boolean isCardTarget(String target) {
+        if (target == null) {
+            return false;
+        }
+        String normalized = target.trim().toLowerCase(java.util.Locale.ROOT);
+        return normalized.startsWith("card") || normalized.contains("角色卡");
     }
 
     /** 仅保留合法且无重复的关键词。 */

@@ -322,7 +322,7 @@ roleplay:
     map-concurrency: 4
     global-llm-concurrency: 4
     structured-max-tokens: 16384
-    lorebook-batch-arcs: 3
+    lorebook-batch-arcs: 1
     max-retries: 2
     call-timeout-seconds: 120
     job-timeout-seconds: 1800

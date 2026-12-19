@@ -123,6 +123,23 @@ class RoleplayWorkspaceValidateServiceTest {
     }
 
     @Test
+    void shouldDowngradeWorldbookBlockToWarnWithoutBlockingCardCreation() {
+        RoleplayWorkspacePayload validated = service.validate(raw(List.of()), content, manifest,
+                sampling, List.of(), List.of());
+
+        RoleplayWorkspacePayload reviewed = service.applyReview(validated, List.of(
+                new RoleplayWorkspacePayload.ReviewIssue("BLOCK", "worldbook",
+                        "条目[roswall-relation]出现无依据的后续设定", List.of("worldbook:roswall-relation"),
+                        "删除或改为未出场"),
+                new RoleplayWorkspacePayload.ReviewIssue("BLOCK", "arc",
+                        "arc=chapter010 条目疑似越界", List.of("arc:chapter010"), "检查篇章")));
+
+        assertThat(reviewed.selfCheck().issues()).hasSize(2)
+                .allMatch(issue -> "WARN".equals(issue.severity()));
+        assertThat(reviewed.selfCheck().blocked()).isFalse();
+    }
+
+    @Test
     void shouldPickFallbackArcWhenInitialArcInvalid() {
         RoleplayWorkspacePayload input = new RoleplayWorkspacePayload(
                 card(), List.of(),

@@ -272,11 +272,11 @@ public class RoleplayWorkspaceOrchestrator {
                 tracker.setStep("review", "RUNNING", "独立校验");
                 saveProgress(importId, row, tracker);
                 try {
-                    String reviewHash = hash(RoleplayWorkspaceSynthesizeService.PROMPT_VERSION + "|review|"
+                    String reviewHash = hash(RoleplayWorkspaceSynthesizeService.REVIEW_PROMPT_VERSION + "|review|"
                             + cardHash + "|" + loreHash);
                     final RoleplayWorkspacePayload reviewTarget = validated;
                     RoleplayWorkspaceSynthesisPayload.ReviewResult reviewResult = callWithCheckpoint(
-                            importId, "review", RoleplayWorkspaceSynthesizeService.PROMPT_VERSION,
+                            importId, "review", RoleplayWorkspaceSynthesizeService.REVIEW_PROMPT_VERSION,
                             reviewHash, RoleplayWorkspaceSynthesisPayload.ReviewResult.class,
                             () -> {
                                 RoleplayWorkspaceSynthesisPayload.ReviewResult r =

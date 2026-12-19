@@ -10,6 +10,7 @@ import com.mychat.entity.po.AsyncJob;
 import com.mychat.job.AsyncJobService;
 import com.mychat.vo.AsyncJobVO;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 
@@ -46,7 +47,7 @@ public class RoleplayWorkspaceImportService {
                                           RoleplayWorkspaceSaveTxService saveTxService,
                                           RoleplayWorkspaceAutoKbService autoKbService,
                                           RoleplayKnowledgeBindingService bindingService,
-                                          AsyncJobService asyncJobService,
+                                          @Lazy AsyncJobService asyncJobService,
                                           RoleplayWorkspaceProperties properties,
                                           ObjectMapper objectMapper) {
         this.importMapper = importMapper;

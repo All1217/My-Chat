@@ -53,6 +53,11 @@ public class ChatClientRegistry {
         return current().workflow;
     }
 
+    /** 当前默认的轻量工具客户端：不挂工具/记忆/思考披露，供 Query 改写等内部调用。 */
+    public ChatClient utility() {
+        return current().utility;
+    }
+
     /**
      * 指定模型 id 的编排客户端；空 id、未找到或已停用时回落默认模型。
      * <p>
@@ -109,7 +114,8 @@ public class ChatClientRegistry {
                     key,
                     assembler.tool(chatModel),
                     assembler.rag(chatModel),
-                    assembler.workflow(chatModel));
+                    assembler.workflow(chatModel),
+                    assembler.utility(chatModel));
             cached = created;
             if (defaultModel != null) {
                 log.info("已按默认模型重建 ChatClient: name={} modelId={}",
@@ -135,6 +141,7 @@ public class ChatClientRegistry {
     }
 
     /** 一组与某模型 id 绑定的三个 Client。 */
-    private record Cached(String modelId, ChatClient tool, ChatClient rag, ChatClient workflow) {
+    private record Cached(String modelId, ChatClient tool, ChatClient rag, ChatClient workflow,
+                          ChatClient utility) {
     }
 }

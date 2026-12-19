@@ -43,4 +43,10 @@ public class AiConfiguration {
     public ChatClient agentWorkflowChatClient(ChatClientRegistry registry) {
         return new DelegatingChatClient(registry::workflow);
     }
+
+    /** 轻量工具客户端：无工具/记忆/思考披露，供 Query 改写等内部调用。 */
+    @Bean
+    public ChatClient agentUtilityChatClient(ChatClientRegistry registry) {
+        return new DelegatingChatClient(registry::utility);
+    }
 }

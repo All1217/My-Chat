@@ -11,6 +11,7 @@ import org.springframework.ai.chat.client.ChatClient;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.RETURNS_DEEP_STUBS;
 import static org.mockito.Mockito.mock;
@@ -87,7 +88,7 @@ class LlmQueryRewriterTest {
 
     @Test
     void modelExceptionFallsBack() {
-        when(chatClient.prompt().system(anyString()).user(anyString()).call().content())
+        when(chatClient.prompt().system(anyString()).user(anyString()).options(any()).call().content())
                 .thenThrow(new RuntimeException("timeout"));
         QueryRewriteResult error = rewriter.rewrite(request("原问题", "rewrite", null));
         assertTrue(error.fallback());
@@ -97,15 +98,34 @@ class LlmQueryRewriterTest {
 
     @Test
     void multiQueryWithoutNewVariantsFallsBack() {
-        when(chatClient.prompt().system(anyString()).user(anyString()).call().content())
+        when(chatClient.prompt().system(anyString()).user(anyString()).options(any()).call().content())
                 .thenReturn("{\"queries\":[\"原问题\"]}");
         QueryRewriteResult onlyOriginal = rewriter.rewrite(request("原问题", "multi_query", 3));
         assertTrue(onlyOriginal.fallback());
         assertEquals(java.util.List.of("原问题"), onlyOriginal.queries());
     }
 
+    @Test
+    void slowModelTimesOutAndFallsBack() {
+        when(chatClient.prompt().system(anyString()).user(anyString()).options(any()).call().content())
+                .thenAnswer(invocation -> {
+                    Thread.sleep(500);
+                    return "{\"queries\":[\"慢查询结果\"]}";
+                });
+        LlmQueryRewriter shortTimeout = new LlmQueryRewriter(chatClient, new ObjectMapper(), 50);
+
+        long start = System.nanoTime();
+        QueryRewriteResult result = shortTimeout.rewrite(request("原问题", "rewrite", null));
+        long elapsedMs = (System.nanoTime() - start) / 1_000_000;
+
+        assertTrue(result.fallback());
+        assertEquals(java.util.List.of("原问题"), result.queries());
+        assertTrue(result.error().contains("超时"));
+        assertTrue(elapsedMs < 400, "超时应快速回退，实际耗时 " + elapsedMs + "ms");
+    }
+
     private void stubModel(String content) {
-        when(chatClient.prompt().system(anyString()).user(anyString()).call().content())
+        when(chatClient.prompt().system(anyString()).user(anyString()).options(any()).call().content())
                 .thenReturn(content);
     }
 

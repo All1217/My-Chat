@@ -60,6 +60,9 @@ public class RagEvalRun {
     @TableField("multi_query_count")
     private Integer multiQueryCount;
 
+    @TableField("query_fallback_count")
+    private Integer queryFallbackCount;
+
     @TableField("recall_at_k")
     private Double recallAtK;
 

@@ -27,6 +27,7 @@ import com.mychat.service.knowledge.api.RagEvalCaseView;
 import com.mychat.service.knowledge.api.RagEvalExpectedChunk;
 import com.mychat.service.knowledge.api.RagEvalImportResultView;
 import com.mychat.service.knowledge.api.RagEvalRunCompareView;
+import com.mychat.service.knowledge.api.RagEvalRunDetailView;
 import com.mychat.service.knowledge.api.RagEvalRunSummaryView;
 import com.mychat.service.knowledge.api.RetrievalHit;
 import com.mychat.service.knowledge.api.RetrievalResult;
@@ -260,6 +261,7 @@ class RagEvaluationServiceTest {
         assertEquals(3, snapshot.get("multiQueryCount"));
         assertEquals("rewrite", view.getQueryMode());
         assertEquals(3, view.getMultiQueryCount());
+        assertEquals(0, view.getQueryFallbackCount());
         verify(runMapper).update(isNull(), any());
     }
 
@@ -403,6 +405,36 @@ class RagEvaluationServiceTest {
         verify(knowledgeFacade).retrieve(captor.capture());
         assertEquals("multi_query", captor.getValue().getQueryMode());
         assertEquals(4, captor.getValue().getMultiQueryCount());
+    }
+
+    /** 执行评估时记录单题回退/实际查询，并聚合运行级回退题数。 */
+    @Test
+    void executeRunRecordsRewriteFallbackAndEffectiveQueries() {
+        RagEvalRun run = run("run-1", "kb-1", "PENDING", 5, 0.5);
+        run.setQueryMode("multi_query");
+        run.setMultiQueryCount(4);
+        when(runMapper.selectById("run-1")).thenReturn(run);
+        when(caseMapper.selectList(any())).thenReturn(List.of(evalCase("case-1", "问题一", "chunk-a")));
+        RetrievalResult retrieval = retrievalResult(hit("chunk-a"));
+        retrieval.setRewriteFallback(true);
+        retrieval.setEffectiveQueries(List.of("问题一"));
+        when(knowledgeFacade.retrieve(any())).thenReturn(retrieval);
+
+        service.executeRun("run-1");
+
+        ArgumentCaptor<RagEvalCaseResult> rowCaptor = ArgumentCaptor.forClass(RagEvalCaseResult.class);
+        verify(resultMapper).insert(rowCaptor.capture());
+        RagEvalCaseResult row = rowCaptor.getValue();
+        assertTrue(Boolean.TRUE.equals(row.getRewriteFallback()));
+        assertEquals(List.of("问题一"), row.getEffectiveQueries());
+        assertEquals(1, run.getQueryFallbackCount());
+
+        when(resultMapper.selectList(any())).thenReturn(List.of(row));
+        RagEvalRunDetailView detail = service.getRun("run-1");
+        assertEquals(1, detail.getRun().getQueryFallbackCount());
+        assertEquals(1, detail.getResults().size());
+        assertTrue(detail.getResults().get(0).isRewriteFallback());
+        assertEquals(List.of("问题一"), detail.getResults().get(0).getEffectiveQueries());
     }
 
     /** 检索异常时运行标 FAILED 并写入错误，抛出异常给异步调度器。 */

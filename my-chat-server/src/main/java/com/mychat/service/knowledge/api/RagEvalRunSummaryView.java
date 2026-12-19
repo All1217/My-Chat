@@ -22,6 +22,7 @@ public class RagEvalRunSummaryView {
     private int caseCount;
     private String queryMode;
     private int multiQueryCount;
+    private int queryFallbackCount;
     private Double recallAtK;
     private Double precisionAtK;
     private Double mrr;

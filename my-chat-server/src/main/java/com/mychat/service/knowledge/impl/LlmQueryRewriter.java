@@ -10,6 +10,8 @@ import com.mychat.service.knowledge.api.RetrievalRequest;
 import com.mychat.service.knowledge.api.spi.QueryRewriter;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.ai.chat.client.ChatClient;
+import org.springframework.ai.openai.OpenAiChatOptions;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
@@ -19,6 +21,12 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 
 /**
  * 基于现有默认编排模型实现 Query 改写与 Multi-Query 生成；任何失败均回退原问题。
@@ -28,6 +36,13 @@ import java.util.Set;
 public class LlmQueryRewriter implements QueryRewriter {
 
     private static final int MAX_GENERATED_QUERIES = KnowledgeBaseSettings.MAX_MULTI_QUERY_COUNT;
+    private static final long DEFAULT_TIMEOUT_MS = 8_000L;
+    private static final int MAX_OUTPUT_TOKENS = 512;
+    private static final ExecutorService REWRITE_EXECUTOR = Executors.newCachedThreadPool(runnable -> {
+        Thread thread = new Thread(runnable, "rag-query-rewrite");
+        thread.setDaemon(true);
+        return thread;
+    });
 
     private static final String REWRITE_SYSTEM = """
             你是 RAG 检索的查询改写器。只把用户问题改写为一条更适合知识库向量检索的查询：
@@ -45,13 +60,21 @@ public class LlmQueryRewriter implements QueryRewriter {
 
     private final ChatClient chatClient;
     private final ObjectMapper objectMapper;
+    private final long timeoutMs;
 
-    /** 注入无工具的编排客户端与 JSON 解析器。 */
+    /** 生产构造：注入轻量工具客户端与 JSON 解析器，使用默认 8s 超时。 */
+    @Autowired
     public LlmQueryRewriter(
-            @Qualifier("agentWorkflowChatClient") ChatClient chatClient,
+            @Qualifier("agentUtilityChatClient") ChatClient chatClient,
             ObjectMapper objectMapper) {
+        this(chatClient, objectMapper, DEFAULT_TIMEOUT_MS);
+    }
+
+    /** 测试构造：允许缩短超时验证回退。 */
+    LlmQueryRewriter(ChatClient chatClient, ObjectMapper objectMapper, long timeoutMs) {
         this.chatClient = chatClient;
         this.objectMapper = objectMapper;
+        this.timeoutMs = timeoutMs;
     }
 
     /** 按请求模式生成实际执行查询；off 不调用模型，异常统一回退原问题。 */
@@ -67,11 +90,7 @@ public class LlmQueryRewriter implements QueryRewriter {
         }
         int count = normalizeCount(request.getMultiQueryCount());
         try {
-            String raw = chatClient.prompt()
-                    .system(mode == QueryRewriteMode.REWRITE ? REWRITE_SYSTEM : MULTI_QUERY_SYSTEM)
-                    .user(buildUserPrompt(original, mode, count))
-                    .call()
-                    .content();
+            String raw = callModelWithTimeout(mode, original, count);
             List<String> generated = parseQueries(raw);
             if (generated.isEmpty()) {
                 return fallback(mode, original, "模型返回空查询");
@@ -99,6 +118,30 @@ public class LlmQueryRewriter implements QueryRewriter {
             log.warn("Query 改写失败，回退原问题 mode={} error={}", mode.wireValue(),
                     truncate(exception.getMessage(), 200));
             return fallback(mode, original, exception.getMessage());
+        }
+    }
+
+    /** 在独立线程执行模型调用并施加超时上限，超时后中断并回退原问题。 */
+    private String callModelWithTimeout(QueryRewriteMode mode, String original, int count)
+            throws Exception {
+        Future<String> future = REWRITE_EXECUTOR.submit(() -> chatClient.prompt()
+                .system(mode == QueryRewriteMode.REWRITE ? REWRITE_SYSTEM : MULTI_QUERY_SYSTEM)
+                .user(buildUserPrompt(original, mode, count))
+                .options(OpenAiChatOptions.builder().maxTokens(MAX_OUTPUT_TOKENS))
+                .call()
+                .content());
+        try {
+            return future.get(timeoutMs, TimeUnit.MILLISECONDS);
+        } catch (TimeoutException exception) {
+            future.cancel(true);
+            throw new IllegalStateException("查询改写超时(" + timeoutMs + "ms)", exception);
+        } catch (InterruptedException exception) {
+            future.cancel(true);
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("查询改写被中断", exception);
+        } catch (ExecutionException exception) {
+            Throwable cause = exception.getCause() == null ? exception : exception.getCause();
+            throw new IllegalStateException(cause.getMessage() == null ? "查询改写失败" : cause.getMessage(), cause);
         }
     }
 

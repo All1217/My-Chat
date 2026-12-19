@@ -75,6 +75,7 @@ export interface RagEvalRunSummary {
   similarityThreshold: number
   queryMode?: string | null
   multiQueryCount?: number | null
+  queryFallbackCount?: number | null
   metricVersion?: string | null
   caseCount: number
   recallAtK?: number | null
@@ -114,6 +115,8 @@ export interface RagEvalCaseResult {
   hitCount: number
   matchedChunkIds: string[]
   missedChunkIds: string[]
+  rewriteFallback?: boolean
+  effectiveQueries?: string[]
   recallAtK: number
   precisionAtK: number
   reciprocalRank: number

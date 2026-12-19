@@ -45,6 +45,10 @@ class KnowledgeBaseSettingsTest {
     @Test
     void queryOptionsValidation() {
         assertDoesNotThrow(() -> KnowledgeBaseSettings.validateQueryOptions("multi_query", 5));
+        assertEquals("rewrite",
+                KnowledgeBaseSettings.validateQueryOptions("  ", 3).wireValue());
+        assertEquals("rewrite",
+                KnowledgeBaseSettings.validateQueryOptions(" REWRITE ", 3).wireValue());
         assertThrows(IllegalArgumentException.class,
                 () -> KnowledgeBaseSettings.validateQueryOptions("bad", 3));
         assertThrows(IllegalArgumentException.class,

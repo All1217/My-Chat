@@ -54,6 +54,12 @@ public class RagEvalCaseResult {
     @TableField(value = "missed_chunk_ids", typeHandler = JsonbListTypeHandler.class)
     private List<Object> missedChunkIds;
 
+    @TableField("rewrite_fallback")
+    private Boolean rewriteFallback;
+
+    @TableField(value = "effective_queries", typeHandler = JsonbListTypeHandler.class)
+    private List<Object> effectiveQueries;
+
     @TableField("recall_at_k")
     private Double recallAtK;
 

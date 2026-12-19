@@ -121,4 +121,11 @@ public class ChatClientAssembler {
                 .defaultAdvisors(REASONING_ADVISOR)
                 .build();
     }
+
+    /** 工具型内部调用（如 Query 改写）：无工具、无会话记忆、不挂思考披露 Advisor。 */
+    public ChatClient utility(ChatModel model) {
+        return ChatClient.builder(model)
+                .defaultAdvisors(new SimpleLoggerAdvisor())
+                .build();
+    }
 }

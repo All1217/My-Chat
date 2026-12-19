@@ -150,6 +150,9 @@
               {{ queryModeLabel(row.queryMode) }}
               <span v-if="row.queryMode === 'multi_query'"> · 变体 {{ row.multiQueryCount ?? 3 }}</span>
             </div>
+            <div v-if="(row.queryFallbackCount ?? 0) > 0" class="param-fallback">
+              改写回退 {{ row.queryFallbackCount }} 题
+            </div>
           </template>
         </el-table-column>
         <el-table-column prop="caseCount" label="用例数" width="68" />
@@ -248,6 +251,8 @@
               <template v-if="currentRun.run.queryMode === 'multi_query'">
                 · 变体数 {{ currentRun.run.multiQueryCount ?? 3 }}
               </template>
+              <el-tag v-if="(currentRun.run.queryFallbackCount ?? 0) > 0" type="warning" size="small"
+                class="fallback-tag">改写回退 {{ currentRun.run.queryFallbackCount }} 题</el-tag>
             </div>
             <div><span>策略</span>{{ currentRun.run.strategyId || 'vector' }} · scope={{ currentRun.configSnapshot.scope || 'vector' }}</div>
             <div><span>指标版本</span>{{ currentRun.run.metricVersion || 'rag-eval-v1' }} · 用例 {{ currentRun.run.caseCount }}</div>
@@ -269,6 +274,13 @@
                       :type="row.matchedChunkIds.includes(chunk.chunkId) ? 'success' : 'danger'">
                       {{ chunk.filename || chunk.documentId || chunk.chunkId }} #{{ (chunk.position ?? 0) + 1 }}
                       {{ row.matchedChunkIds.includes(chunk.chunkId) ? '（命中）' : '（遗漏）' }}
+                    </el-tag>
+                  </div>
+                  <div class="expected-row">
+                    <span class="control-label">实际检索查询：</span>
+                    <el-tag v-if="row.rewriteFallback" size="small" type="warning">改写失败已回退</el-tag>
+                    <el-tag v-for="(q, qIdx) in (row.effectiveQueries ?? [])" :key="qIdx" size="small" type="info">
+                      {{ q }}
                     </el-tag>
                   </div>
                   <div v-if="row.hits.length === 0" class="empty-tip">无命中片段</div>
@@ -434,7 +446,8 @@ function formatTime(value: string | null | undefined) {
 function runLabel(run: RagEvalRunSummary) {
   const mode = queryModeLabel(run.queryMode)
   const count = run.queryMode === 'multi_query' ? `(${run.multiQueryCount ?? 3})` : ''
-  return `${formatTime(run.createdAt)} · topK ${run.topK} / 阈值 ${run.similarityThreshold} · ${mode}${count}`
+  const fallback = (run.queryFallbackCount ?? 0) > 0 ? ` · 回退 ${run.queryFallbackCount}` : ''
+  return `${formatTime(run.createdAt)} · topK ${run.topK} / 阈值 ${run.similarityThreshold} · ${mode}${count}${fallback}`
 }
 
 /** 查询优化模式中文标签。 */
@@ -927,6 +940,16 @@ onUnmounted(() => {
   font-size: 11px;
   color: #909399;
   line-height: 1.4;
+}
+
+.param-fallback {
+  font-size: 11px;
+  color: #e6a23c;
+  line-height: 1.4;
+}
+
+.fallback-tag {
+  margin-left: 6px;
 }
 
 .run-alert {

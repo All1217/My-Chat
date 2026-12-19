@@ -122,7 +122,7 @@ public class KnowledgeRetrievalService {
                 kbId, topK, threshold, mode.wireValue(), queryCount,
                 result.getEffectiveQueries(), result.isRewriteFallback(), hits.size());
 
-        // 组装响应：回显实际使用的 topK 与阈值，命中保持向量返回顺序
+        // 组装响应：回显实际使用的 topK/阈值/查询优化参数与有效查询
         RetrieveTestResponse response = new RetrieveTestResponse();
         response.setKbId(kbId);
         response.setTopK(topK);

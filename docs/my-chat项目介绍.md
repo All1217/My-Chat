@@ -134,7 +134,7 @@ flowchart LR
   subgraph HOST["阿里云 CentOS 7.9 · 2C4G · /data/my-chat"]
     NG["nginx<br/>静态资源 + /rag 反代"]
     APP["my-chat-app<br/>Spring Boot 4 / JDK 25"]
-    PG[("PostgreSQL<br/>pgvector · Flyway V1–V29")]
+    PG[("PostgreSQL<br/>pgvector · Flyway V1–V30")]
     CR["mcp-crawler<br/>Python FastMCP :8103"]
     JEN["Jenkins<br/>Build Now"]
     OPS["Dozzle :8888<br/>Adminer :8889"]
@@ -165,7 +165,7 @@ flowchart LR
 - **一套 Runtime 多场景**：主聊天、股市分析、角色扮演、模拟炒股都通过 `AgentScenarioProfile` 注册动作 / 工具 / 预算，差异不进 Runtime 的 `switch`。
 - **RAG 与工作区并列**：`retrieve_kb` 走知识库（PGVector），`file` / `shell` 走会话工作目录；两者可在同一轮同时使用。
 - **异步任务独立成线**：知识库入库、paper 五条工作流都经 `AsyncJobService` 落库并后台执行，`JobEventHub` 用 SSE 把状态推给浏览器；任务表只管调度，`agent_run` 管语义执行。
-- **存储边界**：业务会话 / 知识库 / 任务 / Runtime / 模拟炒股 / RAG 评估分属不同表组，统一由 Flyway V1–V29 管理；向量在 `vector_store` / `document_chunk`。
+- **存储边界**：业务会话 / 知识库 / 任务 / Runtime / 模拟炒股 / RAG 评估分属不同表组，统一由 Flyway V1–V30 管理；向量在 `vector_store` / `document_chunk`。
 - **外部依赖可降级**：MCP 惰性握手、单连接失败只跳过；搜索按 Exa → Bocha → Tavily → DuckDuckGo 兜底；评估邮件未配 SMTP 时返回 `SKIPPED`。
 - **部署**：云上 nginx 暴露 80，app 只走内网 8100，crawler 只内网 8103；Jenkins 串行 build 后 `docker compose up -d`；Dozzle / Adminer 仅本机端口，经 SSH 隧道访问。
 
@@ -1588,12 +1588,12 @@ Profile 白名单与动作工具子集取交集。模拟炒股 Agent 不注册�
 
 ## 召回测试
 
-对齐 Dify「检索测试」、FastGPT「搜索测试」：给**知识库配置者**看命中片段和分数，不进聊天、不调 LLM。**2026-11 已实现**：`POST /ai/knowledge-base/documents/retrieve-test` + `KnowledgeStore.vue` 的「召回测试」面板。
+对齐 Dify「检索测试」、FastGPT「搜索测试」：给**知识库配置者**看命中片段和分数，不进聊天、不调用回答模型（可选 Query 改写/Multi-Query 会调用一次查询改写模型）。**2026-11 已实现**：`POST /ai/knowledge-base/documents/retrieve-test` + `KnowledgeStore.vue` 的「召回测试」面板。
 
 ### 边界（贴市场、不膨胀）
 
 - **做**：选中知识库 → 输入模拟问题 → 列出片段正文、分数、来源文件名；可用该库已保存的 topK/阈值/查询优化模式，或在测试页临时改这些参数（不写库，对应 Dify「仅当前测试生效」）。
-- **不做**：检索历史表、混合检索/Rerank、父子分段、新路由、改 `V1__init_common_schema.sql`（无新表无新列）。
+- **不做**：检索历史表、混合检索/Rerank、父子分段、新路由、改 `V1__init_common_schema.sql`（仅 V29 追加知识库查询优化配置列）。
 
 ### 流程
 
@@ -1648,7 +1648,7 @@ sequenceDiagram
 
 ## RAG Query 改写与 Multi-Query
 
-Query 侧优化机制（**2026-12 新增**，Flyway `V29__rag_query_rewrite.sql`）：在向量检索前用现有默认编排模型改写问题或生成多角度变体，提升口语化问题的召回覆盖，并接入知识库设置、召回测试与 RAG 评估。
+Query 侧优化机制（**2026-12 新增**，Flyway `V29__rag_query_rewrite.sql` + `V30__rag_eval_query_fallback.sql`）：在向量检索前用现有默认编排模型改写问题或生成多角度变体，提升口语化问题的召回覆盖，并接入知识库设置、召回测试与 RAG 评估。
 
 ### 模式与配置
 
@@ -1656,7 +1656,7 @@ Query 侧优化机制（**2026-12 新增**，Flyway `V29__rag_query_rewrite.sql`
 - `rewrite`：LLM 将原问题改写为一条更贴近知识库用语的查询，再执行检索；**知识库默认模式**。
 - `multi_query`：LLM 生成 N 条不同角度查询（N 默认 3、范围 1–5），实际执行「原问题 + N 条去重变体」；各路分别检索后按 RRF 融合去重，再取 topK。
 - `knowledge_base` 新增 `query_mode`（默认 `rewrite`）与 `multi_query_count`（默认 3）；知识库设置弹窗可修改，聊天检索自动使用该库配置。
-- 召回测试与评估看板默认读取知识库配置，并支持单次临时覆盖（不写库）；`rag_eval_run` 新增 `query_mode`/`multi_query_count` 快照字段并在历史/详情/对比中展示。
+- 召回测试与评估看板默认读取知识库配置，并支持单次临时覆盖（不写库）；`rag_eval_run` 新增 `query_mode`/`multi_query_count`/`query_fallback_count` 快照字段并在历史/详情/对比中展示；`rag_eval_case_result` 记录 `rewrite_fallback` 与 `effective_queries`，回退运行会明确标记，避免被误读为真实改写效果。
 
 ### 检索流程与融合口径
 
@@ -1673,7 +1673,7 @@ flowchart LR
 
 - 多路结果按 `chunkId` 去重（缺失时用 `documentId + "#" + text` 兜底）；RRF 公式 `Σ 1/(60 + rank_i)`，同分按最大原始相似度降序与首次出现顺序排序。
 - 融合后命中 `score` 保留出现过的最大原始相似度，新增 `fusionScore` 记录 RRF 分；重排后统一重新编号 `rank=1..n` 并截断 topK。
-- 改写失败（LLM 超时/异常/空响应/非法 JSON/无有效变体）自动回退原问题，`rewriteFallback=true` 并通过日志记录；不中断检索或评估。
+- 改写失败（LLM 超时/异常/空响应/非法 JSON/无有效变体）自动回退原问题，`rewriteFallback=true` 并通过日志记录；不中断检索或评估。改写调用使用独立轻量客户端、8s 超时与 512 token 输出上限。
 - 相关代码：`QueryRewriteMode`、`QueryRewriter` SPI、`LlmQueryRewriter`、`NoopQueryRewriter`、`DefaultRetrievalPipeline`、`KnowledgeRetrievalService`、`RagEvaluationService`；前端 `KnowledgeStore.vue` 设置/召回测试与 `RagEvaluationPanel.vue`。
 
 ---
@@ -1687,8 +1687,8 @@ flowchart LR
 | 表 | 作用 | 关键点 |
 | --- | --- | --- |
 | `rag_eval_case` | 评估用例 | `kb_id`、`query`、`ground_truth_answer`、`expected_chunks JSONB`（chunkId/documentId/filename/position 快照） |
-| `rag_eval_run` | 评估运行 | `job_id`、`status`、`strategy_id`、`top_k`、`similarity_threshold`、`query_mode`、`multi_query_count`、`config_snapshot JSONB`、`recall_at_k/precision_at_k/mrr/ndcg_at_k`、生成侧预留可空字段 |
-| `rag_eval_case_result` | 单题结果 | 题目/期望 chunk/hits 快照、`matched_chunk_ids`/`missed_chunk_ids`、单题指标、`generation_scores` 预留 |
+| `rag_eval_run` | 评估运行 | `job_id`、`status`、`strategy_id`、`top_k`、`similarity_threshold`、`query_mode`、`multi_query_count`、`query_fallback_count`、`config_snapshot JSONB`、`recall_at_k/precision_at_k/mrr/ndcg_at_k`、生成侧预留可空字段 |
+| `rag_eval_case_result` | 单题结果 | 题目/期望 chunk/hits 快照、`matched_chunk_ids`/`missed_chunk_ids`、`rewrite_fallback`、`effective_queries JSONB`、单题指标、`generation_scores` 预留 |
 
 ### 指标口径（`rag-eval-v1`）
 

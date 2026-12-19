@@ -20,7 +20,7 @@ public class RetrieveTestResponse {
     /** 本次实际相似度阈值。 */
     private double similarityThreshold;
 
-    /** 命中片段，顺序与向量检索结果一致。 */
+    /** 命中片段；off/rewrite 保持向量返回顺序，multi_query 为 RRF 融合后顺序。 */
     private List<RetrievalHit> hits = new ArrayList<>();
 
     /** 本次实际使用的查询模式。 */

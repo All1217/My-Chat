@@ -72,7 +72,8 @@ public final class KnowledgeBaseSettings {
 
     /** 校验查询模式与 Multi-Query 变体数，返回规范化后的模式。 */
     public static QueryRewriteMode validateQueryOptions(String queryMode, int multiQueryCount) {
-        QueryRewriteMode mode = QueryRewriteMode.parse(queryMode == null ? DEFAULT_QUERY_MODE : queryMode);
+        QueryRewriteMode mode = QueryRewriteMode.parse(
+                queryMode == null || queryMode.isBlank() ? DEFAULT_QUERY_MODE : queryMode);
         if (multiQueryCount < MIN_MULTI_QUERY_COUNT || multiQueryCount > MAX_MULTI_QUERY_COUNT) {
             throw new IllegalArgumentException(
                     "multiQueryCount 须在 " + MIN_MULTI_QUERY_COUNT + "–" + MAX_MULTI_QUERY_COUNT + " 之间");
@@ -101,6 +102,8 @@ public final class KnowledgeBaseSettings {
     public static void validate(KnowledgeBase kb) {
         applyDefaults(kb);
         validate(kb.getChunkSize(), kb.getChunkOverlap(), kb.getTopK(), kb.getSimilarityThreshold());
-        validateQueryOptions(kb.getQueryMode(), kb.getMultiQueryCount());
+        QueryRewriteMode mode = validateQueryOptions(kb.getQueryMode(), kb.getMultiQueryCount());
+        // 写库前规范化，避免大小写/空白触发数据库 CHECK 约束
+        kb.setQueryMode(mode.wireValue());
     }
 }

@@ -1,12 +1,14 @@
 package com.mychat.apps.roleplay.creation.workspace;
 
+import com.mychat.apps.roleplay.arc.RoleplayArcRules;
 import com.mychat.apps.roleplay.entity.dto.RoleplayKnowledgeBindingRequest;
 import com.mychat.apps.roleplay.entity.vo.RoleplayKnowledgeBindingVO;
 import com.mychat.apps.roleplay.knowledge.RoleplayKnowledgeBindingService;
 import com.mychat.config.IngestProperties;
 import com.mychat.service.knowledge.DocumentIngestService;
-import com.mychat.service.knowledge.api.KnowledgeFacade;
+import com.mychat.service.knowledge.api.DocumentView;
 import com.mychat.service.knowledge.api.KnowledgeBaseView;
+import com.mychat.service.knowledge.api.KnowledgeFacade;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
@@ -22,12 +24,17 @@ import java.util.List;
 import java.util.stream.Stream;
 
 /**
- * 自动知识库：按 arc 重建派生文档 → 建 KB → 本地入库 → 绑定角色（arc=该篇章）。
- * <p>失败只回 warnings，不抛异常；角色/会话保存不因 KB 失败而回滚。</p>
+ * 自动知识库：一本书/一次导入只建 1 个 KB，库内按 arc 放多个派生文档；
+ * 角色绑定该单库并标记 arcScoped，由检索按当前篇章过滤；旧按篇章分库的自动 KB 会被迁移/清理。
  */
 @Slf4j
 @Service
 public class RoleplayWorkspaceAutoKbService {
+
+    /** 新单库标记前缀（后接来源目录/集合，便于复用同一本书的 KB）。 */
+    public static final String AUTO_KB_DESC_PREFIX = "角色扮演自动导入｜";
+    /** 旧版按篇章分库的描述前缀（用于识别并清理/迁移）。 */
+    public static final String OLD_AUTO_KB_DESC_PREFIX = "角色扮演自动导入：";
 
     private final RoleplayWorkspaceTextService textService;
     private final RoleplayWorkspaceProperties properties;
@@ -36,7 +43,7 @@ public class RoleplayWorkspaceAutoKbService {
     private final DocumentIngestService documentIngestService;
     private final RoleplayKnowledgeBindingService bindingService;
 
-    /** 注入文本服务、知识库门面/入库与角色知识库绑定。 */
+    /** 注入文本服务、配置、知识库门面/入库与角色知识库绑定。 */
     public RoleplayWorkspaceAutoKbService(RoleplayWorkspaceTextService textService,
                                           RoleplayWorkspaceProperties properties,
                                           IngestProperties ingestProperties,
@@ -51,7 +58,7 @@ public class RoleplayWorkspaceAutoKbService {
         this.bindingService = bindingService;
     }
 
-    /** 按 arc 建库/入库/绑定；返回绑定结果与 warnings（不抛业务异常）。 */
+    /** 建立/复用单库 → 按 arc 写派生文档并入库 → 清理旧按篇章 KB → 绑定角色；失败只回 warning。 */
     public Outcome bind(String importId, RoleplayWorkspaceManifest manifest,
                         RoleplayWorkspacePayload result, String characterId) {
         List<String> warnings = new ArrayList<>();
@@ -60,8 +67,6 @@ public class RoleplayWorkspaceAutoKbService {
             return new Outcome(List.of(), warnings);
         }
         Path tempDir = tempDir(importId);
-        List<RoleplayKnowledgeBindingRequest.BindingItem> items = new ArrayList<>();
-        String sourceName = sourceName(manifest);
         try {
             Files.createDirectories(tempDir);
             RoleplayWorkspaceTextService.ParsedContent content;
@@ -73,49 +78,79 @@ public class RoleplayWorkspaceAutoKbService {
             }
             long maxChars = properties.getAutoKbMaxTotalChars();
             if (maxChars > 0 && content.totalChars() > maxChars) {
-                // 整本大作品一次性建 12 个 KB 会把向量额度打满并产生大量失败任务；先跳过，让用户显式选择
                 warnings.add("自动知识库已跳过：资料约 " + content.totalChars() + " 字，超过自动建库上限 "
                         + maxChars + " 字（避免向量额度/限流报错；可关闭自动建库，或调大 "
                         + "roleplay.workspace.auto-kb-max-total-chars 并确认向量额度充足后重试）");
                 return new Outcome(List.of(), warnings);
             }
-            int order = 0;
+
+            // 1. 每 arc 派生一个独立 md 文档，统一写进临时目录，供同一 KB 入库
+            List<DocumentIngestService.LocalDocumentFile> docs = new ArrayList<>();
             for (var arc : result.arcs()) {
-                order++;
-                try {
-                    String text = textService.arcText(manifest, content, arc.id());
-                    if (!StringUtils.hasText(text)) {
-                        warnings.add("篇章 " + arc.id() + " 无可用文本，未建知识库");
-                        continue;
-                    }
-                    String docName = "arc-" + safeName(arc.id()) + ".md";
-                    Path docPath = tempDir.resolve(docName).normalize();
-                    if (!docPath.startsWith(tempDir)) {
-                        warnings.add("篇章 " + arc.id() + " 派生文件名非法，已跳过");
-                        continue;
-                    }
-                    Files.writeString(docPath, text, StandardCharsets.UTF_8);
-                    String kbName = RoleplayWorkspaceTextUtils.truncate(
-                            sourceName + " · " + (StringUtils.hasText(arc.label()) ? arc.label() : arc.id()), 100);
-                    String kbDesc = "角色扮演自动导入：" + arc.id();
-                    KnowledgeBaseView kb = knowledgeFacade.createKnowledgeBase(kbName, kbDesc);
-                    if (kb == null || !StringUtils.hasText(kb.getId())) {
-                        throw new IllegalStateException("知识库创建未返回 ID");
-                    }
-                    documentIngestService.acceptLocalFiles(kb.getId(), List.of(docPath));
-                    items.add(new RoleplayKnowledgeBindingRequest.BindingItem(
-                            kb.getId(), 100 + order, true, arc.id()));
-                } catch (Exception exception) {
-                    log.warn("自动知识库处理篇章失败 importId={} arc={}: {}", importId, arc.id(),
-                            exception.getMessage());
-                    warnings.add("篇章 " + arc.id() + " 自动建库失败：" + safeMessage(exception));
+                String text = textService.arcText(manifest, content, arc.id());
+                if (!StringUtils.hasText(text)) {
+                    warnings.add("篇章 " + arc.id() + " 无可用文本，未写入知识库");
+                    continue;
                 }
+                String docName = "arc-" + safeName(arc.id()) + ".md";
+                Path docPath = tempDir.resolve(docName).normalize();
+                if (!docPath.startsWith(tempDir)) {
+                    warnings.add("篇章 " + arc.id() + " 派生文件名非法，已跳过");
+                    continue;
+                }
+                Files.writeString(docPath, text, StandardCharsets.UTF_8);
+                docs.add(new DocumentIngestService.LocalDocumentFile(docPath, arc.id()));
             }
-            if (items.isEmpty()) {
+            if (docs.isEmpty()) {
+                warnings.add("自动知识库跳过：没有可入库的篇章文本");
                 return new Outcome(List.of(), warnings);
             }
-            List<RoleplayKnowledgeBindingVO> bindings = bindingService.replaceCharacter(
-                    characterId, new RoleplayKnowledgeBindingRequest(items));
+
+            // 2. 复用同源单库；没有则创建（名称一本书一个 KB）
+            String sourceName = sourceName(manifest);
+            String marker = marker(manifest);
+            List<KnowledgeBaseView> allKbs = safeListKbs();
+            KnowledgeBaseView kb = findExistingSingleKb(allKbs, marker);
+            if (kb == null || !StringUtils.hasText(kb.getId())) {
+                kb = knowledgeFacade.createKnowledgeBase(
+                        RoleplayWorkspaceTextUtils.truncate(sourceName + " · 角色知识库", 100),
+                        RoleplayWorkspaceTextUtils.truncate(marker, 500));
+            }
+            if (kb == null || !StringUtils.hasText(kb.getId())) {
+                throw new IllegalStateException("知识库创建未返回 ID");
+            }
+            String kbId = kb.getId();
+
+            // 3. 清理/迁移同源旧版按篇章分库：旧绑定迁到新单库，旧库删除（级联文档/向量）
+            List<String> oldAutoKbIds = allKbs.stream()
+                    .filter(item -> item != null && StringUtils.hasText(item.getId()))
+                    .filter(item -> !kbId.equals(item.getId()))
+                    .filter(item -> isOldAutoKb(item, sourceName))
+                    .map(KnowledgeBaseView::getId)
+                    .toList();
+            if (!oldAutoKbIds.isEmpty()) {
+                bindingService.migrateBindingsFromKbs(oldAutoKbIds, kbId);
+                for (String oldId : oldAutoKbIds) {
+                    try {
+                        knowledgeFacade.deleteKnowledgeBase(oldId);
+                    } catch (Exception exception) {
+                        log.warn("清理旧自动知识库失败 kbId={}: {}", oldId, exception.getMessage());
+                        warnings.add("旧自动知识库清理失败（" + oldId + "）：" + safeMessage(exception));
+                    }
+                }
+            }
+
+            // 4. 入库：新库或空库提交 kb_ingest 异步向量化（单库多文档，每文档带 arc）；已有文档则复用
+            List<DocumentView> existingDocs = safeListDocs(kbId);
+            if (existingDocs.isEmpty()) {
+                documentIngestService.acceptLocalFilesWithArcs(kbId, docs);
+            } else {
+                warnings.add("复用已有知识库（" + existingDocs.size() + " 个文档），未重复入库");
+            }
+
+            // 5. 确保当前角色绑定该单库（arcScoped=true；保留非本流程的手工绑定）
+            ensureCharacterBinding(characterId, kbId);
+            List<RoleplayKnowledgeBindingVO> bindings = bindingService.listCharacter(characterId);
             return new Outcome(bindings == null ? List.of() : bindings, warnings);
         } catch (Exception exception) {
             warnings.add("自动知识库失败：" + safeMessage(exception));
@@ -123,6 +158,84 @@ public class RoleplayWorkspaceAutoKbService {
         } finally {
             cleanup(tempDir);
         }
+    }
+
+    /** 确保角色绑定新单库；已有该库绑定则补齐 arcScoped，否则保留其它绑定并追加一条。 */
+    private void ensureCharacterBinding(String characterId, String kbId) {
+        List<RoleplayKnowledgeBindingVO> current = bindingService.listCharacter(characterId);
+        if (current == null) {
+            current = List.of();
+        }
+        boolean hasNew = false;
+        boolean needUpdate = false;
+        List<RoleplayKnowledgeBindingRequest.BindingItem> items = new ArrayList<>();
+        for (RoleplayKnowledgeBindingVO binding : current) {
+            boolean isNew = kbId.equals(binding.kbId());
+            if (isNew) {
+                hasNew = true;
+                if (!Boolean.TRUE.equals(binding.arcScoped())) {
+                    needUpdate = true;
+                }
+            }
+            items.add(new RoleplayKnowledgeBindingRequest.BindingItem(
+                    binding.kbId(), binding.priority(), binding.enabled(), binding.arc(),
+                    isNew ? true : binding.arcScoped()));
+        }
+        if (!hasNew) {
+            items.add(new RoleplayKnowledgeBindingRequest.BindingItem(
+                    kbId, 100, true, RoleplayArcRules.ALL, true));
+        } else if (!needUpdate) {
+            return;
+        }
+        bindingService.replaceCharacter(characterId, new RoleplayKnowledgeBindingRequest(items));
+    }
+
+    /** 查询现有知识库；异常时返回空表（后续会尝试新建，不阻断）。 */
+    private List<KnowledgeBaseView> safeListKbs() {
+        try {
+            List<KnowledgeBaseView> list = knowledgeFacade.listKnowledgeBases();
+            return list == null ? List.of() : list;
+        } catch (Exception exception) {
+            log.warn("读取知识库列表失败：{}", exception.getMessage());
+            return List.of();
+        }
+    }
+
+    /** 查询某 KB 已有文档；异常时视为空。 */
+    private List<DocumentView> safeListDocs(String kbId) {
+        try {
+            List<DocumentView> list = knowledgeFacade.listDocuments(kbId);
+            return list == null ? List.of() : list;
+        } catch (Exception exception) {
+            log.warn("读取知识库文档失败 kbId={}: {}", kbId, exception.getMessage());
+            return List.of();
+        }
+    }
+
+    /** 同源单库标记：来源目录 + 集合 + 是否纳入外传；相同来源复用同一 KB。 */
+    private String marker(RoleplayWorkspaceManifest manifest) {
+        return AUTO_KB_DESC_PREFIX + manifest.sourcePath()
+                + "｜" + (manifest.collectionId() == null ? "" : manifest.collectionId())
+                + "｜" + manifest.includeExtras();
+    }
+
+    /** 查找已存在的同源单库（按描述标记匹配）。 */
+    private KnowledgeBaseView findExistingSingleKb(List<KnowledgeBaseView> allKbs, String marker) {
+        for (KnowledgeBaseView item : allKbs) {
+            if (item != null && marker.equals(item.getDescription())) {
+                return item;
+            }
+        }
+        return null;
+    }
+
+    /** 识别旧版按篇章自动生成的 KB：旧描述前缀 + 同名来源前缀。 */
+    private boolean isOldAutoKb(KnowledgeBaseView kb, String sourceName) {
+        String description = kb.getDescription() == null ? "" : kb.getDescription();
+        String name = kb.getName() == null ? "" : kb.getName();
+        return description.startsWith(OLD_AUTO_KB_DESC_PREFIX)
+                && StringUtils.hasText(sourceName)
+                && name.startsWith(RoleplayWorkspaceTextUtils.truncate(sourceName, 100));
     }
 
     private Path tempDir(String importId) {

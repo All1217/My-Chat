@@ -58,7 +58,7 @@
           </div>
           <div class="rp-option rp-switches">
             <div><el-switch v-model="includeExtras" active-text="纳入 IF/外传" @change="runScan" /></div>
-            <div><el-switch v-model="autoKb" active-text="自动建知识库（按篇章）" /></div>
+            <div><el-switch v-model="autoKb" active-text="自动建知识库（单库多篇章）" /></div>
           </div>
         </div>
 
@@ -247,7 +247,7 @@
             <span v-if="issue.suggestion" class="rp-hint">（建议：{{ issue.suggestion }}）</span>
           </div>
         </div>
-        <div class="rp-hint">生成结果基于抽样/抽取，建议核对；知识库会自动按篇章入库，稍后可参与检索。</div>
+        <div class="rp-hint">生成结果基于抽样/抽取，建议核对；知识库会自动建为 1 个库（内含各篇章文档），检索时按当前篇章过滤。</div>
       </section>
 
       <div v-if="saveWarnings.length" class="rp-warnings rp-mt">

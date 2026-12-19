@@ -1,6 +1,7 @@
 package com.mychat.apps.roleplay.knowledge;
 
 import com.mychat.apps.roleplay.event.RoleplayEventService;
+import com.mychat.apps.roleplay.entity.vo.RoleplayKnowledgeBindingVO;
 import com.mychat.apps.roleplay.safety.RoleplayGuardRules;
 import com.mychat.service.knowledge.api.KnowledgeFacade;
 import com.mychat.service.knowledge.api.RetrievalHit;
@@ -46,7 +47,8 @@ class RoleplayKnowledgeServiceTest {
     /** 多库合并、chunkId 去重、违规片段过滤与引用/事件。 */
     @Test
     void shouldMergeDedupeAndFilterHits() {
-        when(bindingService.effectiveKbIds("c1", "s1", "ALL")).thenReturn(List.of("kb1", "kb2"));
+        when(bindingService.effectiveBindings("c1", "s1", "ALL"))
+                .thenReturn(List.of(binding("kb1", false), binding("kb2", false)));
         when(knowledgeFacade.retrieve(any())).thenReturn(
                 result(hit("kb1", "c1", "设定集", "月刃是沈照的旧剑。", 0.9),
                         hit("kb1", "c2", "设定集", "色情内容不应进入上下文。", 0.8)),
@@ -74,7 +76,8 @@ class RoleplayKnowledgeServiceTest {
     /** 单库失败时继续其它库，并标记 fallback / 失败事件。 */
     @Test
     void shouldFallbackWhenOneKbFails() {
-        when(bindingService.effectiveKbIds("c1", "s1", "ALL")).thenReturn(List.of("kb1", "kb2"));
+        when(bindingService.effectiveBindings("c1", "s1", "ALL"))
+                .thenReturn(List.of(binding("kb1", false), binding("kb2", false)));
         when(knowledgeFacade.retrieve(any()))
                 .thenThrow(new RuntimeException("kb down"))
                 .thenReturn(result(hit("kb2", "c1", "设定集", "月刃是沈照的旧剑。", 0.9)));
@@ -91,7 +94,8 @@ class RoleplayKnowledgeServiceTest {
     /** 全部失败不抛异常，返回空结果并记录失败。 */
     @Test
     void shouldReturnEmptyWhenAllKbFail() {
-        when(bindingService.effectiveKbIds("c1", "s1", "ALL")).thenReturn(List.of("kb1"));
+        when(bindingService.effectiveBindings("c1", "s1", "ALL"))
+                .thenReturn(List.of(binding("kb1", false)));
         when(knowledgeFacade.retrieve(any())).thenThrow(new RuntimeException("kb down"));
 
         RoleplayKnowledgeResult result = service.retrieve("s1", "c1", "月刃是谁的？");
@@ -106,7 +110,7 @@ class RoleplayKnowledgeServiceTest {
     /** 无绑定不调知识库，也不写事件。 */
     @Test
     void shouldSkipWhenNoBinding() {
-        when(bindingService.effectiveKbIds("c1", "s1", "ALL")).thenReturn(List.of());
+        when(bindingService.effectiveBindings("c1", "s1", "ALL")).thenReturn(List.of());
 
         RoleplayKnowledgeResult result = service.retrieve("s1", "c1", "月刃是谁的？");
 
@@ -118,7 +122,8 @@ class RoleplayKnowledgeServiceTest {
     /** 总命中上限 8：超出部分不进入上下文/引用。 */
     @Test
     void shouldCapMergedHitsAtEight() {
-        when(bindingService.effectiveKbIds("c1", "s1", "ALL")).thenReturn(List.of("kb1"));
+        when(bindingService.effectiveBindings("c1", "s1", "ALL"))
+                .thenReturn(List.of(binding("kb1", false)));
         List<RetrievalHit> many = new ArrayList<>();
         for (int i = 0; i < 10; i++) {
             many.add(hit("kb1", "c" + i, "设定集", "片段 " + i, 0.9 - i * 0.01));
@@ -134,7 +139,10 @@ class RoleplayKnowledgeServiceTest {
     /** 检索按传入篇章过滤绑定，并在 KNOWLEDGE_RETRIEVED payload 记录 arc。 */
     @Test
     void shouldPassArcToBindingsAndRecordArcInEvent() {
-        when(bindingService.effectiveKbIds("c1", "s1", "chapter010")).thenReturn(List.of("kb1"));
+        when(bindingService.effectiveBindings("c1", "s1", "chapter010"))
+                .thenReturn(List.of(binding("kb1", true)));
+        when(bindingService.effectiveBindings("c1", "s1", "ALL"))
+                .thenReturn(List.of(binding("kb1", true)));
         when(knowledgeFacade.retrieve(any())).thenReturn(
                 result(hit("kb1", "c1", "设定集", "月刃是沈照的旧剑。", 0.9)));
         org.mockito.ArgumentCaptor<Map<String, Object>> payload =
@@ -143,7 +151,7 @@ class RoleplayKnowledgeServiceTest {
         RoleplayKnowledgeResult result = service.retrieve("s1", "c1", "月刃是谁的？", "chapter010");
 
         assertThat(result.hits()).hasSize(1);
-        verify(bindingService).effectiveKbIds("c1", "s1", "chapter010");
+        verify(bindingService).effectiveBindings("c1", "s1", "chapter010");
         verify(eventService).record(eq("s1"), eq(RoleplayEventService.KNOWLEDGE_RETRIEVED),
                 isNull(), payload.capture());
         assertThat(payload.getValue()).containsEntry("arc", "chapter010");
@@ -152,7 +160,8 @@ class RoleplayKnowledgeServiceTest {
     /** 捕获请求参数：topK=4、scope=VECTOR、不传优化开关由 KB 默认填充。 */
     @Test
     void shouldUseDefaultRetrievalRequestShape() {
-        when(bindingService.effectiveKbIds("c1", "s1", "ALL")).thenReturn(List.of("kb1"));
+        when(bindingService.effectiveBindings("c1", "s1", "ALL"))
+                .thenReturn(List.of(binding("kb1", false)));
         List<RetrievalRequest> captured = new ArrayList<>();
         when(knowledgeFacade.retrieve(any())).thenAnswer(invocation -> {
             captured.add(invocation.getArgument(0));
@@ -169,6 +178,33 @@ class RoleplayKnowledgeServiceTest {
         assertThat(request.getHybridEnabled()).isNull();
         assertThat(request.getRerankEnabled()).isNull();
         assertThat(request.getMetadataFilters()).isNull();
+    }
+
+    /** arcScoped 单库按当前篇章下发 metadata 过滤；arc=ALL 或普通整库绑定不过滤。 */
+    @Test
+    void shouldApplyArcFilterOnlyForScopedBindingAndSpecificArc() {
+        when(bindingService.effectiveBindings("c1", "s1", "chapter010"))
+                .thenReturn(List.of(binding("kb1", true)));
+        when(bindingService.effectiveBindings("c1", "s1", "ALL"))
+                .thenReturn(List.of(binding("kb1", true)));
+        List<RetrievalRequest> captured = new ArrayList<>();
+        when(knowledgeFacade.retrieve(any())).thenAnswer(invocation -> {
+            captured.add(invocation.getArgument(0));
+            return result(hit("kb1", "c1", "arc-chapter010.md", "艾米莉娅在王都。", 0.9));
+        });
+
+        service.retrieve("s1", "c1", "艾米莉娅是谁？", "chapter010");
+        service.retrieve("s1", "c1", "艾米莉娅是谁？", "ALL");
+
+        assertThat(captured.get(0).getMetadataFilters()).containsEntry("arc", "chapter010");
+        assertThat(captured.get(1).getMetadataFilters()).isNull();
+    }
+
+    /** 构造绑定。 */
+    private RoleplayKnowledgeBindingVO binding(String kbId, boolean arcScoped) {
+        return new RoleplayKnowledgeBindingVO(
+                "bind-" + kbId, "CHARACTER", "c1", kbId, "知识库", 100, true, "ALL",
+                arcScoped, null, null);
     }
 
     /** 构造命中。 */

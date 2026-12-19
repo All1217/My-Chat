@@ -15,6 +15,7 @@ import org.mockito.ArgumentCaptor;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -454,6 +455,24 @@ class DefaultRetrievalPipelineTest {
         badThreshold.setRerankScoreThreshold(1.1);
         assertEquals("rerankScoreThreshold 须在 0–1 之间",
                 assertThrows(IllegalArgumentException.class, () -> pipeline.retrieve(badThreshold)).getMessage());
+    }
+
+    /** arc metadata 过滤透传到检索器；不支持的过滤 key 仍拒绝。 */
+    @Test
+    void metadataArcFilterPassesThroughAndUnsupportedKeyRejected() {
+        when(candidateRetriever.retrieve(any())).thenReturn(List.of(hit("c1", 0.9)));
+        RetrievalRequest request = request("q", "off", null, 5);
+        request.setMetadataFilters(Map.of("arc", "chapter010"));
+
+        pipeline.retrieve(request);
+
+        ArgumentCaptor<RetrievalRequest> captor = ArgumentCaptor.forClass(RetrievalRequest.class);
+        verify(candidateRetriever).retrieve(captor.capture());
+        assertEquals("chapter010", captor.getValue().getMetadataFilters().get("arc"));
+
+        RetrievalRequest bad = request("q", "off", null, 5);
+        bad.setMetadataFilters(Map.of("foo", "bar"));
+        assertThrows(IllegalArgumentException.class, () -> pipeline.retrieve(bad));
     }
 
     private static RetrievalRequest request(String query, String mode, Integer count, int topK) {

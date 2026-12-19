@@ -1,6 +1,7 @@
 package com.mychat.service.knowledge.impl;
 
 import com.mychat.entity.po.KnowledgeBaseSettings;
+import com.mychat.service.knowledge.KnowledgeMetadataFilters;
 import com.mychat.service.knowledge.api.RetrievalHit;
 import com.mychat.service.knowledge.api.RetrievalRequest;
 import com.mychat.service.knowledge.api.spi.KeywordRetriever;
@@ -61,11 +62,17 @@ public class PostgresKeywordRetriever implements KeywordRetriever {
         }
         String matchExpr = buildMatchExpression(escaped.size());
         String anyMatchExpr = buildAnyMatchExpression(escaped.size());
+        List<String> arcFilters = KnowledgeMetadataFilters.arcValues(request.getMetadataFilters());
+        String arcCondition = "";
+        if (!arcFilters.isEmpty()) {
+            arcCondition = " AND m.arc IN (" + String.join(",", java.util.Collections.nCopies(
+                    arcFilters.size(), "?")) + ")";
+        }
         String sql = "SELECT * FROM ("
                 + "SELECT " + SELECT_COLUMNS + ", (" + matchExpr + ") AS matched_terms "
                 + "FROM document_chunk c "
                 + "LEFT JOIN document_meta m ON m.id = c.document_id "
-                + "WHERE c.kb_id = ? AND (" + anyMatchExpr + ")"
+                + "WHERE c.kb_id = ? AND (" + anyMatchExpr + ")" + arcCondition
                 + ") keyword_hits "
                 + "WHERE matched_terms >= ? "
                 + "ORDER BY matched_terms DESC, position ASC, id ASC "
@@ -78,6 +85,9 @@ public class PostgresKeywordRetriever implements KeywordRetriever {
             ps.setString(index++, request.getKbId().trim());
             for (String term : escaped) {
                 ps.setString(index++, "%" + term + "%");
+            }
+            for (String arc : arcFilters) {
+                ps.setString(index++, arc);
             }
             ps.setInt(index++, requiredMatches);
             ps.setInt(index++, topK);

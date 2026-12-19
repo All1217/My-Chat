@@ -7,6 +7,7 @@ import com.mychat.service.knowledge.api.QueryRewriteResult;
 import com.mychat.service.knowledge.api.RerankResult;
 import com.mychat.service.knowledge.api.RetrievalHit;
 import com.mychat.service.knowledge.api.RetrievalRequest;
+import com.mychat.service.knowledge.KnowledgeMetadataFilters;
 import com.mychat.service.knowledge.api.RetrievalResult;
 import com.mychat.service.knowledge.api.spi.CandidateRetriever;
 import com.mychat.service.knowledge.api.spi.KeywordRetriever;
@@ -89,9 +90,7 @@ public class DefaultRetrievalPipeline implements RetrievalPipeline {
             throw new IllegalArgumentException("暂不支持检索策略: " + strategy);
         }
         Map<String, Object> filters = request.getMetadataFilters();
-        if (filters != null && !filters.isEmpty()) {
-            throw new IllegalArgumentException("暂不支持 metadata 过滤");
-        }
+        KnowledgeMetadataFilters.validate(filters);
         QueryRewriteMode mode = QueryRewriteMode.fromNullable(request.getQueryMode());
         if (mode == null) {
             mode = QueryRewriteMode.OFF;

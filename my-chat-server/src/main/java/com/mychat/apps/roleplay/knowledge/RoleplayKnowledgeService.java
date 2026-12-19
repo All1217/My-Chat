@@ -2,10 +2,12 @@ package com.mychat.apps.roleplay.knowledge;
 
 import com.mychat.apps.roleplay.arc.RoleplayArcRules;
 import com.mychat.apps.roleplay.event.RoleplayEventService;
+import com.mychat.apps.roleplay.entity.vo.RoleplayKnowledgeBindingVO;
 import com.mychat.apps.roleplay.safety.GuardVerdict;
 import com.mychat.apps.roleplay.safety.RoleplayGuardRules;
 import com.mychat.common.ChatCitation;
 import com.mychat.service.knowledge.api.KbScope;
+import com.mychat.service.knowledge.api.KnowledgeMetadataKeys;
 import com.mychat.service.knowledge.api.KnowledgeFacade;
 import com.mychat.service.knowledge.api.RagContext;
 import com.mychat.service.knowledge.api.RetrievalHit;
@@ -72,13 +74,21 @@ public class RoleplayKnowledgeService {
         }
         String arc = RoleplayArcRules.normalize(effectiveArc);
         long startedAt = System.nanoTime();
-        List<String> kbIds;
+        List<RoleplayKnowledgeBindingVO> bindings;
         try {
-            kbIds = bindingService.effectiveKbIds(characterId, sessionId, arc);
+            bindings = bindingService.effectiveBindings(characterId, sessionId, arc);
         } catch (Exception exception) {
             recordFailed(sessionId, "", exception, startedAt);
             return RoleplayKnowledgeResult.empty();
         }
+        if (bindings == null) {
+            bindings = List.of();
+        }
+        List<String> kbIds = bindings == null ? List.of() : bindings.stream()
+                .map(RoleplayKnowledgeBindingVO::kbId)
+                .filter(StringUtils::hasText)
+                .distinct()
+                .toList();
         if (kbIds == null || kbIds.isEmpty()) {
             return RoleplayKnowledgeResult.empty();
         }
@@ -93,12 +103,17 @@ public class RoleplayKnowledgeService {
         List<Map<String, Object>> filtered = new ArrayList<>();
         Set<String> seen = new HashSet<>();
         int failures = 0;
-        for (String kbId : kbIds) {
+        for (RoleplayKnowledgeBindingVO binding : bindings) {
+            String kbId = binding.kbId();
+            if (!StringUtils.hasText(kbId)) {
+                continue;
+            }
             if (merged.size() >= MAX_MERGED_HITS) {
                 break;
             }
             try {
-                RetrievalResult result = knowledgeFacade.retrieve(request(kbId, effectiveQuery));
+                RetrievalResult result = knowledgeFacade.retrieve(
+                        request(kbId, effectiveQuery, binding, arc));
                 if (result == null || result.getHits() == null) {
                     continue;
                 }
@@ -154,12 +169,22 @@ public class RoleplayKnowledgeService {
 
     /** 构造单库检索请求：不显式传优化开关，由知识库默认配置填充。 */
     private RetrievalRequest request(String kbId, String query) {
+        return request(kbId, query, null, RoleplayArcRules.ALL);
+    }
+
+    /** 构造单库检索请求；单库按篇章过滤时下发 arc metadata 过滤（当前篇章为 ALL 时不过滤）。 */
+    private RetrievalRequest request(String kbId, String query,
+                                     RoleplayKnowledgeBindingVO binding, String effectiveArc) {
         RetrievalRequest request = new RetrievalRequest();
         request.setKbId(kbId);
         request.setQuery(query);
         request.setTopK(PER_KB_TOP_K);
         request.setScope(KbScope.VECTOR);
         request.setStrategyId(RetrievalRequest.DEFAULT_STRATEGY);
+        if (binding != null && Boolean.TRUE.equals(binding.arcScoped())
+                && StringUtils.hasText(effectiveArc) && !RoleplayArcRules.ALL.equals(effectiveArc)) {
+            request.setMetadataFilters(Map.of(KnowledgeMetadataKeys.ARC, effectiveArc));
+        }
         return request;
     }
 

@@ -70,7 +70,19 @@ public class RoleplayWorkspaceSaveTxService {
             throw new IllegalStateException("导入结果为空，请重新生成");
         }
         if (StringUtils.hasText(row.getSavedCharacterId())) {
-            return new CoreResult(row.getSavedCharacterId(), row.getSavedSessionId(),
+            String sessionId = row.getSavedSessionId();
+            boolean startSession = request == null || request.startSession() == null || request.startSession();
+            if (startSession && !StringUtils.hasText(sessionId)) {
+                RoleplaySessionDetailVO session = sessionService.start(row.getSavedCharacterId());
+                sessionId = session == null || session.session() == null ? null : session.session().id();
+                if (!StringUtils.hasText(sessionId)) {
+                    throw new IllegalStateException("为已保存角色创建会话失败，请稍后重试");
+                }
+                row.setSavedSessionId(sessionId);
+                row.setUpdatedAt(java.time.LocalDateTime.now());
+                importMapper.updateById(row);
+            }
+            return new CoreResult(row.getSavedCharacterId(), sessionId,
                     result.initialArc() == null ? RoleplayArcRules.ALL : result.initialArc(),
                     List.of(), true);
         }

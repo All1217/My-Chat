@@ -48,6 +48,18 @@ public class AsyncJob {
     @TableField(value = "notify_on_success")
     private Boolean notifyOnSuccess;
 
+    @Schema(description = "任务进度 0–100（可空）")
+    @TableField(value = "progress")
+    private Integer progress;
+
+    @Schema(description = "当前步骤/阶段")
+    @TableField(value = "current_step")
+    private String currentStep;
+
+    @Schema(description = "进度详情/警告摘要")
+    @TableField(value = "progress_text")
+    private String progressText;
+
     @Schema(description = "创建时间")
     @TableField(value = "created_at", fill = FieldFill.INSERT)
     @JsonFormat(pattern = "yyyy-MM-dd HH:mm:ss", timezone = "GMT+8")

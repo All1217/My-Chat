@@ -26,6 +26,9 @@ public final class AsyncJobMapperSupport {
         vo.setRefId(job.getRefId());
         vo.setErrorMessage(job.getErrorMessage());
         vo.setNotifyOnSuccess(job.getNotifyOnSuccess() == null || job.getNotifyOnSuccess());
+        vo.setProgress(job.getProgress());
+        vo.setCurrentStep(job.getCurrentStep());
+        vo.setProgressText(job.getProgressText());
         vo.setCreatedAt(format(job.getCreatedAt()));
         vo.setUpdatedAt(format(job.getUpdatedAt()));
         vo.setFinishedAt(format(job.getFinishedAt()));

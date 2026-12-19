@@ -8,6 +8,7 @@ import com.mychat.apps.roleplay.entity.po.RoleplayWorkspaceNode;
 import com.mychat.apps.roleplay.mapper.RoleplayWorkspaceImportMapper;
 import com.mychat.apps.roleplay.safety.RoleplayCardGuard;
 import com.mychat.apps.roleplay.safety.RoleplayGuardRules;
+import com.mychat.job.AsyncJobService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -35,6 +36,7 @@ class RoleplayWorkspaceOrchestratorTest {
     private RoleplayWorkspaceMapService mapService;
     private RoleplayWorkspaceSynthesizeService synthesizeService;
     private RoleplayWorkspaceOrchestrator orchestrator;
+    private AsyncJobService asyncJobService;
     private RoleplayWorkspaceImport row;
     private ObjectMapper objectMapper;
 
@@ -46,6 +48,7 @@ class RoleplayWorkspaceOrchestratorTest {
         textService = mock(RoleplayWorkspaceTextService.class);
         mapService = mock(RoleplayWorkspaceMapService.class);
         synthesizeService = mock(RoleplayWorkspaceSynthesizeService.class);
+        asyncJobService = mock(AsyncJobService.class);
         RoleplayWorkspaceProperties properties = new RoleplayWorkspaceProperties();
         properties.setReviewEnabled(false);
         properties.setMaxRetries(0);
@@ -55,13 +58,14 @@ class RoleplayWorkspaceOrchestratorTest {
         properties.setReduceMaxChars(20000);
         properties.setMaxLorebookEntries(10);
         properties.setChunkChars(1000);
+        properties.setLorebookBatchArcs(1);
         RoleplayGuardRules rules = new RoleplayGuardRules();
         RoleplayWorkspaceValidateService validateService = new RoleplayWorkspaceValidateService(
                 new RoleplayCardValidator(), new RoleplayCardGuard(rules), rules, properties);
         RoleplayWorkspaceAggregator aggregator = new RoleplayWorkspaceAggregator(objectMapper);
         orchestrator = new RoleplayWorkspaceOrchestrator(
                 importMapper, nodeService, textService, mapService, synthesizeService,
-                validateService, aggregator, properties, objectMapper);
+                validateService, aggregator, properties, objectMapper, asyncJobService);
 
         RoleplayWorkspaceManifest manifest = manifest();
         RoleplayWorkspaceConfig config = new RoleplayWorkspaceConfig(
@@ -70,6 +74,7 @@ class RoleplayWorkspaceOrchestratorTest {
         row.setId("rpw_1");
         row.setStatus("PENDING");
         row.setSourcePath("E:/corpus");
+        row.setJobId("job_1");
         row.setConfigJson(objectMapper.writeValueAsString(config));
         row.setManifestJson(objectMapper.writeValueAsString(manifest));
         when(importMapper.selectById("rpw_1")).thenReturn(row);
@@ -125,18 +130,20 @@ class RoleplayWorkspaceOrchestratorTest {
                 "{{user}}: 你是谁？\n{{char}}: 我叫菜月昴。", "", List.of("异世界"), null, null);
         when(synthesizeService.generateCard(anyString(), anyString(), any()))
                 .thenReturn(new RoleplayWorkspaceSynthesisPayload.CardResult(card, List.of()));
-        when(synthesizeService.generateLorebook(anyString(), any(), anyString()))
-                .thenReturn(new RoleplayWorkspaceSynthesisPayload.LorebookResult(
+        when(synthesizeService.generateOverview(anyString(), any(), anyString()))
+                .thenReturn(new RoleplayWorkspaceSynthesisPayload.OverviewResult(
                         List.of(new RoleplayWorkspaceSynthesisPayload.ArcSummary("chapter010", "第一章摘要",
                                         "初始", List.of("不知道雷姆")),
                                 new RoleplayWorkspaceSynthesisPayload.ArcSummary("chapter020", "第二章摘要",
                                         "认识宅邸", List.of("知道雷姆"))),
                         List.of(new RoleplayWorkspacePayload.LorebookEntry(
-                                        List.of("徽章"), "徽章是王都篇的关键物品。", 100, "AFTER_ROLE",
-                                        true, "chapter010", List.of("chapter010#0")),
-                                new RoleplayWorkspacePayload.LorebookEntry(
-                                        List.of("雷姆"), "宅邸的女仆。", 100, "AFTER_ROLE",
-                                        true, "chapter020", List.of("chapter020#0")))));
+                                List.of("徽章"), "徽章是王都篇的关键物品。", 100, "AFTER_ROLE",
+                                true, "ALL", List.of("chapter010#0")))));
+        when(synthesizeService.generateLorebookBatch(anyString(), any(), anyString()))
+                .thenReturn(new RoleplayWorkspaceSynthesisPayload.LorebookBatchResult(
+                        List.of(new RoleplayWorkspacePayload.LorebookEntry(
+                                List.of("雷姆"), "宅邸的女仆。", 100, "AFTER_ROLE",
+                                true, "chapter020", List.of("chapter020#0")))));
     }
 
     private RoleplayWorkspaceManifest manifest() {
@@ -164,8 +171,11 @@ class RoleplayWorkspaceOrchestratorTest {
         assertThat(row.getResultJson()).contains("菜月昴").contains("chapter010");
         verify(mapService, times(2)).summarize(any());
         verify(synthesizeService, times(1)).generateCard(anyString(), anyString(), any());
-        verify(synthesizeService, times(1)).generateLorebook(anyString(), any(), anyString());
+        verify(synthesizeService, times(1)).generateOverview(anyString(), any(), anyString());
+        verify(synthesizeService, times(2)).generateLorebookBatch(anyString(), any(), anyString());
         verify(synthesizeService, never()).review(any(), anyString());
+        verify(asyncJobService, org.mockito.Mockito.atLeastOnce())
+                .updateProgress(anyString(), any(), anyString(), any());
         ArgumentCaptor<RoleplayWorkspaceImport> captor = ArgumentCaptor.forClass(RoleplayWorkspaceImport.class);
         verify(importMapper, org.mockito.Mockito.atLeastOnce()).updateById(captor.capture());
         assertThat(captor.getValue().getResultJson()).isNotBlank();

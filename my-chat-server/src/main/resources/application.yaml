@@ -61,7 +61,7 @@ spring:
       chat:
         options:
           model: deepseek-flash
-          max-tokens: 8192
+          max-tokens: 16384
           extra-body:
             thinking:
               type: disabled
@@ -320,6 +320,9 @@ roleplay:
     max-total-chars: 12000000
     chunk-chars: 30000
     map-concurrency: 4
+    global-llm-concurrency: 4
+    structured-max-tokens: 16384
+    lorebook-batch-arcs: 3
     max-retries: 2
     call-timeout-seconds: 120
     job-timeout-seconds: 1800

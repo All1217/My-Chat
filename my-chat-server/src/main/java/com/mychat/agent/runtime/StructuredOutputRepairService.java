@@ -26,13 +26,19 @@ public class StructuredOutputRepairService {
 
     /** 优先直接解析，失败后让模型按目标类型修复一次。 */
     public <T> T parseOrRepair(String raw, Class<T> outputType, String schemaRules) {
+        return parseOrRepair(raw, outputType, schemaRules, chatClient);
+    }
+
+    /** 指定修复用 ChatClient 的版本：结构化抽取可使用禁思考客户端，避免修复也被截断/空正文。 */
+    public <T> T parseOrRepair(String raw, Class<T> outputType, String schemaRules, ChatClient repairClient) {
         if (!StringUtils.hasText(raw)) {
             throw new IllegalArgumentException("结构化输出为空");
         }
         try {
             return objectMapper.readValue(raw, outputType);
         } catch (Exception firstFailure) {
-            T repaired = chatClient.prompt()
+            ChatClient client = repairClient == null ? chatClient : repairClient;
+            T repaired = client.prompt()
                     .system("""
                             你是 JSON Schema 修复器。只修复结构和字段类型，不新增事实。
                             证据引用、代码、价格、数量和评分不得凭空生成。

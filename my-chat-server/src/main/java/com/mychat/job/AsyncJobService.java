@@ -23,6 +23,15 @@ public interface AsyncJobService extends IService<AsyncJob> {
     List<AsyncJobVO> listActive();
 
     /**
+     * 更新运行中任务的进度并推送 SSE（不改变状态）。
+     * <p>仅 PENDING/RUNNING 生效；终态/不存在直接忽略；相同进度不重复推。</p>
+     */
+    void updateProgress(String jobId, Integer progress, String currentStep, String progressText);
+
+    /** 最近任务（按创建时间倒序，最多 limit 条；limit 夹在 1–50）。 */
+    List<AsyncJobVO> listRecent(int limit);
+
+    /**
      * 启动时把长时间卡在 PENDING/RUNNING 的任务标 FAILED。
      *
      * @return 更新条数

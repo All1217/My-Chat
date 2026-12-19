@@ -30,7 +30,7 @@ public class RoleplayWorkspaceJobHandler implements JobHandler {
             throw new IllegalArgumentException("roleplay_workspace_generate 缺少 refId（importId）");
         }
         log.info("开始角色目录一键生成 importId={} jobId={}", importId, job.getId());
-        importService.run(importId);
+        importService.run(importId, job.getId());
         RoleplayWorkspaceImportVO vo = importService.get(importId);
         if ("FAILED".equals(vo.status())) {
             throw new IllegalStateException(vo.errorMessage() == null

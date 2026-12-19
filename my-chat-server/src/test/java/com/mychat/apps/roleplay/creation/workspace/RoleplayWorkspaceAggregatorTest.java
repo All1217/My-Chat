@@ -73,7 +73,42 @@ class RoleplayWorkspaceAggregatorTest {
         assertThat(alias.chosen()).isEqualTo("雷姆");
         RoleplayWorkspaceAggregator.TargetChoice missing = aggregator.chooseTarget(digests, "不存在", List.of());
         assertThat(missing.chosen()).isEqualTo("菜月昴");
+        assertThat(missing.requestedUnmatched()).isTrue();
         assertThat(missing.warning()).contains("未在资料中匹配");
         assertThat(aggregator.arcsJson(digests, 100)).isNotBlank();
+    }
+
+    @Test
+    void shouldMatchTargetByAliasAndNormalizedName() {
+        RoleplayWorkspaceManifest manifest = new RoleplayWorkspaceManifest(
+                "E:/tmp/corpus", "ch", "zh", false, 1, 100, 100,
+                List.of(new RoleplayWorkspaceManifest.ManifestChapter("chapter010", "第一章", 1, false, 100,
+                        List.of("a.md"))),
+                List.of(new RoleplayWorkspaceManifest.ManifestArc("chapter010", "第一章", 1,
+                        List.of("chapter010"), 100)),
+                List.of(), List.of(), List.of());
+        RoleplayWorkspaceTextService.ParsedContent content = new RoleplayWorkspaceTextService.ParsedContent(
+                List.of(new RoleplayWorkspaceTextService.ParsedChapter("chapter010", "第一章", 1,
+                        "chapter010", false, "文本", List.of("a.md"), 100)), "", 100, List.of());
+        RoleplayWorkspaceTextService.Chunk c1 = new RoleplayWorkspaceTextService.Chunk(
+                "chapter010", "chapter010", "第一章", 1, 1, 0, 0, 10, "甲");
+        Map<String, RoleplayWorkspaceMapPayload> results = new LinkedHashMap<>();
+        results.put(RoleplayWorkspaceAggregator.key(c1), new RoleplayWorkspaceMapPayload(
+                "摘要",
+                List.of(new RoleplayWorkspaceMapPayload.MapCharacter("艾米莉娅", List.of("爱蜜莉雅", "EMT"),
+                        List.of(), "", true)),
+                List.of(), List.of(), List.of(), List.of(), List.of()));
+        List<RoleplayWorkspaceArcDigest> digests = aggregator.aggregate(
+                manifest, content, List.of(c1), results, Set.of());
+
+        RoleplayWorkspaceAggregator.TargetChoice byAlias = aggregator.chooseTarget(
+                digests, "爱蜜莉雅", List.of());
+        RoleplayWorkspaceAggregator.TargetChoice byNormalized = aggregator.chooseTarget(
+                digests, "艾米莉娅", List.of());
+
+        assertThat(byAlias.chosen()).isEqualTo("艾米莉娅");
+        assertThat(byAlias.requestedUnmatched()).isFalse();
+        assertThat(byNormalized.chosen()).isEqualTo("艾米莉娅");
+        assertThat(byNormalized.requestedUnmatched()).isFalse();
     }
 }

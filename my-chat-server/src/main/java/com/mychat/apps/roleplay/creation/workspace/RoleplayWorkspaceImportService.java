@@ -147,6 +147,11 @@ public class RoleplayWorkspaceImportService {
 
     /** JobHandler 调用：执行生成；状态/错误由 orchestrator 落库。 */
     public void run(String id) {
+        run(id, null);
+    }
+
+    /** 带 async_job ID 执行：用于同步通用任务进度。 */
+    public void run(String id, String asyncJobId) {
         RoleplayWorkspaceImport row = require(id);
         if (STATUS_SUCCEEDED.equals(row.getStatus())) {
             return;
@@ -155,7 +160,7 @@ public class RoleplayWorkspaceImportService {
         row.setErrorMessage(null);
         row.setUpdatedAt(LocalDateTime.now());
         importMapper.updateById(row);
-        orchestrator.run(id);
+        orchestrator.run(id, StringUtils.hasText(asyncJobId) ? asyncJobId : row.getJobId());
     }
 
     /** 保存草稿并可选开聊；事务提交后触发自动知识库，KB 失败只回 warnings。 */

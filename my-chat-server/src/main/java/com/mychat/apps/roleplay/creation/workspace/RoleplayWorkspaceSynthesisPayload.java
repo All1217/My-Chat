@@ -24,6 +24,17 @@ public final class RoleplayWorkspaceSynthesisPayload {
                                  List<RoleplayWorkspacePayload.LorebookEntry> lorebookEntries) {
     }
 
+    /** E2a：各 arc 摘要 + ALL 全局世界书条目（小输出）。 */
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    public record OverviewResult(List<ArcSummary> arcSummaries,
+                                 List<RoleplayWorkspacePayload.LorebookEntry> lorebookEntries) {
+    }
+
+    /** E2b：一批 arc 的专属世界书条目（小输出）。 */
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    public record LorebookBatchResult(List<RoleplayWorkspacePayload.LorebookEntry> lorebookEntries) {
+    }
+
     @JsonIgnoreProperties(ignoreUnknown = true)
     public record ArcSummary(String arcId, String summary, String keyState,
                              List<String> knowledgeBoundary) {

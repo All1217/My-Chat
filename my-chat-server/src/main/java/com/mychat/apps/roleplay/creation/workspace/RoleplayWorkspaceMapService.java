@@ -1,9 +1,5 @@
 package com.mychat.apps.roleplay.creation.workspace;
 
-import com.mychat.agent.runtime.StructuredOutputRepairService;
-import com.mychat.config.ChatClientRegistry;
-import org.springframework.ai.chat.client.ChatClient;
-import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 
@@ -44,41 +40,19 @@ public class RoleplayWorkspaceMapService {
             每类最多 20 条；没有就返回 []；不要输出 schema 以外的字段。
             """;
 
-    private final ChatClient utilityClient;
-    private final ChatClientRegistry registry;
-    private final StructuredOutputRepairService repairService;
-    private final RoleplayWorkspaceProperties properties;
+    private final RoleplayWorkspaceStructuredClient structuredClient;
 
-    /** 注入轻量客户端、可选模型路由、结构化修复与配置。 */
-    public RoleplayWorkspaceMapService(
-            @Qualifier("agentUtilityChatClient") ChatClient utilityClient,
-            ChatClientRegistry registry,
-            StructuredOutputRepairService repairService,
-            RoleplayWorkspaceProperties properties) {
-        this.utilityClient = utilityClient;
-        this.registry = registry;
-        this.repairService = repairService;
-        this.properties = properties;
+    /** 注入结构化抽取客户端（关闭思考、独立输出预算、全局并发控制）。 */
+    public RoleplayWorkspaceMapService(RoleplayWorkspaceStructuredClient structuredClient) {
+        this.structuredClient = structuredClient;
     }
 
     /** 对单个块调用模型并解析/清洗；异常由上层重试。 */
     public RoleplayWorkspaceMapPayload summarize(RoleplayWorkspaceTextService.Chunk chunk) {
-        String raw = client().prompt()
-                .system(SYSTEM)
-                .user(userPrompt(chunk))
-                .call()
-                .content();
-        RoleplayWorkspaceMapPayload payload = repairService.parseOrRepair(
-                raw, RoleplayWorkspaceMapPayload.class, SCHEMA);
+        RoleplayWorkspaceMapPayload payload = structuredClient.callAndParse(
+                RoleplayWorkspaceStructuredClient.ROLE_MAP, SYSTEM, userPrompt(chunk),
+                RoleplayWorkspaceMapPayload.class, SCHEMA);
         return sanitize(payload);
-    }
-
-    /** 选择 Map 客户端：配置了 summary-model-id 时用指定模型，否则用轻量客户端。 */
-    private ChatClient client() {
-        if (StringUtils.hasText(properties.getSummaryModelId())) {
-            return registry.workflowFor(properties.getSummaryModelId());
-        }
-        return utilityClient;
     }
 
     /** 组装当前块抽取 prompt。 */

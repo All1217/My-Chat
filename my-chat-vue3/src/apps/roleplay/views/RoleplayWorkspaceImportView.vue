@@ -51,6 +51,10 @@
             <label>目标角色（可选）</label>
             <el-input v-model="targetCharacter" clearable placeholder="不填则自动识别主角色" />
           </div>
+          <div class="rp-option">
+            <label>角色别名（可选）</label>
+            <el-input v-model="targetAliasesText" clearable placeholder="如：爱蜜莉雅, 艾米莉娅（逗号分隔）" />
+          </div>
           <div class="rp-option rp-switches">
             <div><el-switch v-model="includeExtras" active-text="纳入 IF/外传" @change="runScan" /></div>
             <div><el-switch v-model="autoKb" active-text="自动建知识库（按篇章）" /></div>
@@ -261,8 +265,8 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onUnmounted, reactive, ref } from 'vue'
-import { useRouter } from 'vue-router'
+import { computed, onMounted, onUnmounted, reactive, ref } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import DirectoryPicker from '@/components/DirectoryPicker.vue'
 import RoleplayCardForm from '@/apps/roleplay/components/RoleplayCardForm.vue'
@@ -287,6 +291,7 @@ interface EntryDraft {
 }
 
 const router = useRouter()
+const route = useRoute()
 const pickerVisible = ref(false)
 const path = ref('')
 const scanning = ref(false)
@@ -296,6 +301,7 @@ const collectionId = ref('')
 const includeExtras = ref(false)
 const depth = ref<'auto' | 'quick' | 'standard' | 'deep'>('auto')
 const targetCharacter = ref('')
+const targetAliasesText = ref('')
 const autoKb = ref(true)
 const starting = ref(false)
 const retrying = ref(false)
@@ -385,6 +391,7 @@ async function startGenerate(openChat: boolean) {
       collectionId: collectionId.value || undefined,
       includeExtras: includeExtras.value,
       targetCharacter: targetCharacter.value.trim() || undefined,
+      targetAliases: parseAliases(),
       depth: depth.value,
       autoKb: autoKb.value,
       autoStart: openChat,
@@ -587,6 +594,9 @@ function resetToSelect() {
   selfCheck.value = null
   saveWarnings.value = []
   Object.assign(form, emptyCard())
+  if (route.query.importId) {
+    router.replace({ name: 'app-roleplay-workspace' })
+  }
 }
 
 /** 新增空世界书条目（默认归档到当前初始篇章）。 */
@@ -621,6 +631,15 @@ function parseKeys(text: string): string[] {
   return keys
 }
 
+/** 解析目标角色别名（逗号/换行分隔）。 */
+function parseAliases(): string[] | undefined {
+  const list = targetAliasesText.value
+    .split(/[,，\n]/)
+    .map(v => v.trim())
+    .filter(Boolean)
+  return list.length ? list : undefined
+}
+
 /** 返回角色库。 */
 function backToLibrary() {
   stopTimers()
@@ -652,6 +671,48 @@ function formatSize(size: number): string {
 }
 
 onUnmounted(() => stopTimers())
+
+/** 从后台任务面板带 importId 进入时恢复该任务（运行中继续轮询、成功进预览、失败可重试）。 */
+async function resumeImport(importId: string) {
+  try {
+    const task = await roleplayApi.getWorkspace(importId)
+    importTask.value = task
+    if (task.errorMessage) {
+      errorText.value = task.errorMessage
+    }
+    if (task.status === 'SUCCEEDED' && task.result) {
+      if (task.savedSessionId) {
+        router.replace({ name: 'app-roleplay-session', params: { sessionId: task.savedSessionId } })
+        return
+      }
+      autoStart.value = false
+      autoSaving = false
+      openPreview(task.result)
+      return
+    }
+    if (task.status === 'FAILED') {
+      stopTimers()
+      errorText.value = task.errorMessage || '生成失败，请重试'
+      step.value = 'failed'
+      return
+    }
+    autoStart.value = false
+    autoSaving = false
+    startedAt.value = Date.now()
+    applyTask(task)
+  } catch (error) {
+    errorText.value = (error as Error).message
+    ElMessage.error(errorText.value)
+    step.value = 'select'
+  }
+}
+
+onMounted(() => {
+  const importId = route.query.importId
+  if (typeof importId === 'string' && importId.trim()) {
+    void resumeImport(importId.trim())
+  }
+})
 </script>
 
 <style scoped lang="less">

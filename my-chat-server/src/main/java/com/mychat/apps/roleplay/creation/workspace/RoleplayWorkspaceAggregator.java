@@ -171,6 +171,7 @@ public class RoleplayWorkspaceAggregator {
     public TargetChoice chooseTarget(List<RoleplayWorkspaceArcDigest> digests,
                                      String requested, List<String> requestedAliases) {
         Map<String, Integer> score = new LinkedHashMap<>();
+        Map<String, Set<String>> aliasMap = new LinkedHashMap<>();
         List<String> ordered = new ArrayList<>();
         for (RoleplayWorkspaceArcDigest digest : digests) {
             for (var c : digest.characters()) {
@@ -183,34 +184,61 @@ public class RoleplayWorkspaceAggregator {
                 if (!ordered.contains(name)) {
                     ordered.add(name);
                 }
+                Set<String> aliases = aliasMap.computeIfAbsent(name, k -> new LinkedHashSet<>());
+                if (c.aliases() != null) {
+                    for (String alias : c.aliases()) {
+                        if (StringUtils.hasText(alias)) {
+                            aliases.add(alias.trim());
+                        }
+                    }
+                }
             }
         }
         ordered.sort(Comparator.comparingInt((String n) -> score.getOrDefault(n, 0)).reversed());
         String chosen = ordered.isEmpty() ? null : ordered.get(0);
         String warning = null;
+        boolean requestedUnmatched = false;
         if (StringUtils.hasText(requested)) {
-            String match = findCharacter(ordered, requested, requestedAliases);
+            String match = findCharacter(ordered, aliasMap, requested, requestedAliases);
             if (match != null) {
                 chosen = match;
             } else {
+                requestedUnmatched = true;
                 warning = "未在资料中匹配到指定角色「" + requested.trim() + "」，已自动选择「"
                         + (chosen == null ? "未识别" : chosen) + "」";
             }
         }
-        return new TargetChoice(chosen, ordered.stream().limit(12).toList(), warning);
+        return new TargetChoice(chosen, ordered.stream().limit(12).toList(), warning, requestedUnmatched);
     }
 
-    /** 按名字/别名匹配角色。 */
-    private String findCharacter(List<String> names, String requested, List<String> aliases) {
-        String target = norm(requested);
+    /** 按名字/别名/用户补充别名匹配角色；支持空白/间隔号等标点归一化与包含匹配。 */
+    private String findCharacter(List<String> names, Map<String, Set<String>> aliasMap,
+                                 String requested, List<String> userAliases) {
+        String target = normName(requested);
         Set<String> aliasSet = new LinkedHashSet<>();
         aliasSet.add(target);
-        if (aliases != null) {
-            aliases.stream().filter(StringUtils::hasText).map(this::norm).forEach(aliasSet::add);
+        if (userAliases != null) {
+            userAliases.stream().filter(StringUtils::hasText).map(this::normName).forEach(aliasSet::add);
         }
         for (String name : names) {
-            if (aliasSet.contains(norm(name))) {
+            Set<String> candidates = new LinkedHashSet<>();
+            candidates.add(normName(name));
+            for (String alias : aliasMap.getOrDefault(name, Set.of())) {
+                candidates.add(normName(alias));
+            }
+            if (candidates.stream().anyMatch(aliasSet::contains)) {
                 return name;
+            }
+            // 包含匹配：处理“爱蜜莉雅 / 艾米莉娅·…”这类带后缀或简称差异（避免过短名字误匹配）
+            for (String candidate : candidates) {
+                if (candidate.length() < 2 || target.length() < 2) {
+                    continue;
+                }
+                for (String alias : aliasSet) {
+                    if (alias.length() >= 2 && (candidate.contains(alias) || alias.contains(candidate))) {
+                        return name;
+                    }
+                }
             }
         }
         return null;
@@ -299,7 +327,17 @@ public class RoleplayWorkspaceAggregator {
         return value == null ? "" : value.replaceAll("\\s+", "").toLowerCase(Locale.ROOT);
     }
 
+    /** 角色名归一化：去空白、间隔号与常见中英文标点，保留文字/数字。 */
+    private String normName(String value) {
+        if (value == null) {
+            return "";
+        }
+        return value.replaceAll("[\\s・·•．.\\-—_/\\\\,，。:：;；'\"“”‘’()（）\\[\\]【】]", "")
+                .toLowerCase(Locale.ROOT);
+    }
+
     /** 目标角色选择结果。 */
-    public record TargetChoice(String chosen, List<String> candidates, String warning) {
+    public record TargetChoice(String chosen, List<String> candidates, String warning,
+                               boolean requestedUnmatched) {
     }
 }

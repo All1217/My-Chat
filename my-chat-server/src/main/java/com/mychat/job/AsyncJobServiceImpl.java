@@ -16,6 +16,7 @@ import org.springframework.util.StringUtils;
 import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Objects;
 import java.util.UUID;
 
 /**
@@ -33,6 +34,7 @@ public class AsyncJobServiceImpl extends ServiceImpl<AsyncJobMapper, AsyncJob> i
 
     private final AsyncJobMapper asyncJobMapper;
     private final AsyncJobDispatcher asyncJobDispatcher;
+    private final JobEventHub jobEventHub;
 
     @Override
     public AsyncJobVO submit(String jobType, String title, String refId, String payload) {
@@ -101,6 +103,50 @@ public class AsyncJobServiceImpl extends ServiceImpl<AsyncJobMapper, AsyncJob> i
                 .toList();
     }
 
+    /** 更新进度字段并推送同一 job SSE 事件；终态/重复内容跳过。 */
+    @Override
+    public void updateProgress(String jobId, Integer progress, String currentStep, String progressText) {
+        if (!StringUtils.hasText(jobId)) {
+            return;
+        }
+        int percent = progress == null ? 0 : Math.max(0, Math.min(100, progress));
+        String step = truncate(currentStep, 200);
+        String text = truncate(progressText, 500);
+        AsyncJob current = asyncJobMapper.selectById(jobId);
+        if (current == null || AsyncJob.isTerminal(current.getStatus())) {
+            return;
+        }
+        if (Objects.equals(current.getProgress(), percent)
+                && Objects.equals(current.getCurrentStep(), step)
+                && Objects.equals(current.getProgressText(), text)) {
+            return;
+        }
+        LambdaUpdateWrapper<AsyncJob> wrapper = new LambdaUpdateWrapper<>();
+        wrapper.eq(AsyncJob::getId, jobId)
+                .in(AsyncJob::getStatus, AsyncJob.STATUS_PENDING, AsyncJob.STATUS_RUNNING)
+                .set(AsyncJob::getProgress, percent)
+                .set(AsyncJob::getCurrentStep, step)
+                .set(AsyncJob::getProgressText, text)
+                .set(AsyncJob::getUpdatedAt, LocalDateTime.now());
+        if (asyncJobMapper.update(null, wrapper) > 0) {
+            AsyncJob latest = asyncJobMapper.selectById(jobId);
+            if (latest != null) {
+                jobEventHub.emit(AsyncJobMapperSupport.toVo(latest));
+            }
+        }
+    }
+
+    /** 最近任务（含终态），供全局任务面板查看历史。 */
+    @Override
+    public List<AsyncJobVO> listRecent(int limit) {
+        int n = Math.max(1, Math.min(50, limit));
+        LambdaQueryWrapper<AsyncJob> wrapper = new LambdaQueryWrapper<>();
+        wrapper.orderByDesc(AsyncJob::getCreatedAt).last("LIMIT " + n);
+        return asyncJobMapper.selectList(wrapper).stream()
+                .map(AsyncJobMapperSupport::toVo)
+                .toList();
+    }
+
     /**
      * 把太久没动静的未完成任务标成失败。
      * 进程中途挂了时，库里会留下永远 PENDING/RUNNING 的行；启动时扫一遍，避免僵尸任务占着。
@@ -123,5 +169,13 @@ public class AsyncJobServiceImpl extends ServiceImpl<AsyncJobMapper, AsyncJob> i
             log.warn("已将 {} 条过期任务标为 FAILED cutoff={}", n, cutoff);
         }
         return n;
+    }
+
+    /** 安全截断进度字段。 */
+    private String truncate(String value, int max) {
+        if (value == null) {
+            return null;
+        }
+        return value.length() <= max ? value : value.substring(0, max);
     }
 }

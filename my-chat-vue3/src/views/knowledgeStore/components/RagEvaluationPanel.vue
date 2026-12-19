@@ -183,6 +183,9 @@
             <div v-if="(row.queryFallbackCount ?? 0) > 0" class="param-fallback">
               改写回退 {{ row.queryFallbackCount }} 题
             </div>
+            <div v-if="(row.keywordFallbackCount ?? 0) > 0" class="param-fallback">
+              关键词回退 {{ row.keywordFallbackCount }} 题
+            </div>
           </template>
         </el-table-column>
         <el-table-column prop="caseCount" label="用例数" width="68" />
@@ -283,6 +286,8 @@
               </template>
               <el-tag v-if="(currentRun.run.queryFallbackCount ?? 0) > 0" type="warning" size="small"
                 class="fallback-tag">改写回退 {{ currentRun.run.queryFallbackCount }} 题</el-tag>
+              <el-tag v-if="(currentRun.run.keywordFallbackCount ?? 0) > 0" type="warning" size="small"
+                class="fallback-tag">关键词回退 {{ currentRun.run.keywordFallbackCount }} 题</el-tag>
             </div>
             <div><span>混合检索</span>{{ hybridSummary(currentRun.run) }}
               <template v-if="currentRun.run.hybridEnabled">
@@ -316,6 +321,7 @@
                   <div class="expected-row">
                     <span class="control-label">实际检索查询：</span>
                     <el-tag v-if="row.rewriteFallback" size="small" type="warning">改写失败已回退</el-tag>
+                    <el-tag v-if="row.keywordFallback" size="small" type="warning">关键词失败已回退</el-tag>
                     <el-tag v-for="(q, qIdx) in (row.effectiveQueries ?? [])" :key="qIdx" size="small" type="info">
                       {{ q }}
                     </el-tag>
@@ -403,8 +409,8 @@ const runQueryMode = ref('rewrite')
 const runMultiQueryCount = ref(3)
 const runHybridEnabled = ref(true)
 const runHybridFusion = ref('weighted_rrf')
-const runHybridVectorWeight = ref(0.6)
-const runHybridKeywordWeight = ref(0.4)
+const runHybridVectorWeight = ref(0.5)
+const runHybridKeywordWeight = ref(0.5)
 const runHybridRrfK = ref(60)
 const runHybridVectorTopK = ref(10)
 const runHybridKeywordTopK = ref(10)
@@ -499,15 +505,17 @@ function runLabel(run: RagEvalRunSummary) {
   const mode = queryModeLabel(run.queryMode)
   const count = run.queryMode === 'multi_query' ? `(${run.multiQueryCount ?? 3})` : ''
   const fallback = (run.queryFallbackCount ?? 0) > 0 ? ` · 回退 ${run.queryFallbackCount}` : ''
-  return `${formatTime(run.createdAt)} · topK ${run.topK} / 阈值 ${run.similarityThreshold} · ${mode}${count} · ${hybridSummary(run)}${fallback}`
+  const keywordFallback = (run.keywordFallbackCount ?? 0) > 0
+    ? ` · 关键词回退 ${run.keywordFallbackCount}` : ''
+  return `${formatTime(run.createdAt)} · topK ${run.topK} / 阈值 ${run.similarityThreshold} · ${mode}${count} · ${hybridSummary(run)}${fallback}${keywordFallback}`
 }
 
 /** 混合检索配置摘要。 */
 function hybridSummary(run: RagEvalRunSummary) {
   if (!run.hybridEnabled) return '纯向量'
   const fusion = run.hybridFusion === 'rrf' ? '标准 RRF' : '加权 RRF'
-  const vectorWeight = run.hybridVectorWeight ?? 0.6
-  const keywordWeight = run.hybridKeywordWeight ?? 0.4
+  const vectorWeight = run.hybridVectorWeight ?? 0.5
+  const keywordWeight = run.hybridKeywordWeight ?? 0.5
   return `混合(${fusion} ${vectorWeight}/${keywordWeight})`
 }
 
@@ -536,14 +544,19 @@ function resetPanel() {
   viewingRunId.value = ''
   detailDrawerOpen.value = false
   caseDialogOpen.value = false
+  syncRunDefaults()
+}
+
+/** 将知识库设置同步为评估运行默认值（保存设置后也会刷新，避免旧默认覆盖新配置）。 */
+function syncRunDefaults() {
   runTopK.value = props.kb.topK ?? 5
   runThreshold.value = props.kb.similarityThreshold ?? 0.5
   runQueryMode.value = props.kb.queryMode ?? 'rewrite'
   runMultiQueryCount.value = props.kb.multiQueryCount ?? 3
   runHybridEnabled.value = props.kb.hybridEnabled ?? true
   runHybridFusion.value = props.kb.hybridFusion ?? 'weighted_rrf'
-  runHybridVectorWeight.value = props.kb.hybridVectorWeight ?? 0.6
-  runHybridKeywordWeight.value = props.kb.hybridKeywordWeight ?? 0.4
+  runHybridVectorWeight.value = props.kb.hybridVectorWeight ?? 0.5
+  runHybridKeywordWeight.value = props.kb.hybridKeywordWeight ?? 0.5
   runHybridRrfK.value = props.kb.hybridRrfK ?? 60
   runHybridVectorTopK.value = props.kb.hybridVectorTopK ?? 10
   runHybridKeywordTopK.value = props.kb.hybridKeywordTopK ?? 10
@@ -974,6 +987,12 @@ async function onJobTerminal(job: AsyncJob) {
 }
 
 watch(() => props.kb.id, () => { loadAll() }, { immediate: true })
+watch(() => [
+  props.kb.topK, props.kb.similarityThreshold, props.kb.queryMode, props.kb.multiQueryCount,
+  props.kb.hybridEnabled, props.kb.hybridFusion, props.kb.hybridVectorWeight,
+  props.kb.hybridKeywordWeight, props.kb.hybridRrfK, props.kb.hybridVectorTopK,
+  props.kb.hybridKeywordTopK, props.kb.hybridKeywordMinMatch,
+], () => { syncRunDefaults() })
 unsubscribeJob = notifyStore.onJobTerminal(onJobTerminal)
 
 onUnmounted(() => {

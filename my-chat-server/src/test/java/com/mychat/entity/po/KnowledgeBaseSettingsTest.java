@@ -41,8 +41,8 @@ class KnowledgeBaseSettingsTest {
         assertEquals(3, kb.getMultiQueryCount());
         assertEquals(true, kb.getHybridEnabled());
         assertEquals("weighted_rrf", kb.getHybridFusion());
-        assertEquals(0.6, kb.getHybridVectorWeight());
-        assertEquals(0.4, kb.getHybridKeywordWeight());
+        assertEquals(0.5, kb.getHybridVectorWeight());
+        assertEquals(0.5, kb.getHybridKeywordWeight());
         assertEquals(60, kb.getHybridRrfK());
         assertEquals(10, kb.getHybridVectorTopK());
         assertEquals(10, kb.getHybridKeywordTopK());
@@ -69,9 +69,9 @@ class KnowledgeBaseSettingsTest {
     @Test
     void hybridOptionsValidation() {
         assertEquals("weighted_rrf",
-                KnowledgeBaseSettings.validateHybridOptions("  ", 0.6, 0.4, 60, 10, 10, 0.2));
+                KnowledgeBaseSettings.validateHybridOptions("  ", 0.5, 0.5, 60, 10, 10, 0.2));
         assertEquals("rrf",
-                KnowledgeBaseSettings.validateHybridOptions(" RRF ", 0.6, 0.4, 60, 10, 10, 0.2));
+                KnowledgeBaseSettings.validateHybridOptions(" RRF ", 0.5, 0.5, 60, 10, 10, 0.2));
         assertThrows(IllegalArgumentException.class,
                 () -> KnowledgeBaseSettings.validateHybridOptions("linear", 0.6, 0.4, 60, 10, 10, 0.2));
         assertThrows(IllegalArgumentException.class,

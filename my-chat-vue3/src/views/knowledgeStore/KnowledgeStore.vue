@@ -379,8 +379,8 @@ const settingsForm = ref({
   multiQueryCount: 3,
   hybridEnabled: true,
   hybridFusion: 'weighted_rrf',
-  hybridVectorWeight: 0.6,
-  hybridKeywordWeight: 0.4,
+  hybridVectorWeight: 0.5,
+  hybridKeywordWeight: 0.5,
   hybridRrfK: 60,
   hybridVectorTopK: 10,
   hybridKeywordTopK: 10,
@@ -395,8 +395,8 @@ const retrieveQueryMode = ref('rewrite')
 const retrieveMultiQueryCount = ref(3)
 const retrieveHybridEnabled = ref(true)
 const retrieveHybridFusion = ref('weighted_rrf')
-const retrieveHybridVectorWeight = ref(0.6)
-const retrieveHybridKeywordWeight = ref(0.4)
+const retrieveHybridVectorWeight = ref(0.5)
+const retrieveHybridKeywordWeight = ref(0.5)
 const retrieveHybridRrfK = ref(60)
 const retrieveHybridVectorTopK = ref(10)
 const retrieveHybridKeywordTopK = ref(10)
@@ -487,8 +487,8 @@ function toggleRetrieveTest() {
 function syncRetrieveHybridDefaults(kb: KnowledgeBase) {
   retrieveHybridEnabled.value = kb.hybridEnabled ?? true
   retrieveHybridFusion.value = kb.hybridFusion ?? 'weighted_rrf'
-  retrieveHybridVectorWeight.value = kb.hybridVectorWeight ?? 0.6
-  retrieveHybridKeywordWeight.value = kb.hybridKeywordWeight ?? 0.4
+  retrieveHybridVectorWeight.value = kb.hybridVectorWeight ?? 0.5
+  retrieveHybridKeywordWeight.value = kb.hybridKeywordWeight ?? 0.5
   retrieveHybridRrfK.value = kb.hybridRrfK ?? 60
   retrieveHybridVectorTopK.value = kb.hybridVectorTopK ?? 10
   retrieveHybridKeywordTopK.value = kb.hybridKeywordTopK ?? 10
@@ -619,8 +619,8 @@ function openSettings() {
     multiQueryCount: kb.multiQueryCount ?? 3,
     hybridEnabled: kb.hybridEnabled ?? true,
     hybridFusion: kb.hybridFusion ?? 'weighted_rrf',
-    hybridVectorWeight: kb.hybridVectorWeight ?? 0.6,
-    hybridKeywordWeight: kb.hybridKeywordWeight ?? 0.4,
+    hybridVectorWeight: kb.hybridVectorWeight ?? 0.5,
+    hybridKeywordWeight: kb.hybridKeywordWeight ?? 0.5,
     hybridRrfK: kb.hybridRrfK ?? 60,
     hybridVectorTopK: kb.hybridVectorTopK ?? 10,
     hybridKeywordTopK: kb.hybridKeywordTopK ?? 10,

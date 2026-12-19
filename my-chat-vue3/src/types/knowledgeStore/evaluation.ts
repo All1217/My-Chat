@@ -84,6 +84,7 @@ export interface RagEvalRunSummary {
   queryMode?: string | null
   multiQueryCount?: number | null
   queryFallbackCount?: number | null
+  keywordFallbackCount?: number | null
   hybridEnabled?: boolean | null
   hybridFusion?: string | null
   hybridVectorWeight?: number | null
@@ -136,6 +137,7 @@ export interface RagEvalCaseResult {
   matchedChunkIds: string[]
   missedChunkIds: string[]
   rewriteFallback?: boolean
+  keywordFallback?: boolean
   effectiveQueries?: string[]
   recallAtK: number
   precisionAtK: number

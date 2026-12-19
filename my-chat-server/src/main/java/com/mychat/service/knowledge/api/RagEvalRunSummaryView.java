@@ -23,6 +23,7 @@ public class RagEvalRunSummaryView {
     private String queryMode;
     private int multiQueryCount;
     private int queryFallbackCount;
+    private int keywordFallbackCount;
     private Boolean hybridEnabled;
     private String hybridFusion;
     private double hybridVectorWeight;

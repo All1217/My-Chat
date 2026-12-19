@@ -24,7 +24,7 @@
 
 **覆盖**
 
-- **数据与配置**：新增 V31 迁移，为 `knowledge_base` 增加混合默认配置、为 `rag_eval_run` 增加运行配置快照列；为 `document_chunk` 增加 `kb_id` 索引与可选的 `pg_trgm` GIN 索引；更新设置校验、实体、公开 DTO、更新/查询接口。
+- **数据与配置**：新增 V31 + V32 迁移，为 `knowledge_base` 增加混合默认配置、为 `rag_eval_run` 增加运行配置快照列与关键词回退计数、为 `rag_eval_case_result` 增加关键词回退标记；为 `document_chunk` 增加 `kb_id` 索引与可选的 `pg_trgm` GIN 索引；更新设置校验、实体、公开 DTO、更新/查询接口。
 - **关键词检索**：应用侧中英文查询切词（ASCII 词 + CJK bigram/短词）+ PostgreSQL `document_chunk.content` 参数化 `ILIKE` 词覆盖召回；新增 `KeywordRetriever` SPI、`PostgresKeywordRetriever` 实现与 `NoopKeywordRetriever`（测试/兼容构造）。
 - **混合编排**：`DefaultRetrievalPipeline` 在 Query 改写/Multi-Query 之后，对每个有效查询执行向量路与关键词路；支持 `weighted_rrf` / `rrf` 融合、候选 topK、关键词最低匹配、去重、来源合并、融合分、关键词失败回退；保持 `strategyId=vector` 与既有 Query 侧/Multi-Query 语义。
 - **接口与评估**：`RetrieveTestCommand/Response`、`StartRagEvalRunCommand`、`RagEvalRunSummaryView`、`RetrievalRequest/Result/Hit` 增量字段；`KnowledgeRetrievalService` 的召回测试/结构化检索/`buildRagContext`；`RagEvaluationService` 配置快照、单次覆盖执行与历史展示。
@@ -65,13 +65,14 @@
     - `knowledge_base` 增加列（默认值）：
       - `hybrid_enabled BOOLEAN NOT NULL DEFAULT TRUE`
       - `hybrid_fusion VARCHAR(16) NOT NULL DEFAULT 'weighted_rrf'`
-      - `hybrid_vector_weight DOUBLE PRECISION NOT NULL DEFAULT 0.6`
-      - `hybrid_keyword_weight DOUBLE PRECISION NOT NULL DEFAULT 0.4`
+      - `hybrid_vector_weight DOUBLE PRECISION NOT NULL DEFAULT 0.6`（V32 调整为默认 0.5）
+      - `hybrid_keyword_weight DOUBLE PRECISION NOT NULL DEFAULT 0.4`（V32 调整为默认 0.5）
       - `hybrid_rrf_k INTEGER NOT NULL DEFAULT 60`
       - `hybrid_vector_top_k INTEGER NOT NULL DEFAULT 10`
       - `hybrid_keyword_top_k INTEGER NOT NULL DEFAULT 10`
       - `hybrid_keyword_min_match DOUBLE PRECISION NOT NULL DEFAULT 0.2`
     - `rag_eval_run` 增加同名列，`hybrid_enabled` 默认 `FALSE`（历史评估运行语义为纯向量），其余同默认值。
+    - 追加 `V32__rag_hybrid_eval_fallback.sql`：调整 `hybrid_vector_weight`/`hybrid_keyword_weight` 默认值为 0.5/0.5 并回填旧默认值 0.6/0.4 的知识库；`rag_eval_case_result` 增加 `keyword_fallback BOOLEAN NOT NULL DEFAULT FALSE`，`rag_eval_run` 增加 `keyword_fallback_count INTEGER NOT NULL DEFAULT 0`。
     - 约束：`hybrid_fusion IN ('weighted_rrf','rrf')`；权重各自 `0..1` 且两者之和 `> 0`；`hybrid_rrf_k BETWEEN 1 AND 100`；双路候选 topK `BETWEEN 1 AND 50`；`hybrid_keyword_min_match BETWEEN 0 AND 1`。
     - `DO $$` 块尝试 `CREATE EXTENSION IF NOT EXISTS pg_trgm`，失败仅 `RAISE NOTICE` 不阻塞迁移；若 `pg_extension` 存在 `pg_trgm`，执行 `CREATE INDEX IF NOT EXISTS idx_document_chunk_content_trgm ON document_chunk USING GIN (content gin_trgm_ops)`；另建 `CREATE INDEX IF NOT EXISTS idx_document_chunk_kb_id ON document_chunk (kb_id)`。
   - 更新 `KnowledgeBase`、`UpdateKnowledgeBaseCommand`、`KnowledgeBaseView`、`RagEvalRun`、`StartRagEvalRunCommand`、`RagEvalRunSummaryView` 增加上述 8 个字段（Java 命名 `hybridEnabled`、`hybridFusion`、`hybridVectorWeight`、`hybridKeywordWeight`、`hybridRrfK`、`hybridVectorTopK`、`hybridKeywordTopK`、`hybridKeywordMinMatch`）。
@@ -123,7 +124,7 @@
   - 修改 `VectorCandidateRetriever`：候选 topK 取 `hybridEnabled==true && hybridVectorTopK!=null ? hybridVectorTopK : topKOrDefault(request.topK)`，其余阈值/过滤/映射逻辑不变；映射时 `vectorScore=score`、`retrievalSources=["vector"]`。
   - 修改 `DefaultRetrievalPipeline`：
     - 构造器：新增 `@Autowired` 四参构造 `(CandidateRetriever, KeywordRetriever, Reranker, QueryRewriter)`；保留三参/二参兼容构造（使用 `NoopKeywordRetriever`）；保持既有单测编译。
-    - 校验/归一化：`hybridEnabled` 为空按 `false`（流水线直调），`true` 时 `hybridFusion` 默认 `weighted_rrf`、权重默认 `0.6/0.4`、`hybridRrfK=60`、候选 topK `10/10`、最小匹配 `0.2`；校验融合值、权重 0–1 且和 >0、k 1–100、候选 topK 1–50、minMatch 0–1；非法抛 `IllegalArgumentException`。`hybridEnabled=false` 时忽略关键词路并按原流水线行为执行。
+    - 校验/归一化：`hybridEnabled` 为空按 `false`（流水线直调），`true` 时 `hybridFusion` 默认 `weighted_rrf`、权重默认 `0.5/0.5`、`hybridRrfK=60`、候选 topK `10/10`、最小匹配 `0.2`；校验融合值、权重 0–1 且和 >0、k 1–100、候选 topK 1–50、minMatch 0–1；非法抛 `IllegalArgumentException`。`hybridEnabled=false` 时忽略关键词路并按原流水线行为执行。
     - 编排顺序：Query 改写/Multi-Query 产出 `effectiveQueries` → 对每个有效查询：向量路（`CandidateRetriever`）+ 若混合开启则关键词路（`KeywordRetriever`，单路异常 catch 后 log.warn、跳过该关键词列表、`keywordFallback=true`、`retrievalChannels` 移除 `keyword`；向量路异常继续向上抛出）→ 融合 → 截断 topK → `Reranker` → 重排后 `rank=1..n` 并截断 topK。
     - 融合：
       - 混合关闭：保持原逻辑（单查询直接复制向量 hits；多查询按现有 `1/(60+rank)` 融合，`fusionScore` 仅多查询填充）。
@@ -165,8 +166,8 @@
 ### 步骤 5：评估看板接入
 
 - **做什么**
-  - `RagEvaluationService.startRun`：`StartRagEvalRunCommand` 增加 8 个混合字段，未传取知识库默认，传则校验；写入 `rag_eval_run` 对应列与 `configSnapshot`（`hybridEnabled`、`hybridFusion`、`hybridVectorWeight`、`hybridKeywordWeight`、`hybridRrfK`、`hybridVectorTopK`、`hybridKeywordTopK`、`hybridKeywordMinMatch`）。
-  - `evaluateOne`：从运行记录（为空按历史默认）设置 `RetrievalRequest` 的混合字段；保持 `queryMode`/`multiQueryCount`/scope/strategy 不变；单题 `hits` 快照通过既有 JSONB 保存新字段（`vectorScore`/`keywordScore`/`retrievalSources`/`fusionScore`）。
+  - `RagEvaluationService.startRun`：`StartRagEvalRunCommand` 增加 8 个混合字段，未传取知识库默认，传则校验；写入 `rag_eval_run` 对应列与 `configSnapshot`（`hybridEnabled`、`hybridFusion`、`hybridVectorWeight`、`hybridKeywordWeight`、`hybridRrfK`、`hybridVectorTopK`、`hybridKeywordTopK`、`hybridKeywordMinMatch`）；`keyword_fallback_count` 初始为 0。
+  - `evaluateOne`：从运行记录（为空按历史默认）设置 `RetrievalRequest` 的混合字段；保持 `queryMode`/`multiQueryCount`/scope/strategy 不变；单题 `hits` 快照通过既有 JSONB 保存新字段（`vectorScore`/`keywordScore`/`retrievalSources`/`fusionScore`）；记录单题 `keyword_fallback`，运行级聚合 `keyword_fallback_count` 并在历史/详情/对比展示。
   - `toSummaryView`：映射 8 个混合字段；`RagEvalRunSummaryView` 返回；`getRun` 的 `configSnapshot` 自然包含新字段；`compareRuns` 无需改指标公式。
 - **涉及文件**
   - `my-chat-server/src/main/java/com/mychat/service/knowledge/eval/RagEvaluationService.java`
@@ -188,7 +189,7 @@
     - 保存设置后同步刷新召回测试默认值（避免旧默认残留）。
   - `RagEvaluationPanel.vue`：
     - 运行控制区增加「混合检索」开关与「混合参数」弹层（字段同设置页，默认取 `props.kb`，`resetPanel` 重置，`startRun` 提交）。
-    - 历史/对比标签 `runLabel` 显示混合配置摘要（如「混合(加权 0.6/0.4)」/「纯向量」）；详情 `configSnapshot` 区域展示混合配置；单题命中行显示来源徽标、双路分与融合分；保持 1280 宽度布局不溢出。
+    - 历史/对比标签 `runLabel` 显示混合配置摘要（如「混合(加权 0.5/0.5)」/「纯向量」）；详情 `configSnapshot` 区域展示混合配置；单题命中行显示来源徽标、双路分与融合分；保持 1280 宽度布局不溢出。
 - **涉及文件**
   - `my-chat-vue3/src/types/knowledgeStore/types.ts`
   - `my-chat-vue3/src/types/knowledgeStore/evaluation.ts`
@@ -203,7 +204,7 @@
 ### 步骤 7：文档与整链路验证
 
 - **做什么**
-  - 更新 `docs/my-chat项目介绍.md`：RAG 章节补充混合检索开关、关键词切词/覆盖规则、RRF 公式、配置默认/范围、V31 迁移、`pg_trgm` 可选索引与降级说明、前端入口。
+  - 更新 `docs/my-chat项目介绍.md`：RAG 章节补充混合检索开关、关键词切词/覆盖规则、RRF 公式、配置默认/范围、V31/V32 迁移、`pg_trgm` 可选索引与降级说明、前端入口。
   - 运行后端全量测试与前端构建；启动后端（加载本机环境，不写密钥）确认 V31 应用成功；创建临时知识库与文档走查：
     1. 设置弹窗确认默认开启混合并修改权重/开关保存回读；
     2. 召回测试分别以混合开启/关闭测试包含 `SLA` 或中文短词的 query，观察来源徽标、双路分、融合分与回退提示（可临时停用关键词或 mock 回退由单测覆盖）；
@@ -235,17 +236,17 @@
 | 风险：关键词路非严格 BM25 | 应用侧 CJK bigram + ILIKE 词覆盖没有 IDF/字段权重，短词/同义词召回有限，泛词可能造成误命中 | 通过 `keywordMinMatch`、权重、总开关与评估对比控制；`KeywordRetriever` SPI 保留替换为 BM25/zhparser/外部引擎的扩展点 |
 | 风险：pg_trgm 对 2 字 CJK/`ILIKE` 索引效果 | 2 字模式可能无法有效利用 trigram GIN，退化为 kb_id 范围内扫描；数据量大时变慢 | 建 `idx_document_chunk_kb_id`；本期数据量小可接受；后续可引入 zhparser/独立搜索 |
 | 风险：生产环境缺少 pg_trgm | V31 尝试安装失败时只 notice，关键词索引缺失但功能仍可用 | 迁移 DO 块不阻塞；文档注明可选依赖；实施前确认生产库 contrib 情况 |
-| 风险：混合默认开启改变既有结果/延迟 | 旧知识库默认 `hybrid_enabled=true`，且 Query 改写/Multi-Query × 双路增加查询次数 | 默认权重保守 0.6/0.4；设置页开关可一键回退纯向量；候选 topK/k 可调；日志与评估对比可回滚 |
+| 风险：混合默认开启改变既有结果/延迟 | 旧知识库默认 `hybrid_enabled=true`，且 Query 改写/Multi-Query × 双路增加查询次数 | 默认权重保守 0.5/0.5；设置页开关可一键回退纯向量；候选 topK/k 可调；日志与评估对比可回滚 |
 | 风险：分数语义变化 | 混合命中 `score` 取向量分（无则关键词分），`fusionScore` 为融合分；外部消费者可能假设 `score` 为纯余弦 | 保留 `vectorScore`/`keywordScore` 明确来源；评估只用 `chunkId` 顺序；聊天引用字段向后兼容 |
 | 风险：前端控件拥挤 | 现有设置/召回/评估页控件已多，1280 宽度下增加 7 项可能溢出 | 召回/评估用开关 + 「混合参数」弹层/内联行并 `flex-wrap`，原型先验证布局；设置弹窗分组展示 |
 | 依赖：PostgreSQL + pgvector + `document_chunk` | 需要现有表与 `JdbcTemplate`；V31 需 Flyway 执行权限 | 沿用现有栈；迁移不改 V1–V30；本地已验证 PG 18.4 与 pg_trgm 可用 |
 | 依赖：现有 Query 改写/Multi-Query 与评估链路 | 混合需与 `QueryRewriter`、`Rrf`、`RagEvaluationService` 协作 | 步骤 3/4/5 明确兼容语义；回归测试覆盖组合 |
-| 未验证：默认参数收益 | 0.6/0.4、k=60、候选 10/10、最低匹配 0.2 为行业起点，未在真实语料上验证提升 | 实施后通过评估看板对比纯向量/混合并按数据调参；保留开关 |
+| 未验证：默认参数收益 | 0.5/0.5、k=60、候选 10/10、最低匹配 0.2 为行业起点，未在真实语料上验证提升 | 实施后通过评估看板对比纯向量/混合并按数据调参；保留开关 |
 | 未验证：生产 PG 扩展可用性 | 仅在本地 PG 18.4 验证 `pg_trgm` 1.6 可用 | 迁移降级 + 实施前检查生产 `pg_available_extensions` |
 
 ## 6. 交付物
 
-- [ ] `V31__rag_hybrid_search.sql`（配置列、约束、可选 pg_trgm 索引、kb_id 索引）
+- [ ] `V31__rag_hybrid_search.sql` + `V32__rag_hybrid_eval_fallback.sql`（配置列、约束、可选 pg_trgm 索引、kb_id 索引、默认权重 0.5/0.5 与关键词回退字段）
 - [ ] 后端配置校验/API/关键词切词与关键词召回 SPI/流水线混合融合/评估接入
 - [ ] 前端设置弹窗、召回测试、评估看板类型与交互
 - [ ] 后端单测（切词、关键词召回、流水线、设置校验、服务、评估）与全量回归

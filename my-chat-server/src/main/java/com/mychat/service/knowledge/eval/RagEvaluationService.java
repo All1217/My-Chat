@@ -293,6 +293,7 @@ public class RagEvaluationService implements RagEvaluationFacade {
         run.setQueryMode(queryMode.wireValue());
         run.setMultiQueryCount(queryCount);
         run.setQueryFallbackCount(0);
+        run.setKeywordFallbackCount(0);
         applyHybridRun(run, hybrid);
         run.setConfigSnapshot(configSnapshot(kb, topK, threshold, count, queryMode, queryCount, hybrid));
         run.setCaseCount(count);
@@ -462,9 +463,13 @@ public class RagEvaluationService implements RagEvaluationFacade {
             int fallbackCount = (int) results.stream()
                     .filter(row -> Boolean.TRUE.equals(row.getRewriteFallback()))
                     .count();
+            int keywordFallbackCount = (int) results.stream()
+                    .filter(row -> Boolean.TRUE.equals(row.getKeywordFallback()))
+                    .count();
             run.setStatus(RagEvalRun.STATUS_SUCCEEDED);
             run.setCaseCount(cases.size());
             run.setQueryFallbackCount(fallbackCount);
+            run.setKeywordFallbackCount(keywordFallbackCount);
             run.setRecallAtK(avg.recallAtK());
             run.setPrecisionAtK(avg.precisionAtK());
             run.setMrr(avg.mrr());
@@ -510,6 +515,7 @@ public class RagEvaluationService implements RagEvaluationFacade {
         List<RetrievalHit> hits = retrieval == null || retrieval.getHits() == null
                 ? List.of() : retrieval.getHits();
         boolean rewriteFallback = retrieval != null && retrieval.isRewriteFallback();
+        boolean keywordFallback = retrieval != null && retrieval.isKeywordFallback();
         List<String> effectiveQueries = retrieval != null
                 && retrieval.getEffectiveQueries() != null
                 && !retrieval.getEffectiveQueries().isEmpty()
@@ -541,6 +547,7 @@ public class RagEvaluationService implements RagEvaluationFacade {
         row.setMatchedChunkIds(new ArrayList<>(matched));
         row.setMissedChunkIds(new ArrayList<>(missed));
         row.setRewriteFallback(rewriteFallback);
+        row.setKeywordFallback(keywordFallback);
         row.setEffectiveQueries(toObjectList(effectiveQueries));
         row.setRecallAtK(metrics.recallAtK());
         row.setPrecisionAtK(metrics.precisionAtK());
@@ -803,6 +810,7 @@ public class RagEvaluationService implements RagEvaluationFacade {
         view.setMultiQueryCount(run.getMultiQueryCount() == null
                 ? KnowledgeBaseSettings.DEFAULT_MULTI_QUERY_COUNT : run.getMultiQueryCount());
         view.setQueryFallbackCount(run.getQueryFallbackCount() == null ? 0 : run.getQueryFallbackCount());
+        view.setKeywordFallbackCount(run.getKeywordFallbackCount() == null ? 0 : run.getKeywordFallbackCount());
         view.setHybridEnabled(Boolean.TRUE.equals(run.getHybridEnabled()));
         view.setHybridFusion(KnowledgeBaseSettings.normalizeHybridFusion(run.getHybridFusion()));
         view.setHybridVectorWeight(KnowledgeBaseSettings.hybridVectorWeightOrDefault(
@@ -840,6 +848,7 @@ public class RagEvaluationService implements RagEvaluationFacade {
         view.setMatchedChunkIds(parseStringList(row.getMatchedChunkIds()));
         view.setMissedChunkIds(parseStringList(row.getMissedChunkIds()));
         view.setRewriteFallback(Boolean.TRUE.equals(row.getRewriteFallback()));
+        view.setKeywordFallback(Boolean.TRUE.equals(row.getKeywordFallback()));
         view.setEffectiveQueries(parseStringList(row.getEffectiveQueries()));
         view.setRecallAtK(value(row.getRecallAtK()));
         view.setPrecisionAtK(value(row.getPrecisionAtK()));

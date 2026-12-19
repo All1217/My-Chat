@@ -122,9 +122,9 @@
         </div>
         <div class="field">
           <label>向量权重</label>
-          <input type="number" min="0" max="1" step="0.05" value="0.6" style="width:90px">
+          <input type="number" min="0" max="1" step="0.05" value="0.5" style="width:90px">
           <label style="width:auto">关键词权重</label>
-          <input type="number" min="0" max="1" step="0.05" value="0.4" style="width:90px">
+          <input type="number" min="0" max="1" step="0.05" value="0.5" style="width:90px">
           <span class="muted">各 0–1，且不能同时为 0</span>
         </div>
         <div class="field">
@@ -175,8 +175,8 @@
       <div class="inline">
         <span>融合方式</span>
         <select><option>加权 RRF</option><option>标准 RRF</option></select>
-        <span>向量权重</span><input type="number" value="0.60" step="0.05" style="width:70px">
-        <span>关键词权重</span><input type="number" value="0.40" step="0.05" style="width:70px">
+        <span>向量权重</span><input type="number" value="0.50" step="0.05" style="width:70px">
+        <span>关键词权重</span><input type="number" value="0.50" step="0.05" style="width:70px">
         <span>RRF k</span><input type="number" value="60" style="width:70px">
         <span>向量候选</span><input type="number" value="10" style="width:70px">
         <span>关键词候选</span><input type="number" value="10" style="width:70px">
@@ -185,7 +185,7 @@
       <div class="muted">默认取知识库设置；本次修改不写库。关闭混合开关后隐藏此区域，请求传 hybridEnabled=false。</div>
     </div>
 
-    <div class="ph">实际检索查询（1）：<span class="tag">SLA 故障响应时间是多久？</span> <span class="tag muted">融合方式：加权 RRF · 向量 0.6 / 关键词 0.4</span></div>
+    <div class="ph">实际检索查询（1）：<span class="tag">SLA 故障响应时间是多久？</span> <span class="tag muted">融合方式：加权 RRF · 向量 0.5 / 关键词 0.5</span></div>
     <div class="ph" style="border-color:#d4a72c;background:var(--warn-bg);color:var(--warn)">异常态示例：关键词检索失败，已回退纯向量检索（keywordFallback=true）；仍展示向量命中。</div>
 
     <div class="hit">
@@ -241,7 +241,7 @@
       <tbody>
         <tr>
           <td>选择</td><td>2026-12-19 11:30</td><td><span class="tag ok">SUCCEEDED</span></td>
-          <td>topK 5 / 阈值 0.5<br>Query 改写 · 混合(加权 0.6/0.4)</td>
+          <td>topK 5 / 阈值 0.5<br>Query 改写 · 混合(加权 0.5/0.5)</td>
           <td>1.0000</td><td>查看详情</td>
         </tr>
         <tr>
@@ -259,7 +259,7 @@
 
     <div class="panel">
       <h4>运行详情 · 配置快照与单题命中（节选）</h4>
-      <div class="muted">知识库：rag-hybrid-demo ｜ 参数：topK 5 / 阈值 0.5 ｜ 策略：vector · scope=vector ｜ 查询优化：Query 改写 · 混合检索：加权 RRF（向量 0.6 / 关键词 0.4，k=60，候选 10/10，最低匹配 0.2）</div>
+      <div class="muted">知识库：rag-hybrid-demo ｜ 参数：topK 5 / 阈值 0.5 ｜ 策略：vector · scope=vector ｜ 查询优化：Query 改写 · 混合检索：加权 RRF（向量 0.5 / 关键词 0.5，k=60，候选 10/10，最低匹配 0.2）</div>
       <div class="hit">
         <div class="hit-head">
           <span class="tag">#1</span>

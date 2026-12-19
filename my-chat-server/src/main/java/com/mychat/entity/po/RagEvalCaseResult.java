@@ -57,6 +57,9 @@ public class RagEvalCaseResult {
     @TableField("rewrite_fallback")
     private Boolean rewriteFallback;
 
+    @TableField("keyword_fallback")
+    private Boolean keywordFallback;
+
     @TableField(value = "effective_queries", typeHandler = JsonbListTypeHandler.class)
     private List<Object> effectiveQueries;
 

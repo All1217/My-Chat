@@ -120,7 +120,7 @@
       </tr>
       <tr>
         <td>关键词数据仅存在 <code>document_chunk</code>/<code>document_meta</code>，没有关键词检索入口与索引。</td>
-        <td>新增 <code>KeywordRetriever</code> SPI 与 PostgreSQL 实现：应用侧中英文切词 + 参数化 <code>ILIKE</code> 词覆盖召回；V31 尝试启用 <code>pg_trgm</code> 并建 GIN 索引，缺失时不影响功能。</td>
+        <td>新增 <code>KeywordRetriever</code> SPI 与 PostgreSQL 实现：应用侧中英文切词 + 参数化 <code>ILIKE</code> 词覆盖召回；V31 尝试启用 <code>pg_trgm</code> 并建 GIN 索引，缺失时不影响功能；V32 调整默认权重为 0.5/0.5 并补记关键词回退。</td>
       </tr>
     </tbody>
   </table>
@@ -205,7 +205,7 @@
   <table>
     <thead><tr><th>模块 / 文件</th><th>改动性质</th><th>说明</th></tr></thead>
     <tbody>
-      <tr><td><code>my-chat-server/src/main/resources/db/migration/V31__rag_hybrid_search.sql</code></td><td>新增</td><td>配置列、约束、可选 pg_trgm/ kb_id 索引</td></tr>
+      <tr><td><code>my-chat-server/src/main/resources/db/migration/V31__rag_hybrid_search.sql</code>、<code>V32__rag_hybrid_eval_fallback.sql</code></td><td>新增</td><td>配置列、约束、可选 pg_trgm/kb_id 索引；默认权重 0.5/0.5 与评估关键词回退字段</td></tr>
       <tr><td><code>my-chat-server/src/main/java/com/mychat/entity/po/KnowledgeBase.java</code>、<code>KnowledgeBaseSettings.java</code>、<code>RagEvalRun.java</code></td><td>修改</td><td>混合字段、默认值/校验/规范化</td></tr>
       <tr><td><code>my-chat-server/src/main/java/com/mychat/service/knowledge/api/</code>（RetrievalRequest/Result/Hit、RetrieveTestCommand/Response、UpdateKnowledgeBaseCommand、KnowledgeBaseView、StartRagEvalRunCommand、RagEvalRunSummaryView、<code>spi/KeywordRetriever.java</code>）</td><td>修改/新增</td><td>契约增量扩展与关键词 SPI</td></tr>
       <tr><td><code>my-chat-server/src/main/java/com/mychat/service/knowledge/impl/</code>（<code>KeywordTermExtractor</code>、<code>PostgresKeywordRetriever</code>、<code>NoopKeywordRetriever</code>、<code>DefaultRetrievalPipeline</code>、<code>VectorCandidateRetriever</code>、<code>KnowledgeBaseServiceImpl</code>、<code>KnowledgeFacadeImpl</code>）</td><td>修改/新增</td><td>关键词召回与混合融合编排</td></tr>
@@ -231,7 +231,7 @@
     <table>
       <thead><tr><th style="width:62%">验收标准（给定…当…则…）</th><th>判定方式</th></tr></thead>
       <tbody>
-        <tr><td>给定新旧知识库，当应用 V31 后读取设置，则默认 <code>hybridEnabled=true</code>、融合 <code>weighted_rrf</code>、权重 0.6/0.4、k=60、候选 topK 10/10、最低匹配 0.2；历史评估运行 <code>hybridEnabled=false</code></td><td>迁移日志 + API <code>list</code> + 单测</td></tr>
+        <tr><td>给定新旧知识库，当应用 V31 后读取设置，则默认 <code>hybridEnabled=true</code>、融合 <code>weighted_rrf</code>、权重 0.5/0.5、k=60、候选 topK 10/10、最低匹配 0.2；历史评估运行 <code>hybridEnabled=false</code></td><td>迁移日志 + API <code>list</code> + 单测</td></tr>
         <tr><td>给定设置弹窗，当保存合法的混合配置并重新打开，则所有字段回显与保存一致</td><td>页面操作 + API 响应</td></tr>
         <tr><td>给定非法融合/越界参数，当提交更新，则返回 400 且知识库配置未被修改</td><td>API 调用 + <code>KnowledgeBaseSettingsTest</code>/<code>KnowledgeBaseServiceImplTest</code></td></tr>
         <tr><td>给定 <code>hybridEnabled=false</code>，当执行检索，则不调用关键词路、不执行关键词 SQL，结果与纯向量路径一致</td><td>既有流水线/服务测试 + mock 未调用断言</td></tr>
@@ -284,12 +284,12 @@
       <tr><td>风险</td><td>关键词路使用应用侧切词 + <code>ILIKE</code> 词覆盖，非严格 BM25/IDF；中文短词/同义词召回有限，泛词可能误命中</td><td>通过 <code>keywordMinMatch</code>、权重、总开关与评估对比控制；<code>KeywordRetriever</code> SPI 预留未来替换 BM25/zhparser/外部引擎</td></tr>
       <tr><td>风险</td><td>pg_trgm 对 2 字 CJK 的 <code>ILIKE</code> 可能无法有效走 GIN 索引，退化为 <code>kb_id</code> 范围扫描</td><td>建 <code>idx_document_chunk_kb_id</code>；当前数据量小可接受；后续按需引入专业中文分词/搜索</td></tr>
       <tr><td>风险</td><td>生产数据库未安装 <code>pg_trgm</code> 或版本较旧</td><td>V31 DO 块尝试安装失败只 notice、不建索引但功能可用；实施前检查 <code>pg_available_extensions</code></td></tr>
-      <tr><td>风险</td><td>混合默认开启改变既有结果/增加延迟；Query 改写/Multi-Query × 双路会放大调用次数</td><td>默认权重 0.6/0.4 保守；可一键关闭；候选 topK/k 可调；评估看板可对比后回滚；日志记录通道/候选数</td></tr>
+      <tr><td>风险</td><td>混合默认开启改变既有结果/增加延迟；Query 改写/Multi-Query × 双路会放大调用次数</td><td>默认权重 0.5/0.5 保守；可一键关闭；候选 topK/k 可调；评估看板可对比后回滚；日志记录通道/候选数</td></tr>
       <tr><td>风险</td><td>混合后 <code>score</code> 语义与旧纯向量不同；外部消费者可能按纯余弦解读</td><td>新增 <code>vectorScore</code>/<code>keywordScore</code>/<code>retrievalSources</code> 明确来源；<code>score</code> 保留兼容语义；评估仍按 <code>chunkId</code> 排序；聊天引用字段兼容</td></tr>
       <tr><td>风险</td><td>前端设置/召回/评估页控件增多，1280 宽度可能拥挤</td><td>召回/评估采用开关 + 「混合参数」弹层/内联行并 <code>flex-wrap</code>，原型先对齐；设置弹窗分组展示</td></tr>
       <tr><td>依赖</td><td>PostgreSQL + pgvector + <code>document_chunk</code>/<code>document_meta</code> + <code>JdbcTemplate</code>；Flyway V31 执行权限</td><td>沿用现有技术栈；不改 V1–V30；本地已验证 PG 18.4 与 pg_trgm 可用</td></tr>
       <tr><td>依赖</td><td>现有 Query 改写/Multi-Query（V29）、评估链路（V27/V28/V30）与纯向量检索</td><td>流水线/服务/评估按步骤显式兼容；组合回归测试覆盖</td></tr>
-      <tr><td>未验证</td><td>默认 0.6/0.4、k=60、候选 10/10、最低匹配 0.2 未在真实语料验证收益</td><td>实施后通过评估看板对比纯向量/混合并按数据调参；保留开关</td></tr>
+      <tr><td>未验证</td><td>默认 0.5/0.5、k=60、候选 10/10、最低匹配 0.2 未在真实语料验证收益</td><td>实施后通过评估看板对比纯向量/混合并按数据调参；保留开关</td></tr>
       <tr><td>未验证</td><td>生产环境 pg_trgm 可用性</td><td>迁移降级；实施前检查生产库扩展</td></tr>
     </tbody>
   </table>
@@ -303,7 +303,7 @@
     <thead><tr><th>字段</th><th>采用的假设</th><th>影响面</th></tr></thead>
     <tbody>
       <tr><td>生产 PostgreSQL 扩展</td><td>生产库可缺失 pg_trgm；缺失时 V31 跳过索引并降级</td><td>关键词查询仍正确但性能退化；实施前检查生产 <code>pg_available_extensions</code></td></tr>
-      <tr><td>默认混合参数</td><td>0.6/0.4、k=60、候选 topK 10/10、最低匹配 0.2 作为初始值</td><td>混合排序与召回效果；实施后通过评估看板调参</td></tr>
+      <tr><td>默认混合参数</td><td>0.5/0.5、k=60、候选 topK 10/10、最低匹配 0.2 作为初始值</td><td>混合排序与召回效果；实施后通过评估看板调参</td></tr>
       <tr><td>真实语料收益</td><td>混合对精确缩写/编号/中文短词有明显收益且不显著损害语义召回</td><td>评估指标对比；若不达预期可关闭开关或调整权重</td></tr>
       <tr><td>中文切词质量</td><td>ASCII 词 + CJK bigram + 最小停用词表足以支撑当前个人知识库语料</td><td>短词召回与误命中率；后续可替换 <code>KeywordRetriever</code> 实现</td></tr>
     </tbody>

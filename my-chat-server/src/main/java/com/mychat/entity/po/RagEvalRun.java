@@ -63,6 +63,9 @@ public class RagEvalRun {
     @TableField("query_fallback_count")
     private Integer queryFallbackCount;
 
+    @TableField("keyword_fallback_count")
+    private Integer keywordFallbackCount;
+
     @TableField("hybrid_enabled")
     private Boolean hybridEnabled;
 

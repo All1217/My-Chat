@@ -214,6 +214,25 @@ class DefaultRetrievalPipelineTest {
     }
 
     @Test
+    void defaultWeightsAllowKeywordOnlyHitIntoTopK() {
+        List<RetrievalHit> vectorHits = new ArrayList<>();
+        for (int i = 1; i <= 10; i++) {
+            vectorHits.add(hit("a" + i, 1.0 - i * 0.01));
+        }
+        when(candidateRetriever.retrieve(any())).thenReturn(vectorHits);
+        when(keywordRetriever.retrieve(any())).thenReturn(List.of(hit("kw-only", 0.8)));
+        RetrievalRequest request = hybridRequest("q", "weighted_rrf",
+                com.mychat.entity.po.KnowledgeBaseSettings.DEFAULT_HYBRID_VECTOR_WEIGHT,
+                com.mychat.entity.po.KnowledgeBaseSettings.DEFAULT_HYBRID_KEYWORD_WEIGHT,
+                60, 10, 10, 0.2, 5);
+
+        RetrievalResult result = pipeline.retrieve(request);
+
+        assertEquals(5, result.getHits().size());
+        assertTrue(result.getHits().stream().map(RetrievalHit::getChunkId).toList().contains("kw-only"));
+    }
+
+    @Test
     void hybridRrfModeIgnoresWeights() {
         when(candidateRetriever.retrieve(any())).thenReturn(
                 List.of(hit("a", 0.9), hit("b", 0.8)));

@@ -262,6 +262,7 @@ class RagEvaluationServiceTest {
         assertEquals("rewrite", view.getQueryMode());
         assertEquals(3, view.getMultiQueryCount());
         assertEquals(0, view.getQueryFallbackCount());
+        assertEquals(0, view.getKeywordFallbackCount());
         verify(runMapper).update(isNull(), any());
     }
 
@@ -535,6 +536,7 @@ class RagEvaluationServiceTest {
         when(caseMapper.selectList(any())).thenReturn(List.of(evalCase("case-1", "问题一", "chunk-a")));
         RetrievalResult retrieval = retrievalResult(hit("chunk-a"));
         retrieval.setRewriteFallback(true);
+        retrieval.setKeywordFallback(true);
         retrieval.setEffectiveQueries(List.of("问题一"));
         when(knowledgeFacade.retrieve(any())).thenReturn(retrieval);
 
@@ -544,14 +546,18 @@ class RagEvaluationServiceTest {
         verify(resultMapper).insert(rowCaptor.capture());
         RagEvalCaseResult row = rowCaptor.getValue();
         assertTrue(Boolean.TRUE.equals(row.getRewriteFallback()));
+        assertTrue(Boolean.TRUE.equals(row.getKeywordFallback()));
         assertEquals(List.of("问题一"), row.getEffectiveQueries());
         assertEquals(1, run.getQueryFallbackCount());
+        assertEquals(1, run.getKeywordFallbackCount());
 
         when(resultMapper.selectList(any())).thenReturn(List.of(row));
         RagEvalRunDetailView detail = service.getRun("run-1");
         assertEquals(1, detail.getRun().getQueryFallbackCount());
+        assertEquals(1, detail.getRun().getKeywordFallbackCount());
         assertEquals(1, detail.getResults().size());
         assertTrue(detail.getResults().get(0).isRewriteFallback());
+        assertTrue(detail.getResults().get(0).isKeywordFallback());
         assertEquals(List.of("问题一"), detail.getResults().get(0).getEffectiveQueries());
     }
 

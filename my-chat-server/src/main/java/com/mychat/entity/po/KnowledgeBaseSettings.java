@@ -15,8 +15,8 @@ public final class KnowledgeBaseSettings {
     public static final int DEFAULT_MULTI_QUERY_COUNT = 3;
     public static final boolean DEFAULT_HYBRID_ENABLED = true;
     public static final String DEFAULT_HYBRID_FUSION = "weighted_rrf";
-    public static final double DEFAULT_HYBRID_VECTOR_WEIGHT = 0.6;
-    public static final double DEFAULT_HYBRID_KEYWORD_WEIGHT = 0.4;
+    public static final double DEFAULT_HYBRID_VECTOR_WEIGHT = 0.5;
+    public static final double DEFAULT_HYBRID_KEYWORD_WEIGHT = 0.5;
     public static final int DEFAULT_HYBRID_RRF_K = 60;
     public static final int DEFAULT_HYBRID_VECTOR_TOP_K = 10;
     public static final int DEFAULT_HYBRID_KEYWORD_TOP_K = 10;

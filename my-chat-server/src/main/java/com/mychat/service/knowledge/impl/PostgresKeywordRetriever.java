@@ -53,11 +53,12 @@ public class PostgresKeywordRetriever implements KeywordRetriever {
             escaped.add(KeywordTermExtractor.escapeLike(term));
         }
         String matchExpr = buildMatchExpression(escaped.size());
+        String anyMatchExpr = buildAnyMatchExpression(escaped.size());
         String sql = "SELECT * FROM ("
                 + "SELECT " + SELECT_COLUMNS + ", (" + matchExpr + ") AS matched_terms "
                 + "FROM document_chunk c "
                 + "LEFT JOIN document_meta m ON m.id = c.document_id "
-                + "WHERE c.kb_id = ?"
+                + "WHERE c.kb_id = ? AND (" + anyMatchExpr + ")"
                 + ") keyword_hits "
                 + "WHERE matched_terms >= ? "
                 + "ORDER BY matched_terms DESC, position ASC, id ASC "
@@ -68,6 +69,9 @@ public class PostgresKeywordRetriever implements KeywordRetriever {
                 ps.setString(index++, "%" + term + "%");
             }
             ps.setString(index++, request.getKbId().trim());
+            for (String term : escaped) {
+                ps.setString(index++, "%" + term + "%");
+            }
             ps.setInt(index++, requiredMatches);
             ps.setInt(index++, topK);
         };
@@ -87,6 +91,18 @@ public class PostgresKeywordRetriever implements KeywordRetriever {
                 sb.append(" + ");
             }
             sb.append("(CASE WHEN c.content ILIKE ? ESCAPE '\\' THEN 1 ELSE 0 END)");
+        }
+        return sb.toString();
+    }
+
+    /** 生成可下推到索引扫描的 OR 预过滤表达式（requiredMatches >= 1，语义等价且不改变结果）。 */
+    private static String buildAnyMatchExpression(int termCount) {
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < termCount; i++) {
+            if (i > 0) {
+                sb.append(" OR ");
+            }
+            sb.append("c.content ILIKE ? ESCAPE '\\'");
         }
         return sb.toString();
     }

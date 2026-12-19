@@ -67,6 +67,7 @@ class PostgresKeywordRetrieverTest {
         assertTrue(sql.contains("document_chunk"));
         assertTrue(sql.contains("document_meta"));
         assertTrue(sql.contains("ILIKE ? ESCAPE '\\'"));
+        assertTrue(sql.contains("OR c.content ILIKE ? ESCAPE '\\'"));
         assertTrue(sql.contains("matched_terms >= ?"));
         assertTrue(sql.contains("ORDER BY matched_terms DESC, position ASC, id ASC"));
         PreparedStatement ps = mock(PreparedStatement.class);
@@ -77,8 +78,13 @@ class PostgresKeywordRetrieverTest {
         verify(ps).setString(4, "%级协%");
         verify(ps).setString(5, "%协议%");
         verify(ps).setString(6, "kb-1");
-        verify(ps).setInt(7, 2);
-        verify(ps).setInt(8, 9);
+        verify(ps).setString(7, "%服务%");
+        verify(ps).setString(8, "%务等%");
+        verify(ps).setString(9, "%等级%");
+        verify(ps).setString(10, "%级协%");
+        verify(ps).setString(11, "%协议%");
+        verify(ps).setInt(12, 2);
+        verify(ps).setInt(13, 9);
 
         RetrievalHit hit = hits.get(0);
         assertEquals("chunk-1", hit.getChunkId());

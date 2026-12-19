@@ -21,9 +21,26 @@ class KeywordTermExtractorTest {
 
     @Test
     void filtersStopwordsAndGenericCjkBigrams() {
-        assertEquals(List.of("产品", "sla"),
+        assertEquals(List.of("产品", "品的", "sla"),
                 KeywordTermExtractor.extract("我们产品的 SLA 是多少"));
         assertEquals(List.of("sla"), KeywordTermExtractor.extract("the SLA"));
+    }
+
+    @Test
+    void keepsContentWordsContainingFunctionCharacters() {
+        assertEquals(List.of("申请"), KeywordTermExtractor.extract("申请"));
+        assertEquals(List.of("有效"), KeywordTermExtractor.extract("有效"));
+        assertEquals(List.of("了解"), KeywordTermExtractor.extract("了解"));
+        assertEquals(List.of("存在", "在感"), KeywordTermExtractor.extract("存在感"));
+        assertEquals(List.of("申请"), KeywordTermExtractor.extract("如何申请"));
+    }
+
+    @Test
+    void nonBmpHanCharactersUseCodePointBigrams() {
+        List<String> terms = KeywordTermExtractor.extract("𠀀服务");
+
+        assertEquals(List.of("𠀀服", "服务"), terms);
+        assertEquals(2, terms.get(0).codePointCount(0, terms.get(0).length()));
     }
 
     @Test

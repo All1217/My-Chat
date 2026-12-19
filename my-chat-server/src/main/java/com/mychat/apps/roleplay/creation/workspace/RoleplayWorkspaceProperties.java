@@ -67,6 +67,9 @@ public class RoleplayWorkspaceProperties {
     /** 保存时是否默认自动建知识库。 */
     private boolean autoKb = true;
 
+    /** 自动建知识库的解析文本总字符预算；超出时跳过并给 warning，避免一次灌入整本书触发向量额度/限流。 */
+    private long autoKbMaxTotalChars = 800_000L;
+
     /** 是否默认开启 Reviewer 校验。 */
     private boolean reviewEnabled = true;
 

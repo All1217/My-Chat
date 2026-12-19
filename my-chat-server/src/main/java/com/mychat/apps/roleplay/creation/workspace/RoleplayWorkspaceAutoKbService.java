@@ -71,6 +71,14 @@ public class RoleplayWorkspaceAutoKbService {
                 warnings.add("自动知识库跳过：解析资料失败（" + exception.getMessage() + "）");
                 return new Outcome(List.of(), warnings);
             }
+            long maxChars = properties.getAutoKbMaxTotalChars();
+            if (maxChars > 0 && content.totalChars() > maxChars) {
+                // 整本大作品一次性建 12 个 KB 会把向量额度打满并产生大量失败任务；先跳过，让用户显式选择
+                warnings.add("自动知识库已跳过：资料约 " + content.totalChars() + " 字，超过自动建库上限 "
+                        + maxChars + " 字（避免向量额度/限流报错；可关闭自动建库，或调大 "
+                        + "roleplay.workspace.auto-kb-max-total-chars 并确认向量额度充足后重试）");
+                return new Outcome(List.of(), warnings);
+            }
             int order = 0;
             for (var arc : result.arcs()) {
                 order++;

@@ -194,7 +194,7 @@ app:
     root: ./src/main/resources/ingest
     max-file-size-mb: 50
     max-files-per-request: 20
-    embed-batch-size: 32
+    embed-batch-size: 10
     allowed-extensions: pdf,docx,xlsx,html,htm,txt,md
   mcp:
     # 总开关；他机无 MCP 环境时可设 APP_MCP_ENABLED=false，主聊天仍可启动
@@ -334,6 +334,7 @@ roleplay:
     max-lorebook-entries: 80
     depth: auto
     auto-kb: true
+    auto-kb-max-total-chars: 800000
     review-enabled: true
     summary-model-id: ""
     reduce-model-id: ""

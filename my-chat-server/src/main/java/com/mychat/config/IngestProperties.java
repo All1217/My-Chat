@@ -24,8 +24,8 @@ public class IngestProperties {
 
     private int maxFilesPerRequest = 20;
 
-    /** embedding 每批段数，对齐供应商批量上限 */
-    private int embedBatchSize = 32;
+    /** embedding 每批段数，对齐供应商批量上限（百炼 text-embedding-v4 单批 ≤ 10） */
+    private int embedBatchSize = 10;
 
     private String allowedExtensions = "pdf,docx,xlsx,html,htm,txt,md";
 

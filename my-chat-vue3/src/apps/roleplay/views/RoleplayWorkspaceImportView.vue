@@ -6,6 +6,7 @@
         <h2>整本 / 目录一键生成</h2>
         <p>选择服务端本地目录，自动识别正文、抽取角色卡/世界书/知识库与初始篇章，一键开始聊天；旧「从资料创建」仍保留。</p>
       </div>
+      <el-button size="small" @click="goTaskCenter">后台任务</el-button>
     </div>
 
     <!-- 步骤 1：选择目录 + 识别报告 -->
@@ -646,6 +647,11 @@ function backToLibrary() {
   router.push({ name: 'app-roleplay-library' })
 }
 
+/** 跳转全局设置 → 后台任务子页面。 */
+function goTaskCenter() {
+  router.push({ name: 'settings-tasks' })
+}
+
 /** 步骤状态文案。 */
 function statusText(status: string): string {
   const map: Record<string, string> = {
@@ -723,6 +729,10 @@ onMounted(() => {
 }
 
 .rp-workspace-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
   margin-bottom: 16px;
 
   h2 {

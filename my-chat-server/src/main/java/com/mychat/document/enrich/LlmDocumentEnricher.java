@@ -71,12 +71,14 @@ public class LlmDocumentEnricher implements DocumentEnricher {
 
     @Override
     public void enrich(ParsedDocument parsed, List<ProcessedChunk> chunks, ProcessingProfile profile) {
-        if (profile.llmDocumentEnabled()) {
-            try {
-                enrichDocument(parsed, profile);
-            } catch (Exception exception) {
-                parsed.getWarnings().add("文档级 LLM 增强失败：" + exception.getClass().getSimpleName());
-            }
+        // 总开关关闭时不做任何 LLM 调用：默认 llmChunkMode=summary 不能绕过知识库的 LLM 增强开关
+        if (!profile.llmDocumentEnabled()) {
+            return;
+        }
+        try {
+            enrichDocument(parsed, profile);
+        } catch (Exception exception) {
+            parsed.getWarnings().add("文档级 LLM 增强失败：" + exception.getClass().getSimpleName());
         }
         LlmChunkMode mode = profile.llmChunkMode();
         if (mode == null || !mode.usesLlm() || chunks == null || chunks.isEmpty()) {

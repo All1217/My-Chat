@@ -35,6 +35,7 @@ class RoleplayWorkspaceAutoKbServiceTest {
     private DocumentIngestService documentIngestService;
     private RoleplayKnowledgeBindingService bindingService;
     private RoleplayWorkspaceAutoKbService service;
+    private RoleplayWorkspaceProperties properties;
     private RoleplayWorkspaceManifest manifest;
     private RoleplayWorkspacePayload payload;
     private AtomicInteger kbSeq = new AtomicInteger();
@@ -47,7 +48,7 @@ class RoleplayWorkspaceAutoKbServiceTest {
         bindingService = mock(RoleplayKnowledgeBindingService.class);
         IngestProperties ingestProperties = new IngestProperties();
         ingestProperties.setRoot(tempDir.toString());
-        RoleplayWorkspaceProperties properties = new RoleplayWorkspaceProperties();
+        properties = new RoleplayWorkspaceProperties();
         service = new RoleplayWorkspaceAutoKbService(textService, properties, ingestProperties,
                 knowledgeFacade, documentIngestService, bindingService);
         manifest = new RoleplayWorkspaceManifest(
@@ -117,5 +118,17 @@ class RoleplayWorkspaceAutoKbServiceTest {
         verify(bindingService).replaceCharacter(anyString(), captor.capture());
         assertThat(captor.getValue().items()).hasSize(1);
         assertThat(captor.getValue().items().get(0).arc()).isEqualTo("chapter020");
+    }
+
+    @Test
+    void shouldSkipAutoKbWhenTextExceedsBudget() {
+        properties.setAutoKbMaxTotalChars(10);
+
+        RoleplayWorkspaceAutoKbService.Outcome outcome = service.bind("rpw_1", manifest, payload, "char_1");
+
+        assertThat(outcome.bindings()).isEmpty();
+        assertThat(outcome.warnings()).anyMatch(w -> w.contains("自动知识库已跳过"));
+        verify(knowledgeFacade, org.mockito.Mockito.never()).createKnowledgeBase(anyString(), anyString());
+        verify(documentIngestService, org.mockito.Mockito.never()).acceptLocalFiles(anyString(), anyList());
     }
 }

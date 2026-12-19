@@ -17,6 +17,30 @@ import java.util.Set;
 @Component
 public class RoleplayWorkspaceAggregator {
 
+    /** 常见中文外来名译字归一：爱蜜莉雅/艾米莉娅、蕾姆/雷姆等不同译名映射到同一键。 */
+    private static final Map<Character, Character> TRANSLIT_EQUIVALENTS = Map.ofEntries(
+            Map.entry('爱', '爱'), Map.entry('艾', '爱'), Map.entry('埃', '爱'), Map.entry('蔼', '爱'),
+            Map.entry('蜜', '蜜'), Map.entry('米', '蜜'), Map.entry('密', '蜜'), Map.entry('弥', '蜜'),
+            Map.entry('迷', '蜜'),
+            Map.entry('莉', '莉'), Map.entry('丽', '莉'), Map.entry('利', '莉'), Map.entry('黎', '莉'),
+            Map.entry('璃', '莉'),
+            Map.entry('雅', '雅'), Map.entry('娅', '雅'), Map.entry('亚', '雅'),
+            Map.entry('蕾', '雷'), Map.entry('雷', '雷'), Map.entry('勒', '雷'),
+            Map.entry('姆', '姆'), Map.entry('母', '姆'),
+            Map.entry('露', '露'), Map.entry('鲁', '露'), Map.entry('卢', '露'), Map.entry('路', '露'),
+            Map.entry('丝', '丝'), Map.entry('斯', '丝'), Map.entry('思', '丝'), Map.entry('司', '丝'),
+            Map.entry('尔', '尔'), Map.entry('儿', '尔'),
+            Map.entry('特', '特'), Map.entry('忒', '特'),
+            Map.entry('娜', '娜'), Map.entry('纳', '娜'), Map.entry('那', '娜'),
+            Map.entry('莎', '莎'), Map.entry('沙', '莎'),
+            Map.entry('缇', '缇'), Map.entry('提', '缇'),
+            Map.entry('妮', '妮'), Map.entry('尼', '妮'),
+            Map.entry('琳', '琳'), Map.entry('林', '琳'),
+            Map.entry('德', '德'), Map.entry('得', '德'),
+            Map.entry('拉', '拉'), Map.entry('啦', '拉'), Map.entry('菈', '拉'),
+            Map.entry('卡', '卡'), Map.entry('咖', '卡'),
+            Map.entry('克', '克'), Map.entry('柯', '克'));
+
     private final ObjectMapper objectMapper;
 
     /** 注入 JSON 序列化。 */
@@ -220,6 +244,12 @@ public class RoleplayWorkspaceAggregator {
         if (userAliases != null) {
             userAliases.stream().filter(StringUtils::hasText).map(this::normName).forEach(aliasSet::add);
         }
+        Set<String> translitTargets = new LinkedHashSet<>();
+        for (String alias : aliasSet) {
+            if (alias.length() >= 2) {
+                translitTargets.add(translitKey(alias));
+            }
+        }
         for (String name : names) {
             Set<String> candidates = new LinkedHashSet<>();
             candidates.add(normName(name));
@@ -236,6 +266,14 @@ public class RoleplayWorkspaceAggregator {
                 }
                 for (String alias : aliasSet) {
                     if (alias.length() >= 2 && (candidate.contains(alias) || alias.contains(candidate))) {
+                        return name;
+                    }
+                }
+            }
+            // 译名归一匹配：模型只识别“艾米莉娅”、用户输入“爱蜜莉雅”时按常见异译字回退匹配
+            if (!translitTargets.isEmpty()) {
+                for (String candidate : candidates) {
+                    if (candidate.length() >= 2 && translitTargets.contains(translitKey(candidate))) {
                         return name;
                     }
                 }
@@ -334,6 +372,17 @@ public class RoleplayWorkspaceAggregator {
         }
         return value.replaceAll("[\\s・·•．.\\-—_/\\\\,，。:：;；'\"“”‘’()（）\\[\\]【】]", "")
                 .toLowerCase(Locale.ROOT);
+    }
+
+    /** 译名归一键：常见异译字映射到同一字，其余字符保持原样。 */
+    private String translitKey(String value) {
+        String normalized = normName(value);
+        StringBuilder key = new StringBuilder(normalized.length());
+        for (int i = 0; i < normalized.length(); i++) {
+            char ch = normalized.charAt(i);
+            key.append(TRANSLIT_EQUIVALENTS.getOrDefault(ch, ch));
+        }
+        return key.toString();
     }
 
     /** 目标角色选择结果。 */

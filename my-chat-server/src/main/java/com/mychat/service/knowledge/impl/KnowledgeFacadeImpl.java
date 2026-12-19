@@ -184,6 +184,11 @@ public class KnowledgeFacadeImpl implements KnowledgeFacade {
         view.setRerankEnabled(kb.getRerankEnabled());
         view.setRerankCandidateTopK(kb.getRerankCandidateTopK());
         view.setRerankScoreThreshold(kb.getRerankScoreThreshold());
+        view.setParseMode(kb.getParseMode());
+        view.setChunkStrategy(kb.getChunkStrategy());
+        view.setLlmDocumentEnabled(kb.getLlmDocumentEnabled());
+        view.setLlmChunkMode(kb.getLlmChunkMode());
+        view.setLlmPrompt(kb.getLlmPrompt());
         view.setCreatedAt(kb.getCreatedAt());
         view.setUpdatedAt(kb.getUpdatedAt());
         return view;

@@ -11,6 +11,7 @@ import org.springframework.ai.document.Document;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
+import com.mychat.document.api.ProcessedChunk;
 
 import java.nio.charset.StandardCharsets;
 import java.util.List;
@@ -56,6 +57,34 @@ public class DocumentChunkService {
         }
     }
 
+    /** 覆盖写入新处理器的 chunks，并保留章节/页码/块类型元数据。 */
+    @Transactional(rollbackFor = Exception.class)
+    public void replaceProcessed(String documentId, String kbId, List<ProcessedChunk> chunks) {
+        if (!StringUtils.hasText(documentId)) {
+            throw new IllegalArgumentException("documentId 不能为空");
+        }
+        deleteByDocumentId(documentId);
+        if (chunks == null || chunks.isEmpty()) {
+            return;
+        }
+        for (int i = 0; i < chunks.size(); i++) {
+            ProcessedChunk chunk = chunks.get(i);
+            DocumentChunk row = new DocumentChunk();
+            row.setId(UUID.nameUUIDFromBytes(
+                    (documentId + "_" + i).getBytes(StandardCharsets.UTF_8)).toString());
+            row.setDocumentId(documentId);
+            row.setKbId(kbId);
+            row.setPosition(i);
+            row.setContent(chunk.getText() == null ? "" : chunk.getText());
+            row.setSummary(StringUtils.hasText(chunk.getSummary()) ? chunk.getSummary() : null);
+            row.setSectionPath(chunk.getSectionPath());
+            row.setPageStart(chunk.getPageStart());
+            row.setPageEnd(chunk.getPageEnd());
+            row.setChunkType(chunk.getChunkType());
+            documentChunkMapper.insert(row);
+        }
+    }
+
     /**
      * 按文档删除全部切段（删文档 / 入库失败回滚 / 重跑前清理）。
      */
@@ -94,6 +123,10 @@ public class DocumentChunkService {
             item.setPosition(row.getPosition() != null ? row.getPosition() : 0);
             item.setContent(row.getContent());
             item.setSummary(row.getSummary());
+            item.setSectionPath(row.getSectionPath());
+            item.setPageStart(row.getPageStart());
+            item.setPageEnd(row.getPageEnd());
+            item.setChunkType(row.getChunkType());
             out.getChunks().add(item);
         }
         return out;

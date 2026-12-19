@@ -114,6 +114,21 @@ public class KnowledgeBaseServiceImpl extends ServiceImpl<KnowledgeBaseMapper, K
         if (request.getRerankScoreThreshold() != null) {
             kb.setRerankScoreThreshold(request.getRerankScoreThreshold());
         }
+        if (request.getParseMode() != null) {
+            kb.setParseMode(request.getParseMode());
+        }
+        if (request.getChunkStrategy() != null) {
+            kb.setChunkStrategy(request.getChunkStrategy());
+        }
+        if (request.getLlmDocumentEnabled() != null) {
+            kb.setLlmDocumentEnabled(request.getLlmDocumentEnabled());
+        }
+        if (request.getLlmChunkMode() != null) {
+            kb.setLlmChunkMode(request.getLlmChunkMode());
+        }
+        if (request.getLlmPrompt() != null) {
+            kb.setLlmPrompt(request.getLlmPrompt());
+        }
         KnowledgeBaseSettings.validate(kb);
         knowledgeBaseMapper.updateById(kb);
         log.info("Updated knowledge base {} chunkSize={} overlap={} topK={} threshold={}",

@@ -50,6 +50,10 @@ class KnowledgeBaseSettingsTest {
         assertEquals(false, kb.getRerankEnabled());
         assertEquals(20, kb.getRerankCandidateTopK());
         assertEquals(0.0, kb.getRerankScoreThreshold());
+        assertEquals("structured", kb.getParseMode());
+        assertEquals("structure", kb.getChunkStrategy());
+        assertEquals(false, kb.getLlmDocumentEnabled());
+        assertEquals("summary", kb.getLlmChunkMode());
     }
 
     /** 查询优化参数校验：非法模式与变体数被拒绝。 */
@@ -105,5 +109,34 @@ class KnowledgeBaseSettingsTest {
         assertEquals("rerankScoreThreshold 须在 0–1 之间",
                 assertThrows(IllegalArgumentException.class,
                         () -> KnowledgeBaseSettings.validateRerankOptions(20, 1.1)).getMessage());
+    }
+
+    /** 文档处理策略枚举与提示词长度校验。 */
+    @Test
+    void processingOptionsValidation() {
+        KnowledgeBase kb = new KnowledgeBase();
+        KnowledgeBaseSettings.applyDefaults(kb);
+        kb.setLlmPrompt("合同业务");
+        KnowledgeBaseSettings.validateProcessingOptions(kb);
+        assertEquals("合同业务", kb.getLlmPrompt());
+        kb.setParseMode("magic");
+        assertEquals("parseMode 仅支持 basic / structured / external",
+                assertThrows(IllegalArgumentException.class,
+                        () -> KnowledgeBaseSettings.validateProcessingOptions(kb)).getMessage());
+        kb.setParseMode("structured");
+        kb.setChunkStrategy("semantic");
+        assertEquals("chunkStrategy 仅支持 token / structure",
+                assertThrows(IllegalArgumentException.class,
+                        () -> KnowledgeBaseSettings.validateProcessingOptions(kb)).getMessage());
+        kb.setChunkStrategy("structure");
+        kb.setLlmChunkMode("ragas");
+        assertEquals("llmChunkMode 仅支持 off / summary / contextual / summary_contextual",
+                assertThrows(IllegalArgumentException.class,
+                        () -> KnowledgeBaseSettings.validateProcessingOptions(kb)).getMessage());
+        kb.setLlmChunkMode("summary");
+        kb.setLlmPrompt("x".repeat(KnowledgeBaseSettings.MAX_LLM_PROMPT_CHARS + 1));
+        assertEquals("llmPrompt 长度不能超过 2000 字符",
+                assertThrows(IllegalArgumentException.class,
+                        () -> KnowledgeBaseSettings.validateProcessingOptions(kb)).getMessage());
     }
 }

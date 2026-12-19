@@ -24,6 +24,11 @@ public final class KnowledgeBaseSettings {
     public static final boolean DEFAULT_RERANK_ENABLED = false;
     public static final int DEFAULT_RERANK_CANDIDATE_TOP_K = 20;
     public static final double DEFAULT_RERANK_SCORE_THRESHOLD = 0.0;
+    public static final String DEFAULT_PARSE_MODE = "structured";
+    public static final String DEFAULT_CHUNK_STRATEGY = "structure";
+    public static final boolean DEFAULT_LLM_DOCUMENT_ENABLED = false;
+    public static final String DEFAULT_LLM_CHUNK_MODE = "summary";
+    public static final int MAX_LLM_PROMPT_CHARS = 2000;
 
     public static final int MIN_CHUNK_SIZE = 64;
     public static final int MAX_CHUNK_SIZE = 4000;
@@ -93,6 +98,18 @@ public final class KnowledgeBaseSettings {
         }
         if (kb.getRerankScoreThreshold() == null) {
             kb.setRerankScoreThreshold(DEFAULT_RERANK_SCORE_THRESHOLD);
+        }
+        if (kb.getParseMode() == null || kb.getParseMode().isBlank()) {
+            kb.setParseMode(DEFAULT_PARSE_MODE);
+        }
+        if (kb.getChunkStrategy() == null || kb.getChunkStrategy().isBlank()) {
+            kb.setChunkStrategy(DEFAULT_CHUNK_STRATEGY);
+        }
+        if (kb.getLlmDocumentEnabled() == null) {
+            kb.setLlmDocumentEnabled(DEFAULT_LLM_DOCUMENT_ENABLED);
+        }
+        if (kb.getLlmChunkMode() == null || kb.getLlmChunkMode().isBlank()) {
+            kb.setLlmChunkMode(DEFAULT_LLM_CHUNK_MODE);
         }
     }
 
@@ -257,5 +274,16 @@ public final class KnowledgeBaseSettings {
                 kb.getHybridRrfK(), kb.getHybridVectorTopK(), kb.getHybridKeywordTopK(),
                 kb.getHybridKeywordMinMatch()));
         validateRerankOptions(kb.getRerankCandidateTopK(), kb.getRerankScoreThreshold());
+        validateProcessingOptions(kb);
+    }
+
+    /** 校验文档处理策略：枚举合法、提示词长度受限。 */
+    public static void validateProcessingOptions(KnowledgeBase kb) {
+        com.mychat.document.api.ParseMode.fromCode(kb.getParseMode());
+        com.mychat.document.api.ChunkStrategy.fromCode(kb.getChunkStrategy());
+        com.mychat.document.api.LlmChunkMode.fromCode(kb.getLlmChunkMode());
+        if (kb.getLlmPrompt() != null && kb.getLlmPrompt().length() > MAX_LLM_PROMPT_CHARS) {
+            throw new IllegalArgumentException("llmPrompt 长度不能超过 " + MAX_LLM_PROMPT_CHARS + " 字符");
+        }
     }
 }

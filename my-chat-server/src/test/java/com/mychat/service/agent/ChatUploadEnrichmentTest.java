@@ -1,17 +1,18 @@
 package com.mychat.service.agent;
 
-import com.mychat.service.document.DocumentTextExtractor;
+import com.mychat.document.DocumentProcessingService;
+import com.mychat.document.api.DocumentProcessingRequest;
+import com.mychat.document.api.ProcessedDocument;
+import com.mychat.document.api.ProcessingProfile;
 import org.junit.jupiter.api.Test;
 import org.springframework.mock.web.MockMultipartFile;
 
-import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -21,9 +22,11 @@ class ChatUploadEnrichmentTest {
     /** 附件正文与 Memory 文本保持现有分流语义。 */
     @Test
     void documentBodyOnlyEnrichesAgentInput() throws Exception {
-        DocumentTextExtractor documents = mock(DocumentTextExtractor.class);
-        when(documents.extractPlainText(any(InputStream.class), eq("note.txt")))
-                .thenReturn("附件中的关键事实");
+        DocumentProcessingService documents = mock(DocumentProcessingService.class);
+        when(documents.chatProfile()).thenReturn(ProcessingProfile.chatProfile());
+        ProcessedDocument processed = new ProcessedDocument();
+        processed.setContextText("附件中的关键事实");
+        when(documents.process(any(DocumentProcessingRequest.class))).thenReturn(processed);
         ChatUploadEnrichment enrichment = new ChatUploadEnrichment(documents);
         MockMultipartFile file = new MockMultipartFile(
                 "files",

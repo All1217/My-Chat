@@ -234,6 +234,18 @@ app:
       model: ${RERANK_MODEL:qwen3-rerank}
       timeout-ms: 8000
       max-doc-chars: 2000
+  document:
+    llm:
+      # 逐块 LLM 增强全局调用上限；超出后剩余块降级为不增强并记 warning
+      max-chunk-calls: 200
+      # 文档级 LLM 输入（标题大纲+抽样正文）最大字符数
+      max-doc-chars: 6000
+      timeout-ms: 15000
+    external:
+      # 可选 Docling Serve 端点；为空时不启用，parseMode=external 回退内置结构化解析
+      base-url: ${DOCLING_BASE_URL:}
+      api-key: ${DOCLING_API_KEY:}
+      timeout-ms: 30000
 agent:
   budget:
     # Run 级预算；与 llm_model.max_tokens（单次模型输出上限）语义不同

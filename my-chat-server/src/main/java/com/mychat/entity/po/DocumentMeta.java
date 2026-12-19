@@ -5,11 +5,15 @@ import com.fasterxml.jackson.annotation.JsonFormat;
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.Data;
+import com.mychat.mapper.typehandler.JsonbListTypeHandler;
+import com.mychat.mapper.typehandler.JsonbMapTypeHandler;
 
 import java.time.LocalDateTime;
+import java.util.List;
+import java.util.Map;
 
 @Schema(description = "文档元数据")
-@TableName(value = "document_meta")
+@TableName(value = "document_meta", autoResultMap = true)
 @Data
 public class DocumentMeta {
 
@@ -52,6 +56,22 @@ public class DocumentMeta {
     @Schema(description = "入库失败原因")
     @TableField(value = "error_message")
     private String errorMessage;
+
+    @Schema(description = "文档处理器版本")
+    @TableField(value = "processor_version")
+    private String processorVersion;
+
+    @Schema(description = "生效的处理 profile 快照")
+    @TableField(value = "processing_profile", typeHandler = JsonbMapTypeHandler.class)
+    private Map<String, Object> processingProfile;
+
+    @Schema(description = "文档级 LLM 元数据")
+    @TableField(value = "llm_metadata", typeHandler = JsonbMapTypeHandler.class)
+    private Map<String, Object> llmMetadata;
+
+    @Schema(description = "解析/增强警告")
+    @TableField(value = "processing_warnings", typeHandler = JsonbListTypeHandler.class)
+    private List<Object> processingWarnings;
 
     @Schema(description = "创建时间")
     @TableField(value = "created_at", fill = FieldFill.INSERT)

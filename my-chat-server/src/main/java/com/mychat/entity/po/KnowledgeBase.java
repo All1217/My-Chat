@@ -91,6 +91,26 @@ public class KnowledgeBase {
     @TableField(value = "rerank_score_threshold")
     private Double rerankScoreThreshold = KnowledgeBaseSettings.DEFAULT_RERANK_SCORE_THRESHOLD;
 
+    @Schema(description = "文档解析模式 basic/structured/external")
+    @TableField(value = "parse_mode")
+    private String parseMode = KnowledgeBaseSettings.DEFAULT_PARSE_MODE;
+
+    @Schema(description = "切分策略 token/structure")
+    @TableField(value = "chunk_strategy")
+    private String chunkStrategy = KnowledgeBaseSettings.DEFAULT_CHUNK_STRATEGY;
+
+    @Schema(description = "是否启用文档级 LLM 增强")
+    @TableField(value = "llm_document_enabled")
+    private Boolean llmDocumentEnabled = KnowledgeBaseSettings.DEFAULT_LLM_DOCUMENT_ENABLED;
+
+    @Schema(description = "逐块 LLM 增强模式 off/summary/contextual/summary_contextual")
+    @TableField(value = "llm_chunk_mode")
+    private String llmChunkMode = KnowledgeBaseSettings.DEFAULT_LLM_CHUNK_MODE;
+
+    @Schema(description = "业务场景 LLM 增强提示词")
+    @TableField(value = "llm_prompt")
+    private String llmPrompt;
+
     @Schema(description = "创建时间")
     @TableField(value = "created_at", fill = FieldFill.INSERT)
     @JsonFormat(pattern = "yyyy-MM-dd HH:mm:ss", timezone = "GMT+8")

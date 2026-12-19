@@ -134,7 +134,7 @@ flowchart LR
   subgraph HOST["阿里云 CentOS 7.9 · 2C4G · /data/my-chat"]
     NG["nginx<br/>静态资源 + /rag 反代"]
     APP["my-chat-app<br/>Spring Boot 4 / JDK 25"]
-    PG[("PostgreSQL<br/>pgvector · Flyway V1–V33")]
+    PG[("PostgreSQL<br/>pgvector · Flyway V1–V34")]
     CR["mcp-crawler<br/>Python FastMCP :8103"]
     JEN["Jenkins<br/>Build Now"]
     OPS["Dozzle :8888<br/>Adminer :8889"]
@@ -165,7 +165,7 @@ flowchart LR
 - **一套 Runtime 多场景**：主聊天、股市分析、角色扮演、模拟炒股都通过 `AgentScenarioProfile` 注册动作 / 工具 / 预算，差异不进 Runtime 的 `switch`。
 - **RAG 与工作区并列**：`retrieve_kb` 走知识库（PGVector），`file` / `shell` 走会话工作目录；两者可在同一轮同时使用。
 - **异步任务独立成线**：知识库入库、paper 五条工作流都经 `AsyncJobService` 落库并后台执行，`JobEventHub` 用 SSE 把状态推给浏览器；任务表只管调度，`agent_run` 管语义执行。
-- **存储边界**：业务会话 / 知识库 / 任务 / Runtime / 模拟炒股 / RAG 评估分属不同表组，统一由 Flyway V1–V33 管理；向量在 `vector_store` / `document_chunk`。
+- **存储边界**：业务会话 / 知识库 / 任务 / Runtime / 模拟炒股 / RAG 评估分属不同表组，统一由 Flyway V1–V34 管理；向量在 `vector_store` / `document_chunk`。
 - **外部依赖可降级**：MCP 惰性握手、单连接失败只跳过；搜索按 Exa → Bocha → Tavily → DuckDuckGo 兜底；评估邮件未配 SMTP 时返回 `SKIPPED`。
 - **部署**：云上 nginx 暴露 80，app 只走内网 8100，crawler 只内网 8103；Jenkins 串行 build 后 `docker compose up -d`；Dozzle / Adminer 仅本机端口，经 SSH 隧道访问。
 
@@ -1711,6 +1711,24 @@ flowchart LR
 - **失败回退**：未配置 key/端点、超时、非 2xx、非法 JSON、无有效索引等一律回退融合顺序并记录 `rerankFallback=true`，不中断检索；不重试以控制成本。
 - **评估与 UI**：`knowledge_base`/`rag_eval_run` 保存 rerank 开关、候选池、阈值与模型；单题 / 运行级记录 `rerank_fallback`/`rerank_fallback_count`；设置弹窗、召回测试、评估看板均可开关与调参（召回/评估支持单次覆盖），命中展示精排分与回退提示，历史/详情/对比展示精排配置。
 - **相关代码**：`RerankProperties`、`RerankClientConfiguration`、`DashScopeReranker`、`Reranker` SPI、`DefaultRetrievalPipeline`、`KnowledgeRetrievalService`、`RagEvaluationService`；前端 `KnowledgeStore.vue`、`RagEvaluationPanel.vue`。
+
+---
+
+## 文档处理与解析策略
+
+文档处理器（**2026-12 新增**，Flyway `V34__document_processing_profiles.sql`）：独立领域包 `com.mychat.document`，提供统一 `DocumentProcessingService` 门面，聊天上传与知识库入库共用「解析 → 清洗 → 可选切分 → 可选 LLM 增强」，但使用不同 profile。
+
+- **聊天上传**：固定轻量 profile（内置结构化解析、不切块、不调 LLM），输出保留标题/表格/代码结构的规范化 `contextText` 供上下文装配；截断与 token 预算沿用现有逻辑。
+- **知识库**：按知识库配置处理策略并记录处理快照：
+  - `parse_mode`：`basic` 基础纯文本 / `structured` 结构化（默认）/ `external` 外部 Docling（未配置或失败自动回退 structured 并记 warning）；
+  - `chunk_strategy`：`token` 滑窗 / `structure` 结构感知（默认；标题树、章节路径、表格/代码保留，超长安全拆分）；
+  - `llm_document_enabled`：文档级 LLM 增强（默认关闭，每文档最多 1 次，抽取标题/摘要/标签/业务字段）；
+  - `llm_chunk_mode`：`off` / `summary`（默认，沿用逐块摘要）/ `contextual`（上下文前缀）/ `summary_contextual`（一次调用同时返回摘要+上下文）；
+  - `llm_prompt`：业务场景提示词（≤2000 字），仅入库增强使用。
+- **解析能力**：TXT/Markdown 结构解析、HTML DOM 结构、DOCX 标题/列表/表格、XLSX 多表 Markdown、PDF 按页文本（不含 OCR）；可选 `DoclingHttpParser` 调用 `POST {DOCLING_BASE_URL}/v1/convert/file` 取 `md_content`，端点/密钥仅从环境读取，默认不启用。扫描 PDF/复杂表格建议启用外部高保真解析。
+- **LLM 增强边界**：只写 `summary` / `contextPrefix` / `document_meta.llm_metadata`，不改写原文与引用正文；`vector_store`/关键词索引使用 `embeddingText`（章节路径 + 可选上下文/摘要前缀 + 原文）；`document_chunk.content` 仍为原文。失败/超时/JSON 非法降级并记录 `processing_warnings`，不阻断入库；逐块调用上限 `app.document.llm.max-chunk-calls`（默认 200）。
+- **快照与重算**：`document_meta` 保存 `processor_version`、`processing_profile`、`llm_metadata`、`processing_warnings`；`document_chunk` 保存 `section_path`、`page_start/page_end`、`chunk_type`。修改解析策略只影响之后上传/重新入库的文档，旧文档需 `documents/reindex` 重新处理后生效。
+- **相关代码**：`com.mychat.document`（api/spi/parser/clean/chunk/enrich/impl）、`DocumentProcessingProperties`、`DocumentIngestService`、`ChatUploadEnrichment`、`KnowledgeStore.vue`。
 
 ---
 

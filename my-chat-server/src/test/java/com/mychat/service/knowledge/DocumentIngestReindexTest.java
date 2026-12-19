@@ -3,6 +3,11 @@ package com.mychat.service.knowledge;
 import com.baomidou.mybatisplus.core.MybatisConfiguration;
 import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
 import com.mychat.config.IngestProperties;
+import com.mychat.document.DocumentProcessingService;
+import com.mychat.document.api.DocumentProcessingRequest;
+import com.mychat.document.api.ProcessedChunk;
+import com.mychat.document.api.ProcessedDocument;
+import com.mychat.document.api.ProcessingProfile;
 import com.mychat.entity.po.AsyncJob;
 import com.mychat.entity.po.DocumentMeta;
 import com.mychat.job.AsyncJobService;
@@ -23,6 +28,7 @@ import java.util.List;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.eq;
@@ -45,7 +51,7 @@ class DocumentIngestReindexTest {
     private AsyncJobMapper asyncJobMapper;
     private AsyncJobService asyncJobService;
     private EmbeddingService embeddingService;
-    private ChunkSummaryService chunkSummaryService;
+    private DocumentProcessingService documentProcessingService;
     private DocumentChunkService documentChunkService;
     private DocumentIngestService service;
 
@@ -66,18 +72,26 @@ class DocumentIngestReindexTest {
         asyncJobMapper = mock(AsyncJobMapper.class);
         asyncJobService = mock(AsyncJobService.class);
         embeddingService = mock(EmbeddingService.class);
-        chunkSummaryService = mock(ChunkSummaryService.class);
+        documentProcessingService = mock(DocumentProcessingService.class);
         documentChunkService = mock(DocumentChunkService.class);
-        when(chunkSummaryService.enrich(anyList())).thenAnswer(inv -> inv.getArgument(0));
+        when(documentProcessingService.resolveProfile(any(), any(), anyInt(), anyInt(),
+                anyBoolean(), any(), any())).thenReturn(ProcessingProfile.chatProfile());
+        ProcessedDocument processed = new ProcessedDocument();
+        processed.setFilename("a.txt");
+        processed.setProfile(ProcessingProfile.chatProfile());
+        ProcessedChunk chunk = new ProcessedChunk();
+        chunk.setText("知识库入库测试段落。");
+        chunk.setEmbeddingText("知识库入库测试段落。");
+        processed.setChunks(List.of(chunk));
+        when(documentProcessingService.process(any(DocumentProcessingRequest.class))).thenReturn(processed);
         service = new DocumentIngestService(
                 ingestProperties,
                 knowledgeBaseMapper,
                 documentMetaMapper,
                 asyncJobMapper,
                 asyncJobService,
-                new DocumentService(),
+                documentProcessingService,
                 embeddingService,
-                chunkSummaryService,
                 documentChunkService);
         when(knowledgeBaseMapper.selectById(any())).thenReturn(null);
         when(embeddingService.storeSegmentsBatched(anyList(), anyInt())).thenAnswer(inv -> {
@@ -97,11 +111,11 @@ class DocumentIngestReindexTest {
 
         service.ingest("doc-1");
 
-        InOrder order = inOrder(embeddingService, documentChunkService, chunkSummaryService);
+        InOrder order = inOrder(embeddingService, documentChunkService, documentProcessingService);
         order.verify(embeddingService).deleteByDocumentId("doc-1", 5);
         order.verify(documentChunkService).deleteByDocumentId("doc-1");
-        order.verify(chunkSummaryService).enrich(anyList());
-        order.verify(documentChunkService).replace(eq("doc-1"), eq("kb-1"), anyList());
+        order.verify(documentProcessingService).process(any(DocumentProcessingRequest.class));
+        order.verify(documentChunkService).replaceProcessed(eq("doc-1"), eq("kb-1"), anyList());
         order.verify(embeddingService).storeSegmentsBatched(anyList(), eq(32));
     }
 
@@ -162,7 +176,7 @@ class DocumentIngestReindexTest {
 
         assertThrows(EmbeddingService.PartialEmbedException.class, () -> service.ingest("doc-1"));
 
-        verify(documentChunkService).replace(eq("doc-1"), eq("kb-1"), anyList());
+        verify(documentChunkService).replaceProcessed(eq("doc-1"), eq("kb-1"), anyList());
         verify(documentChunkService, times(2)).deleteByDocumentId("doc-1");
     }
 

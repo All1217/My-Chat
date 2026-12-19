@@ -34,4 +34,9 @@ public class UpdateKnowledgeBaseCommand {
     private Boolean rerankEnabled;
     private Integer rerankCandidateTopK;
     private Double rerankScoreThreshold;
+    private String parseMode;
+    private String chunkStrategy;
+    private Boolean llmDocumentEnabled;
+    private String llmChunkMode;
+    private String llmPrompt;
 }

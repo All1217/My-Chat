@@ -19,6 +19,11 @@ export interface KnowledgeBase {
   rerankEnabled: boolean
   rerankCandidateTopK: number
   rerankScoreThreshold: number
+  parseMode: string
+  chunkStrategy: string
+  llmDocumentEnabled: boolean
+  llmChunkMode: string
+  llmPrompt?: string | null
   createdAt: string
   updatedAt?: string
 }
@@ -45,6 +50,11 @@ export interface KnowledgeBaseUpdate {
   rerankEnabled: boolean
   rerankCandidateTopK: number
   rerankScoreThreshold: number
+  parseMode: string
+  chunkStrategy: string
+  llmDocumentEnabled: boolean
+  llmChunkMode: string
+  llmPrompt?: string | null
 }
 
 export interface DocumentMeta {
@@ -78,6 +88,11 @@ export interface KnowledgeRetrieveTestRequest {
   rerankEnabled?: boolean
   rerankCandidateTopK?: number
   rerankScoreThreshold?: number
+  parseMode?: string
+  chunkStrategy?: string
+  llmDocumentEnabled?: boolean
+  llmChunkMode?: string
+  llmPrompt?: string | null
 }
 
 export interface KnowledgeRetrieveHit {
@@ -86,6 +101,10 @@ export interface KnowledgeRetrieveHit {
   filename?: string | null
   documentId?: string | null
   summary?: string | null
+  sectionPath?: string | null
+  pageStart?: number | null
+  pageEnd?: number | null
+  chunkType?: string | null
   chunkId?: string | null
   kbId?: string | null
   parentId?: string | null

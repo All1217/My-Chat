@@ -354,6 +354,38 @@
             <span class="settings-hint inline-hint">0 表示不过滤；分数为单次请求内相对分</span>
           </el-form-item>
         </template>
+        <el-divider content-position="left">文档解析与增强</el-divider>
+        <el-form-item label="解析模式">
+          <el-select v-model="settingsForm.parseMode" style="width: 200px">
+            <el-option label="结构化（默认）" value="structured" />
+            <el-option label="基础纯文本" value="basic" />
+            <el-option label="外部高保真（Docling）" value="external" />
+          </el-select>
+          <span class="settings-hint inline-hint">外部模式需服务端配置 DOCLING_BASE_URL，否则回退结构化</span>
+        </el-form-item>
+        <el-form-item label="切分策略">
+          <el-select v-model="settingsForm.chunkStrategy" style="width: 200px">
+            <el-option label="结构感知（默认）" value="structure" />
+            <el-option label="Token 滑窗" value="token" />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="文档级 LLM 增强">
+          <el-switch v-model="settingsForm.llmDocumentEnabled" />
+          <span class="settings-hint inline-hint">每文档最多 1 次调用，抽取标题/摘要/标签/业务字段</span>
+        </el-form-item>
+        <el-form-item label="逐块 LLM 增强">
+          <el-select v-model="settingsForm.llmChunkMode" style="width: 200px">
+            <el-option label="关闭" value="off" />
+            <el-option label="摘要" value="summary" />
+            <el-option label="上下文前缀" value="contextual" />
+            <el-option label="摘要 + 上下文前缀" value="summary_contextual" />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="业务场景提示词">
+          <el-input v-model="settingsForm.llmPrompt" type="textarea" :rows="2" maxlength="2000"
+            show-word-limit placeholder="可选，例如：本库为合同文档，优先抽取合同编号、签约方、生效日期" />
+        </el-form-item>
+        <p class="settings-hint">修改解析/切分/LLM 增强只影响之后上传与重新入库的文档；已入库文档需点「重新向量化」后生效。</p>
       </el-form>
       <template #footer>
         <el-button @click="showSettingsDialog = false">取消</el-button>
@@ -423,6 +455,11 @@ const settingsForm = ref({
   rerankEnabled: false,
   rerankCandidateTopK: 20,
   rerankScoreThreshold: 0,
+  parseMode: 'structured',
+  chunkStrategy: 'structure',
+  llmDocumentEnabled: false,
+  llmChunkMode: 'summary',
+  llmPrompt: '',
 })
 const settingsSnapshot = ref({ chunkSize: 800, chunkOverlap: 0 })
 const mainView = ref<'docs' | 'retrieve' | 'eval'>('docs')
@@ -678,6 +715,11 @@ function openSettings() {
     rerankEnabled: kb.rerankEnabled ?? false,
     rerankCandidateTopK: kb.rerankCandidateTopK ?? 20,
     rerankScoreThreshold: kb.rerankScoreThreshold ?? 0,
+    parseMode: kb.parseMode ?? 'structured',
+    chunkStrategy: kb.chunkStrategy ?? 'structure',
+    llmDocumentEnabled: kb.llmDocumentEnabled ?? false,
+    llmChunkMode: kb.llmChunkMode ?? 'summary',
+    llmPrompt: kb.llmPrompt ?? '',
   }
   settingsSnapshot.value = {
     chunkSize: settingsForm.value.chunkSize,
@@ -724,6 +766,11 @@ async function handleSaveSettings() {
       rerankEnabled: settingsForm.value.rerankEnabled,
       rerankCandidateTopK: settingsForm.value.rerankCandidateTopK,
       rerankScoreThreshold: settingsForm.value.rerankScoreThreshold,
+      parseMode: settingsForm.value.parseMode,
+      chunkStrategy: settingsForm.value.chunkStrategy,
+      llmDocumentEnabled: settingsForm.value.llmDocumentEnabled,
+      llmChunkMode: settingsForm.value.llmChunkMode,
+      llmPrompt: settingsForm.value.llmPrompt,
     })
     const idx = kbList.value.findIndex(k => k.id === updated.id)
     if (idx >= 0) kbList.value[idx] = updated

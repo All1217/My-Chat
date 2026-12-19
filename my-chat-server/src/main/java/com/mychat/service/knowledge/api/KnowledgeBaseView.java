@@ -33,6 +33,11 @@ public class KnowledgeBaseView {
     private Boolean rerankEnabled;
     private Integer rerankCandidateTopK;
     private Double rerankScoreThreshold;
+    private String parseMode;
+    private String chunkStrategy;
+    private Boolean llmDocumentEnabled;
+    private String llmChunkMode;
+    private String llmPrompt;
 
     @JsonFormat(pattern = "yyyy-MM-dd HH:mm:ss", timezone = "GMT+8")
     private LocalDateTime createdAt;

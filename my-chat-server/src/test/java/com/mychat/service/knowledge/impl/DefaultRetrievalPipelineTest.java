@@ -5,6 +5,7 @@ import com.mychat.service.knowledge.api.RetrievalHit;
 import com.mychat.service.knowledge.api.RetrievalRequest;
 import com.mychat.service.knowledge.api.RetrievalResult;
 import com.mychat.service.knowledge.api.spi.CandidateRetriever;
+import com.mychat.service.knowledge.api.spi.KeywordRetriever;
 import com.mychat.service.knowledge.api.spi.QueryRewriter;
 import com.mychat.service.knowledge.api.spi.Reranker;
 import org.junit.jupiter.api.BeforeEach;
@@ -31,6 +32,7 @@ import static org.mockito.Mockito.when;
 class DefaultRetrievalPipelineTest {
 
     private CandidateRetriever candidateRetriever;
+    private KeywordRetriever keywordRetriever;
     private Reranker reranker;
     private QueryRewriter queryRewriter;
     private DefaultRetrievalPipeline pipeline;
@@ -38,10 +40,12 @@ class DefaultRetrievalPipelineTest {
     @BeforeEach
     void setUp() {
         candidateRetriever = mock(CandidateRetriever.class);
+        keywordRetriever = mock(KeywordRetriever.class);
         reranker = mock(Reranker.class);
         queryRewriter = mock(QueryRewriter.class);
-        pipeline = new DefaultRetrievalPipeline(candidateRetriever, reranker, queryRewriter);
+        pipeline = new DefaultRetrievalPipeline(candidateRetriever, keywordRetriever, reranker, queryRewriter);
         when(reranker.rerank(any(), any())).thenAnswer(invocation -> invocation.getArgument(1));
+        when(keywordRetriever.retrieve(any())).thenReturn(List.of());
     }
 
     @Test
@@ -152,6 +156,176 @@ class DefaultRetrievalPipelineTest {
                         () -> pipeline.retrieve(request("q", "multi_query", 6, 5))).getMessage());
     }
 
+    @Test
+    void hybridDisabledDoesNotCallKeywordAndPreservesVectorOnly() {
+        when(candidateRetriever.retrieve(any())).thenReturn(List.of(hit("c1", 0.9)));
+        RetrievalRequest request = request("q", "off", null, 5);
+        request.setHybridEnabled(false);
+        request.setHybridVectorWeight(0.1);
+        request.setHybridKeywordWeight(0.9);
+
+        RetrievalResult result = pipeline.retrieve(request);
+
+        verify(keywordRetriever, never()).retrieve(any());
+        assertFalse(result.isHybridEnabled());
+        assertEquals(List.of("vector"), result.getRetrievalChannels());
+        assertEquals(1, result.getHits().size());
+        assertEquals("c1", result.getHits().get(0).getChunkId());
+        assertEquals(0.9, result.getHits().get(0).getVectorScore(), 1e-9);
+        assertEquals(List.of("vector"), result.getHits().get(0).getRetrievalSources());
+    }
+
+    @Test
+    void hybridWeightedRrfFusesChannelsAndMergesSources() {
+        when(candidateRetriever.retrieve(any())).thenReturn(
+                List.of(hit("a", 0.9), hit("b", 0.8)));
+        when(keywordRetriever.retrieve(any())).thenReturn(
+                List.of(hit("b", 0.7), hit("c", 0.6)));
+        RetrievalRequest request = hybridRequest("q", "weighted_rrf", 0.6, 0.4, 60, 10, 10, 0.2, 2);
+
+        RetrievalResult result = pipeline.retrieve(request);
+
+        verify(keywordRetriever).retrieve(any());
+        assertTrue(result.isHybridEnabled());
+        assertEquals(List.of("vector", "keyword"), result.getRetrievalChannels());
+        assertEquals(2, result.getHits().size());
+        RetrievalHit first = result.getHits().get(0);
+        RetrievalHit second = result.getHits().get(1);
+        assertEquals("b", first.getChunkId());
+        assertEquals(List.of("vector", "keyword"), first.getRetrievalSources());
+        assertEquals(0.8, first.getVectorScore(), 1e-9);
+        assertEquals(0.7, first.getKeywordScore(), 1e-9);
+        assertEquals(0.8, first.getScore(), 1e-9);
+        assertEquals(0.6 / 62 + 0.4 / 61, first.getFusionScore(), 1e-9);
+        assertEquals("a", second.getChunkId());
+        assertEquals(List.of("vector"), second.getRetrievalSources());
+        assertEquals(0.6 / 61, second.getFusionScore(), 1e-9);
+    }
+
+    @Test
+    void hybridWeightsCanChangeChannelRanking() {
+        when(candidateRetriever.retrieve(any())).thenReturn(List.of(hit("a", 0.9)));
+        when(keywordRetriever.retrieve(any())).thenReturn(List.of(hit("b", 0.8)));
+        RetrievalRequest vectorFirst = hybridRequest("q", "weighted_rrf", 0.9, 0.1, 60, 10, 10, 0.2, 1);
+        RetrievalRequest keywordFirst = hybridRequest("q", "weighted_rrf", 0.1, 0.9, 60, 10, 10, 0.2, 1);
+
+        assertEquals("a", pipeline.retrieve(vectorFirst).getHits().get(0).getChunkId());
+        assertEquals("b", pipeline.retrieve(keywordFirst).getHits().get(0).getChunkId());
+    }
+
+    @Test
+    void hybridRrfModeIgnoresWeights() {
+        when(candidateRetriever.retrieve(any())).thenReturn(
+                List.of(hit("a", 0.9), hit("b", 0.8)));
+        when(keywordRetriever.retrieve(any())).thenReturn(
+                List.of(hit("b", 0.7), hit("c", 0.6)));
+        RetrievalRequest lowWeight = hybridRequest("q", "rrf", 0.1, 0.9, 60, 10, 10, 0.2, 3);
+        RetrievalRequest highWeight = hybridRequest("q", "rrf", 0.9, 0.1, 60, 10, 10, 0.2, 3);
+
+        RetrievalResult low = pipeline.retrieve(lowWeight);
+        RetrievalResult high = pipeline.retrieve(highWeight);
+
+        assertEquals(List.of("b", "a", "c"),
+                low.getHits().stream().map(RetrievalHit::getChunkId).toList());
+        assertEquals(low.getHits().get(0).getFusionScore(),
+                high.getHits().get(0).getFusionScore(), 1e-9);
+        assertEquals(1.0 / 62 + 1.0 / 61, low.getHits().get(0).getFusionScore(), 1e-9);
+    }
+
+    @Test
+    void hybridKeywordFailureFallsBackToVectorOnly() {
+        when(candidateRetriever.retrieve(any())).thenReturn(List.of(hit("c1", 0.9)));
+        when(keywordRetriever.retrieve(any())).thenThrow(new RuntimeException("keyword db down"));
+        RetrievalRequest request = hybridRequest("q", "weighted_rrf", 0.6, 0.4, 60, 10, 10, 0.2, 10);
+
+        RetrievalResult result = pipeline.retrieve(request);
+
+        assertTrue(result.isKeywordFallback());
+        assertTrue(result.isHybridEnabled());
+        assertEquals(List.of("vector"), result.getRetrievalChannels());
+        assertEquals(1, result.getHits().size());
+        assertEquals("c1", result.getHits().get(0).getChunkId());
+        assertEquals(0.6 / 61, result.getHits().get(0).getFusionScore(), 1e-9);
+    }
+
+    @Test
+    void hybridKeywordEmptyIsNotFallback() {
+        when(candidateRetriever.retrieve(any())).thenReturn(List.of(hit("c1", 0.9)));
+        when(keywordRetriever.retrieve(any())).thenReturn(List.of());
+        RetrievalRequest request = hybridRequest("q", "weighted_rrf", 0.6, 0.4, 60, 10, 10, 0.2, 10);
+
+        RetrievalResult result = pipeline.retrieve(request);
+
+        assertFalse(result.isKeywordFallback());
+        assertEquals(List.of("vector", "keyword"), result.getRetrievalChannels());
+        assertEquals(1, result.getHits().size());
+        assertEquals(List.of("vector"), result.getHits().get(0).getRetrievalSources());
+    }
+
+    @Test
+    void hybridMultiQueryFusesAcrossQueriesAndChannels() {
+        when(queryRewriter.rewrite(any())).thenReturn(
+                new QueryRewriteResult("multi_query", List.of("q0", "q1"), false, null));
+        when(candidateRetriever.retrieve(any())).thenAnswer(invocation -> {
+            RetrievalRequest req = invocation.getArgument(0);
+            return switch (req.getQuery()) {
+                case "q0" -> List.of(hit("a", 0.9));
+                case "q1" -> List.of(hit("b", 0.8));
+                default -> List.of();
+            };
+        });
+        when(keywordRetriever.retrieve(any())).thenAnswer(invocation -> {
+            RetrievalRequest req = invocation.getArgument(0);
+            return "q0".equals(req.getQuery()) ? List.of(hit("a", 0.7)) : List.of(hit("c", 0.6));
+        });
+        RetrievalRequest request = hybridRequest("q0", "weighted_rrf", 0.6, 0.4, 60, 10, 10, 0.2, 10);
+        request.setQueryMode("multi_query");
+        request.setMultiQueryCount(2);
+
+        RetrievalResult result = pipeline.retrieve(request);
+
+        verify(candidateRetriever, times(2)).retrieve(any());
+        verify(keywordRetriever, times(2)).retrieve(any());
+        assertEquals(3, result.getHits().size());
+        RetrievalHit first = result.getHits().get(0);
+        assertEquals("a", first.getChunkId());
+        assertEquals(List.of("vector", "keyword"), first.getRetrievalSources());
+        assertEquals(0.9, first.getVectorScore(), 1e-9);
+        assertEquals(0.7, first.getKeywordScore(), 1e-9);
+    }
+
+    @Test
+    void hybridValidationRejectsInvalidOptions() {
+        RetrievalRequest badFusion = hybridRequest("q", "linear", 0.6, 0.4, 60, 10, 10, 0.2, 5);
+        assertEquals("不支持的融合方式: linear",
+                assertThrows(IllegalArgumentException.class, () -> pipeline.retrieve(badFusion)).getMessage());
+        RetrievalRequest zeroWeights = hybridRequest("q", "weighted_rrf", 0, 0, 60, 10, 10, 0.2, 5);
+        assertEquals("hybridVectorWeight 与 hybridKeywordWeight 不能同时为 0",
+                assertThrows(IllegalArgumentException.class, () -> pipeline.retrieve(zeroWeights)).getMessage());
+        RetrievalRequest badK = hybridRequest("q", "weighted_rrf", 0.6, 0.4, 0, 10, 10, 0.2, 5);
+        assertEquals("hybridRrfK 须在 1–100 之间",
+                assertThrows(IllegalArgumentException.class, () -> pipeline.retrieve(badK)).getMessage());
+        RetrievalRequest badMinMatch = hybridRequest("q", "weighted_rrf", 0.6, 0.4, 60, 10, 10, 1.2, 5);
+        assertEquals("hybridKeywordMinMatch 须在 0–1 之间",
+                assertThrows(IllegalArgumentException.class, () -> pipeline.retrieve(badMinMatch)).getMessage());
+    }
+
+    @Test
+    void hybridCandidateTopKPassedToSubRequests() {
+        when(candidateRetriever.retrieve(any())).thenReturn(List.of(hit("a", 0.9)));
+        when(keywordRetriever.retrieve(any())).thenReturn(List.of());
+        RetrievalRequest request = hybridRequest("q", "weighted_rrf", 0.6, 0.4, 60, 17, 13, 0.35, 5);
+
+        pipeline.retrieve(request);
+
+        ArgumentCaptor<RetrievalRequest> captor = ArgumentCaptor.forClass(RetrievalRequest.class);
+        verify(candidateRetriever).retrieve(captor.capture());
+        assertEquals(17, captor.getValue().getHybridVectorTopK());
+        assertEquals(13, captor.getValue().getHybridKeywordTopK());
+        assertEquals(0.35, captor.getValue().getHybridKeywordMinMatch(), 1e-9);
+        assertTrue(captor.getValue().getHybridEnabled());
+    }
+
     private static RetrievalRequest request(String query, String mode, Integer count, int topK) {
         RetrievalRequest request = new RetrievalRequest();
         request.setKbId("kb-1");
@@ -169,5 +343,20 @@ class DefaultRetrievalPipelineTest {
         hit.setText("text-" + chunkId);
         hit.setScore(score);
         return hit;
+    }
+
+    private static RetrievalRequest hybridRequest(String query, String fusion, double vectorWeight,
+                                                  double keywordWeight, int rrfK, int vectorTopK,
+                                                  int keywordTopK, double minMatch, int topK) {
+        RetrievalRequest request = request(query, "off", null, topK);
+        request.setHybridEnabled(true);
+        request.setHybridFusion(fusion);
+        request.setHybridVectorWeight(vectorWeight);
+        request.setHybridKeywordWeight(keywordWeight);
+        request.setHybridRrfK(rrfK);
+        request.setHybridVectorTopK(vectorTopK);
+        request.setHybridKeywordTopK(keywordTopK);
+        request.setHybridKeywordMinMatch(minMatch);
+        return request;
     }
 }

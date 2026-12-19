@@ -8,6 +8,7 @@ import com.mychat.service.knowledge.api.RetrievalHit;
 import com.mychat.service.knowledge.api.RetrievalRequest;
 import com.mychat.service.knowledge.api.RetrievalResult;
 import com.mychat.service.knowledge.api.spi.CandidateRetriever;
+import com.mychat.service.knowledge.api.spi.KeywordRetriever;
 import com.mychat.service.knowledge.api.spi.QueryRewriter;
 import com.mychat.service.knowledge.api.spi.Reranker;
 import com.mychat.service.knowledge.api.spi.RetrievalPipeline;
@@ -26,34 +27,46 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * 默认检索流水线：校验参数 → 查询改写/Multi-Query → 候选召回 → RRF 融合 → 重排 → 最终截断。
+ * 默认检索流水线：参数校验 → Query 改写/Multi-Query → 向量/关键词候选召回 → RRF 融合 → 重排 → 最终截断。
  */
 @Slf4j
 @Component
 public class DefaultRetrievalPipeline implements RetrievalPipeline {
 
-    private static final double RRF_K = 60.0;
+    private static final double LEGACY_RRF_K = 60.0;
+    private static final String CHANNEL_VECTOR = "vector";
+    private static final String CHANNEL_KEYWORD = "keyword";
 
     private final CandidateRetriever candidateRetriever;
+    private final KeywordRetriever keywordRetriever;
     private final Reranker reranker;
     private final QueryRewriter queryRewriter;
 
-    /** 生产装配：注入候选召回、重排与查询改写阶段。 */
+    /** 生产装配：注入向量召回、关键词召回、重排与查询改写阶段。 */
     @Autowired
     public DefaultRetrievalPipeline(CandidateRetriever candidateRetriever,
+                                    KeywordRetriever keywordRetriever,
                                     Reranker reranker,
                                     QueryRewriter queryRewriter) {
         this.candidateRetriever = candidateRetriever;
+        this.keywordRetriever = keywordRetriever;
         this.reranker = reranker;
         this.queryRewriter = queryRewriter;
     }
 
-    /** 测试/兼容构造：使用不调用模型的原问题改写器。 */
-    public DefaultRetrievalPipeline(CandidateRetriever candidateRetriever, Reranker reranker) {
-        this(candidateRetriever, reranker, new NoopQueryRewriter());
+    /** 兼容构造：不启用关键词召回（等价纯向量）。 */
+    public DefaultRetrievalPipeline(CandidateRetriever candidateRetriever,
+                                    Reranker reranker,
+                                    QueryRewriter queryRewriter) {
+        this(candidateRetriever, new NoopKeywordRetriever(), reranker, queryRewriter);
     }
 
-    /** 执行一次检索：支持 off / rewrite / multi_query，模式与数量快照写入结果。 */
+    /** 测试/兼容构造：使用不调用模型的原问题改写器与空关键词召回器。 */
+    public DefaultRetrievalPipeline(CandidateRetriever candidateRetriever, Reranker reranker) {
+        this(candidateRetriever, new NoopKeywordRetriever(), reranker, new NoopQueryRewriter());
+    }
+
+    /** 执行一次检索：支持 Query 优化与混合检索开关，生效配置与回退标记写入结果。 */
     @Override
     public RetrievalResult retrieve(RetrievalRequest request) {
         if (request == null) {
@@ -90,28 +103,65 @@ public class DefaultRetrievalPipeline implements RetrievalPipeline {
                     + KnowledgeBaseSettings.MIN_MULTI_QUERY_COUNT + "–"
                     + KnowledgeBaseSettings.MAX_MULTI_QUERY_COUNT + " 之间");
         }
-        QueryRewriteResult expansion = expand(request, mode, count);
+        boolean hybridEnabled = Boolean.TRUE.equals(request.getHybridEnabled());
+        String fusion = KnowledgeBaseSettings.normalizeHybridFusion(request.getHybridFusion());
+        double vectorWeight = KnowledgeBaseSettings.hybridVectorWeightOrDefault(request.getHybridVectorWeight());
+        double keywordWeight = KnowledgeBaseSettings.hybridKeywordWeightOrDefault(request.getHybridKeywordWeight());
+        int rrfK = KnowledgeBaseSettings.hybridRrfKOrDefault(request.getHybridRrfK());
+        int vectorTopK = KnowledgeBaseSettings.hybridVectorTopKOrDefault(request.getHybridVectorTopK());
+        int keywordTopK = KnowledgeBaseSettings.hybridKeywordTopKOrDefault(request.getHybridKeywordTopK());
+        double keywordMinMatch = KnowledgeBaseSettings.hybridKeywordMinMatchOrDefault(
+                request.getHybridKeywordMinMatch());
+        fusion = KnowledgeBaseSettings.validateHybridOptions(
+                fusion, vectorWeight, keywordWeight, rrfK, vectorTopK, keywordTopK, keywordMinMatch);
+
+        QueryRewriteResult expansion = expand(request, mode, count, hybridEnabled, fusion,
+                vectorWeight, keywordWeight, rrfK, vectorTopK, keywordTopK, keywordMinMatch);
+        boolean fallback = expansion.fallback() || expansion.queries() == null || expansion.queries().isEmpty();
         List<String> effectiveQueries = normalizeQueries(expansion.queries(), request.getQuery(), mode, count);
-        boolean fallback = expansion.fallback() || effectiveQueries.isEmpty();
         if (effectiveQueries.isEmpty()) {
             effectiveQueries = List.of(request.getQuery().trim());
+            fallback = true;
         }
-        // 各路独立召回，候选数仍受 topK/阈值约束
-        List<List<RetrievalHit>> candidatesByQuery = new ArrayList<>(effectiveQueries.size());
-        for (String query : effectiveQueries) {
-            RetrievalRequest subRequest = copyRequest(request, query, mode, count);
-            List<RetrievalHit> hits = candidateRetriever.retrieve(subRequest);
-            candidatesByQuery.add(hits == null ? List.of() : hits);
+
+        // 每个有效查询分别执行向量路与（开启混合时的）关键词路
+        List<List<RetrievalHit>> vectorLists = new ArrayList<>(effectiveQueries.size());
+        List<List<RetrievalHit>> keywordLists = new ArrayList<>(effectiveQueries.size());
+        boolean keywordFallback = false;
+        for (int queryIndex = 0; queryIndex < effectiveQueries.size(); queryIndex++) {
+            String query = effectiveQueries.get(queryIndex);
+            RetrievalRequest subRequest = copyRequest(request, query, mode, count, hybridEnabled, fusion,
+                    vectorWeight, keywordWeight, rrfK, vectorTopK, keywordTopK, keywordMinMatch);
+            List<RetrievalHit> vectorHits = candidateRetriever.retrieve(subRequest);
+            vectorLists.add(normalizeChannelHits(vectorHits, CHANNEL_VECTOR));
+            if (hybridEnabled && !keywordFallback) {
+                try {
+                    List<RetrievalHit> keywordHits = keywordRetriever.retrieve(subRequest);
+                    keywordLists.add(normalizeChannelHits(keywordHits, CHANNEL_KEYWORD));
+                } catch (Exception exception) {
+                    keywordFallback = true;
+                    keywordLists.clear();
+                    log.warn("关键词召回失败，回退纯向量 kbId={} queryIndex={} error={}",
+                            request.getKbId(), queryIndex, exception.getMessage());
+                }
+            }
         }
+
         int topK = KnowledgeBaseSettings.topKOrDefault(request.getTopK());
         List<RetrievalHit> candidates;
-        if (effectiveQueries.size() == 1) {
-            candidates = copyHits(candidatesByQuery.get(0));
+        if (!hybridEnabled) {
+            if (effectiveQueries.size() == 1) {
+                candidates = copyHits(vectorLists.get(0));
+            } else {
+                candidates = fuse(vectorLists, topK);
+            }
         } else {
-            candidates = fuse(candidatesByQuery, topK);
+            candidates = fuseHybrid(vectorLists, keywordFallback ? List.of() : keywordLists,
+                    fusion, vectorWeight, keywordWeight, rrfK, topK);
         }
         List<RetrievalHit> reranked = reranker.rerank(request, candidates);
         List<RetrievalHit> finalHits = finalizeHits(reranked, topK);
+
         RetrievalResult result = new RetrievalResult();
         result.setKbId(request.getKbId());
         result.setCatalogUsed(false);
@@ -121,15 +171,31 @@ public class DefaultRetrievalPipeline implements RetrievalPipeline {
         result.setMultiQueryCount(count);
         result.setEffectiveQueries(new ArrayList<>(effectiveQueries));
         result.setRewriteFallback(fallback);
+        result.setHybridEnabled(hybridEnabled);
+        result.setHybridFusion(fusion);
+        result.setHybridVectorWeight(vectorWeight);
+        result.setHybridKeywordWeight(keywordWeight);
+        result.setHybridRrfK(rrfK);
+        result.setHybridVectorTopK(vectorTopK);
+        result.setHybridKeywordTopK(keywordTopK);
+        result.setHybridKeywordMinMatch(keywordMinMatch);
+        result.setKeywordFallback(keywordFallback);
+        result.setRetrievalChannels(hybridEnabled && !keywordFallback
+                ? List.of(CHANNEL_VECTOR, CHANNEL_KEYWORD) : List.of(CHANNEL_VECTOR));
         return result;
     }
 
     /** off 直接原问题；否则调用改写器，异常/空结果降级原问题。 */
-    private QueryRewriteResult expand(RetrievalRequest request, QueryRewriteMode mode, int count) {
+    private QueryRewriteResult expand(RetrievalRequest request, QueryRewriteMode mode, int count,
+                                      boolean hybridEnabled, String fusion, double vectorWeight,
+                                      double keywordWeight, int rrfK, int vectorTopK,
+                                      int keywordTopK, double keywordMinMatch) {
         if (mode == QueryRewriteMode.OFF) {
             return new QueryRewriteResult(mode.wireValue(), List.of(request.getQuery().trim()), false, null);
         }
-        RetrievalRequest normalized = copyRequest(request, request.getQuery().trim(), mode, count);
+        RetrievalRequest normalized = copyRequest(request, request.getQuery().trim(), mode, count,
+                hybridEnabled, fusion, vectorWeight, keywordWeight, rrfK, vectorTopK,
+                keywordTopK, keywordMinMatch);
         try {
             QueryRewriteResult result = queryRewriter.rewrite(normalized);
             if (result != null) {
@@ -174,9 +240,12 @@ public class DefaultRetrievalPipeline implements RetrievalPipeline {
         return out;
     }
 
-    /** 复制检索请求并替换本次查询与查询优化参数。 */
+    /** 复制检索请求并替换本次查询、Query 模式与混合配置。 */
     private RetrievalRequest copyRequest(RetrievalRequest source, String query,
-                                         QueryRewriteMode mode, int count) {
+                                         QueryRewriteMode mode, int count,
+                                         boolean hybridEnabled, String fusion,
+                                         double vectorWeight, double keywordWeight, int rrfK,
+                                         int vectorTopK, int keywordTopK, double keywordMinMatch) {
         RetrievalRequest request = new RetrievalRequest();
         request.setKbId(source.getKbId());
         request.setQuery(query);
@@ -187,12 +256,52 @@ public class DefaultRetrievalPipeline implements RetrievalPipeline {
         request.setStrategyId(source.getStrategyId());
         request.setQueryMode(mode.wireValue());
         request.setMultiQueryCount(count);
+        request.setHybridEnabled(hybridEnabled);
+        request.setHybridFusion(fusion);
+        request.setHybridVectorWeight(vectorWeight);
+        request.setHybridKeywordWeight(keywordWeight);
+        request.setHybridRrfK(rrfK);
+        request.setHybridVectorTopK(vectorTopK);
+        request.setHybridKeywordTopK(keywordTopK);
+        request.setHybridKeywordMinMatch(keywordMinMatch);
         return request;
     }
 
-    /**
-     * Multi-Query 融合：按 chunkId 去重，RRF 排序，tie-break 为最大原始相似度与首次出现顺序。
-     */
+    /** 归一化单通道命中：补齐通道分数与来源标记，避免 mock/自定义实现缺字段。 */
+    private static List<RetrievalHit> normalizeChannelHits(List<RetrievalHit> hits, String channel) {
+        List<RetrievalHit> out = new ArrayList<>();
+        if (hits == null) {
+            return out;
+        }
+        for (RetrievalHit raw : hits) {
+            if (raw == null) {
+                continue;
+            }
+            RetrievalHit hit = copyHit(raw);
+            Set<String> sources = new LinkedHashSet<>();
+            if (hit.getRetrievalSources() != null) {
+                sources.addAll(hit.getRetrievalSources());
+            }
+            sources.add(channel);
+            hit.setRetrievalSources(orderSources(sources));
+            if (CHANNEL_VECTOR.equals(channel)) {
+                if (hit.getVectorScore() == null) {
+                    hit.setVectorScore(hit.getScore());
+                }
+            } else {
+                if (hit.getKeywordScore() == null) {
+                    hit.setKeywordScore(hit.getScore());
+                }
+                if (hit.getScore() == null) {
+                    hit.setScore(hit.getKeywordScore());
+                }
+            }
+            out.add(hit);
+        }
+        return out;
+    }
+
+    /** 旧版多查询融合：等权 RRF，保持既有 Multi-Query 行为与 fusionScore 口径。 */
     private List<RetrievalHit> fuse(List<List<RetrievalHit>> lists, int topK) {
         Map<String, FusedHit> fused = new LinkedHashMap<>();
         int firstOrder = 0;
@@ -204,7 +313,7 @@ public class DefaultRetrievalPipeline implements RetrievalPipeline {
                     continue;
                 }
                 String key = hitKey(hit, queryIndex, i);
-                double rrf = 1.0 / (RRF_K + (i + 1));
+                double rrf = 1.0 / (LEGACY_RRF_K + (i + 1));
                 FusedHit entry = fused.get(key);
                 if (entry == null) {
                     entry = new FusedHit(copyHit(hit), rrf, hit.getScore(), firstOrder++);
@@ -237,6 +346,138 @@ public class DefaultRetrievalPipeline implements RetrievalPipeline {
         return out;
     }
 
+    /**
+     * 混合融合：向量/关键词各通道按有效查询列表累加加权 RRF，去重合并双路分与来源。
+     */
+    private List<RetrievalHit> fuseHybrid(List<List<RetrievalHit>> vectorLists,
+                                          List<List<RetrievalHit>> keywordLists,
+                                          String fusion, double vectorWeight, double keywordWeight,
+                                          int rrfK, int topK) {
+        Map<String, HybridFusedHit> fused = new LinkedHashMap<>();
+        int firstOrder = 0;
+        boolean weighted = KnowledgeBaseSettings.DEFAULT_HYBRID_FUSION.equals(fusion);
+        double effectiveVectorWeight = weighted ? vectorWeight : 1.0;
+        double effectiveKeywordWeight = weighted ? keywordWeight : 1.0;
+        int listCount = Math.max(vectorLists.size(), keywordLists.size());
+        for (int queryIndex = 0; queryIndex < listCount; queryIndex++) {
+            int listSeq = queryIndex * 2;
+            if (queryIndex < vectorLists.size() && effectiveVectorWeight > 0) {
+                firstOrder = accumulateHybridList(fused, vectorLists.get(queryIndex),
+                        CHANNEL_VECTOR, effectiveVectorWeight, rrfK, listSeq, firstOrder);
+            }
+            if (queryIndex < keywordLists.size() && effectiveKeywordWeight > 0) {
+                firstOrder = accumulateHybridList(fused, keywordLists.get(queryIndex),
+                        CHANNEL_KEYWORD, effectiveKeywordWeight, rrfK, listSeq + 1, firstOrder);
+            }
+        }
+        List<HybridFusedHit> sorted = new ArrayList<>(fused.values());
+        sorted.sort(Comparator
+                .comparingDouble((HybridFusedHit item) -> item.fusion).reversed()
+                .thenComparing(item -> item.bestRawScore,
+                        Comparator.nullsLast(Comparator.reverseOrder()))
+                .thenComparingInt(item -> item.firstOrder));
+        List<RetrievalHit> out = new ArrayList<>();
+        for (int i = 0; i < sorted.size() && i < topK; i++) {
+            HybridFusedHit item = sorted.get(i);
+            RetrievalHit hit = copyHit(item.bestHit);
+            hit.setVectorScore(item.vectorScore);
+            hit.setKeywordScore(item.keywordScore);
+            hit.setScore(item.vectorScore != null ? item.vectorScore : item.keywordScore);
+            hit.setRetrievalSources(orderSources(item.sources));
+            hit.setFusionScore(item.fusion);
+            hit.setRank(i + 1);
+            out.add(hit);
+        }
+        return out;
+    }
+
+    /** 将一条通道列表按 RRF 累加到融合 Map，返回更新后的 firstOrder。 */
+    private int accumulateHybridList(Map<String, HybridFusedHit> fused, List<RetrievalHit> list,
+                                     String channel, double weight, int rrfK, int listSeq,
+                                     int firstOrder) {
+        int order = firstOrder;
+        for (int i = 0; i < list.size(); i++) {
+            RetrievalHit hit = list.get(i);
+            if (hit == null) {
+                continue;
+            }
+            String key = hitKey(hit, listSeq, i);
+            double contribution = weight / (rrfK + (i + 1));
+            HybridFusedHit entry = fused.get(key);
+            if (entry == null) {
+                entry = new HybridFusedHit(copyHit(hit), contribution, order++);
+                entry.sources.add(channel);
+                applyChannelScores(entry, hit, channel);
+                fused.put(key, entry);
+            } else {
+                entry.fusion += contribution;
+                entry.sources.add(channel);
+                applyChannelScores(entry, hit, channel);
+                if (preferHit(hit, entry)) {
+                    entry.bestHit = copyHit(hit);
+                }
+            }
+            entry.bestRawScore = maxScore(entry.vectorScore, entry.keywordScore);
+        }
+        return order;
+    }
+
+    /** 合并同通道多次出现的最高原始分。 */
+    private static void applyChannelScores(HybridFusedHit entry, RetrievalHit hit, String channel) {
+        Double score = CHANNEL_VECTOR.equals(channel)
+                ? (hit.getVectorScore() != null ? hit.getVectorScore() : hit.getScore())
+                : (hit.getKeywordScore() != null ? hit.getKeywordScore() : hit.getScore());
+        if (score == null) {
+            return;
+        }
+        if (CHANNEL_VECTOR.equals(channel)) {
+            entry.vectorScore = entry.vectorScore == null ? score : Math.max(entry.vectorScore, score);
+        } else {
+            entry.keywordScore = entry.keywordScore == null ? score : Math.max(entry.keywordScore, score);
+        }
+    }
+
+    /** 是否用新命中替换融合项中保存的展示/元数据命中。 */
+    private static boolean preferHit(RetrievalHit candidate, HybridFusedHit entry) {
+        Double candidateScore = candidate.getScore();
+        Double currentScore = entry.bestHit == null ? null : entry.bestHit.getScore();
+        if (candidateScore != null && (currentScore == null || candidateScore > currentScore)) {
+            return true;
+        }
+        return StringUtils.hasText(candidate.getText())
+                && (entry.bestHit == null || !StringUtils.hasText(entry.bestHit.getText()));
+    }
+
+    /** 取两个分数中的最大值，忽略空值。 */
+    private static Double maxScore(Double first, Double second) {
+        if (first == null) {
+            return second;
+        }
+        if (second == null) {
+            return first;
+        }
+        return Math.max(first, second);
+    }
+
+    /** 按 vector 在前、keyword 在后输出来源列表。 */
+    private static List<String> orderSources(Set<String> sources) {
+        LinkedHashSet<String> ordered = new LinkedHashSet<>();
+        if (sources != null) {
+            if (sources.contains(CHANNEL_VECTOR)) {
+                ordered.add(CHANNEL_VECTOR);
+            }
+            if (sources.contains(CHANNEL_KEYWORD)) {
+                ordered.add(CHANNEL_KEYWORD);
+            }
+            for (String source : sources) {
+                if (!CHANNEL_VECTOR.equals(source) && !CHANNEL_KEYWORD.equals(source)) {
+                    ordered.add(source);
+                }
+            }
+        }
+        return new ArrayList<>(ordered);
+    }
+
     /** 去重键：优先 chunkId，缺失时用 documentId#text 兜底。 */
     private static String hitKey(RetrievalHit hit, int queryIndex, int index) {
         if (StringUtils.hasText(hit.getChunkId())) {
@@ -250,7 +491,7 @@ public class DefaultRetrievalPipeline implements RetrievalPipeline {
         return "unknown:" + queryIndex + ":" + index;
     }
 
-    /** 复制命中列表，避免后续排名/融合污染候选对象。 */
+    /** 复制命中列表。 */
     private static List<RetrievalHit> copyHits(List<RetrievalHit> hits) {
         List<RetrievalHit> out = new ArrayList<>();
         if (hits != null) {
@@ -277,6 +518,10 @@ public class DefaultRetrievalPipeline implements RetrievalPipeline {
         hit.setKind(source.getKind());
         hit.setRank(source.getRank());
         hit.setFusionScore(source.getFusionScore());
+        hit.setVectorScore(source.getVectorScore());
+        hit.setKeywordScore(source.getKeywordScore());
+        hit.setRetrievalSources(source.getRetrievalSources() == null
+                ? null : new ArrayList<>(source.getRetrievalSources()));
         return hit;
     }
 
@@ -299,7 +544,7 @@ public class DefaultRetrievalPipeline implements RetrievalPipeline {
         return out;
     }
 
-    /** RRF 融合中间项。 */
+    /** 旧版 RRF 融合中间项。 */
     private static final class FusedHit {
         private RetrievalHit bestHit;
         private double rrf;
@@ -310,6 +555,23 @@ public class DefaultRetrievalPipeline implements RetrievalPipeline {
             this.bestHit = bestHit;
             this.rrf = rrf;
             this.bestScore = bestScore;
+            this.firstOrder = firstOrder;
+        }
+    }
+
+    /** 混合检索融合中间项。 */
+    private static final class HybridFusedHit {
+        private RetrievalHit bestHit;
+        private double fusion;
+        private Double vectorScore;
+        private Double keywordScore;
+        private Double bestRawScore;
+        private final Set<String> sources = new LinkedHashSet<>();
+        private final int firstOrder;
+
+        private HybridFusedHit(RetrievalHit bestHit, double fusion, int firstOrder) {
+            this.bestHit = bestHit;
+            this.fusion = fusion;
             this.firstOrder = firstOrder;
         }
     }

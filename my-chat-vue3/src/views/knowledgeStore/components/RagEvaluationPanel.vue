@@ -23,11 +23,40 @@
           <span class="control-label">变体数</span>
           <el-input-number v-model="runMultiQueryCount" :min="1" :max="5" size="small" />
         </template>
+        <span class="control-label">混合检索</span>
+        <el-switch v-model="runHybridEnabled" size="small" />
+        <el-button v-if="runHybridEnabled" link type="primary" size="small"
+          @click="runShowHybridParams = !runShowHybridParams">
+          {{ runShowHybridParams ? '收起混合参数' : '混合参数' }}
+        </el-button>
         <el-button type="primary" :loading="starting" :disabled="isRunning || cases.length === 0"
           @click="startRun">
           运行评估
         </el-button>
       </div>
+    </div>
+
+    <div v-if="runHybridEnabled && runShowHybridParams" class="hybrid-params">
+      <span class="control-label">融合方式</span>
+      <el-select v-model="runHybridFusion" size="small" style="width: 140px">
+        <el-option label="加权 RRF" value="weighted_rrf" />
+        <el-option label="标准 RRF" value="rrf" />
+      </el-select>
+      <span class="control-label">向量权重</span>
+      <el-input-number v-model="runHybridVectorWeight" :min="0" :max="1" :step="0.05"
+        :precision="2" size="small" />
+      <span class="control-label">关键词权重</span>
+      <el-input-number v-model="runHybridKeywordWeight" :min="0" :max="1" :step="0.05"
+        :precision="2" size="small" />
+      <span class="control-label">RRF k</span>
+      <el-input-number v-model="runHybridRrfK" :min="1" :max="100" size="small" />
+      <span class="control-label">向量候选</span>
+      <el-input-number v-model="runHybridVectorTopK" :min="1" :max="50" size="small" />
+      <span class="control-label">关键词候选</span>
+      <el-input-number v-model="runHybridKeywordTopK" :min="1" :max="50" size="small" />
+      <span class="control-label">最低匹配</span>
+      <el-input-number v-model="runHybridKeywordMinMatch" :min="0" :max="1" :step="0.05"
+        :precision="2" size="small" />
     </div>
 
     <el-alert v-if="activeRun" type="warning" :closable="false" show-icon class="run-alert"
@@ -150,6 +179,7 @@
               {{ queryModeLabel(row.queryMode) }}
               <span v-if="row.queryMode === 'multi_query'"> · 变体 {{ row.multiQueryCount ?? 3 }}</span>
             </div>
+            <div class="param-mode">{{ hybridSummary(row) }}</div>
             <div v-if="(row.queryFallbackCount ?? 0) > 0" class="param-fallback">
               改写回退 {{ row.queryFallbackCount }} 题
             </div>
@@ -254,6 +284,13 @@
               <el-tag v-if="(currentRun.run.queryFallbackCount ?? 0) > 0" type="warning" size="small"
                 class="fallback-tag">改写回退 {{ currentRun.run.queryFallbackCount }} 题</el-tag>
             </div>
+            <div><span>混合检索</span>{{ hybridSummary(currentRun.run) }}
+              <template v-if="currentRun.run.hybridEnabled">
+                · k={{ currentRun.run.hybridRrfK ?? 60 }}
+                · 候选 {{ currentRun.run.hybridVectorTopK ?? 10 }}/{{ currentRun.run.hybridKeywordTopK ?? 10 }}
+                · 最低匹配 {{ currentRun.run.hybridKeywordMinMatch ?? 0.2 }}
+              </template>
+            </div>
             <div><span>策略</span>{{ currentRun.run.strategyId || 'vector' }} · scope={{ currentRun.configSnapshot.scope || 'vector' }}</div>
             <div><span>指标版本</span>{{ currentRun.run.metricVersion || 'rag-eval-v1' }} · 用例 {{ currentRun.run.caseCount }}</div>
           </div>
@@ -287,8 +324,14 @@
                   <div v-for="(hit, idx) in row.hits" :key="hit.chunkId || idx" class="hit-card">
                     <div class="hit-head">
                       <el-tag size="small">#{{ hit.rank ?? idx + 1 }}</el-tag>
+                      <el-tag v-for="src in (hit.retrievalSources ?? [])" :key="src" size="small"
+                        :type="src === 'keyword' ? 'warning' : 'info'">
+                        {{ channelLabel(src) }}
+                      </el-tag>
                       <span class="hit-file">{{ hit.filename || hit.documentId || '未知文件' }}</span>
                       <span class="hit-score">score {{ formatMetric(hit.score) }}</span>
+                      <span v-if="hit.vectorScore != null" class="hit-score">向量 {{ formatMetric(hit.vectorScore) }}</span>
+                      <span v-if="hit.keywordScore != null" class="hit-score">关键词 {{ formatMetric(hit.keywordScore) }}</span>
                       <span v-if="hit.fusionScore != null" class="hit-score">融合 {{ formatMetric(hit.fusionScore) }}</span>
                       <el-button v-if="(hit.text || '').length > 120" link type="primary" size="small"
                         @click="toggleResultHit(row.id, idx)">
@@ -358,6 +401,15 @@ const runTopK = ref(5)
 const runThreshold = ref(0.5)
 const runQueryMode = ref('rewrite')
 const runMultiQueryCount = ref(3)
+const runHybridEnabled = ref(true)
+const runHybridFusion = ref('weighted_rrf')
+const runHybridVectorWeight = ref(0.6)
+const runHybridKeywordWeight = ref(0.4)
+const runHybridRrfK = ref(60)
+const runHybridVectorTopK = ref(10)
+const runHybridKeywordTopK = ref(10)
+const runHybridKeywordMinMatch = ref(0.2)
+const runShowHybridParams = ref(false)
 const starting = ref(false)
 const exporting = ref(false)
 const importing = ref(false)
@@ -447,7 +499,23 @@ function runLabel(run: RagEvalRunSummary) {
   const mode = queryModeLabel(run.queryMode)
   const count = run.queryMode === 'multi_query' ? `(${run.multiQueryCount ?? 3})` : ''
   const fallback = (run.queryFallbackCount ?? 0) > 0 ? ` · 回退 ${run.queryFallbackCount}` : ''
-  return `${formatTime(run.createdAt)} · topK ${run.topK} / 阈值 ${run.similarityThreshold} · ${mode}${count}${fallback}`
+  return `${formatTime(run.createdAt)} · topK ${run.topK} / 阈值 ${run.similarityThreshold} · ${mode}${count} · ${hybridSummary(run)}${fallback}`
+}
+
+/** 混合检索配置摘要。 */
+function hybridSummary(run: RagEvalRunSummary) {
+  if (!run.hybridEnabled) return '纯向量'
+  const fusion = run.hybridFusion === 'rrf' ? '标准 RRF' : '加权 RRF'
+  const vectorWeight = run.hybridVectorWeight ?? 0.6
+  const keywordWeight = run.hybridKeywordWeight ?? 0.4
+  return `混合(${fusion} ${vectorWeight}/${keywordWeight})`
+}
+
+/** 检索通道标签。 */
+function channelLabel(value: string) {
+  if (value === 'vector') return '向量'
+  if (value === 'keyword') return '关键词'
+  return value
 }
 
 /** 查询优化模式中文标签。 */
@@ -472,6 +540,15 @@ function resetPanel() {
   runThreshold.value = props.kb.similarityThreshold ?? 0.5
   runQueryMode.value = props.kb.queryMode ?? 'rewrite'
   runMultiQueryCount.value = props.kb.multiQueryCount ?? 3
+  runHybridEnabled.value = props.kb.hybridEnabled ?? true
+  runHybridFusion.value = props.kb.hybridFusion ?? 'weighted_rrf'
+  runHybridVectorWeight.value = props.kb.hybridVectorWeight ?? 0.6
+  runHybridKeywordWeight.value = props.kb.hybridKeywordWeight ?? 0.4
+  runHybridRrfK.value = props.kb.hybridRrfK ?? 60
+  runHybridVectorTopK.value = props.kb.hybridVectorTopK ?? 10
+  runHybridKeywordTopK.value = props.kb.hybridKeywordTopK ?? 10
+  runHybridKeywordMinMatch.value = props.kb.hybridKeywordMinMatch ?? 0.2
+  runShowHybridParams.value = false
 }
 
 /** 加载评估用例。 */
@@ -581,6 +658,10 @@ async function startRun() {
     ElMessage.warning('请先添加评估用例')
     return
   }
+  if (runHybridEnabled.value && runHybridVectorWeight.value + runHybridKeywordWeight.value <= 0) {
+    ElMessage.warning('向量权重与关键词权重不能同时为 0')
+    return
+  }
   starting.value = true
   try {
     await knowledgeEvalApi.startRun({
@@ -589,6 +670,14 @@ async function startRun() {
       similarityThreshold: runThreshold.value,
       queryMode: runQueryMode.value,
       multiQueryCount: runMultiQueryCount.value,
+      hybridEnabled: runHybridEnabled.value,
+      hybridFusion: runHybridFusion.value,
+      hybridVectorWeight: runHybridVectorWeight.value,
+      hybridKeywordWeight: runHybridKeywordWeight.value,
+      hybridRrfK: runHybridRrfK.value,
+      hybridVectorTopK: runHybridVectorTopK.value,
+      hybridKeywordTopK: runHybridKeywordTopK.value,
+      hybridKeywordMinMatch: runHybridKeywordMinMatch.value,
     })
     currentRun.value = null
     viewingRunId.value = ''
@@ -933,6 +1022,19 @@ onUnmounted(() => {
 
 .control-label {
   font-size: 13px;
+  color: #606266;
+}
+
+.hybrid-params {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border: 1px solid #ebeef5;
+  border-radius: 6px;
+  background: #fafafa;
+  font-size: 12px;
   color: #606266;
 }
 

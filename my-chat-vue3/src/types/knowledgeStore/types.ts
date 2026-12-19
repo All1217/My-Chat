@@ -8,6 +8,14 @@ export interface KnowledgeBase {
   similarityThreshold: number
   queryMode: string
   multiQueryCount: number
+  hybridEnabled: boolean
+  hybridFusion: string
+  hybridVectorWeight: number
+  hybridKeywordWeight: number
+  hybridRrfK: number
+  hybridVectorTopK: number
+  hybridKeywordTopK: number
+  hybridKeywordMinMatch: number
   createdAt: string
   updatedAt?: string
 }
@@ -23,6 +31,14 @@ export interface KnowledgeBaseUpdate {
   similarityThreshold: number
   queryMode: string
   multiQueryCount: number
+  hybridEnabled: boolean
+  hybridFusion: string
+  hybridVectorWeight: number
+  hybridKeywordWeight: number
+  hybridRrfK: number
+  hybridVectorTopK: number
+  hybridKeywordTopK: number
+  hybridKeywordMinMatch: number
 }
 
 export interface DocumentMeta {
@@ -45,6 +61,14 @@ export interface KnowledgeRetrieveTestRequest {
   similarityThreshold?: number
   queryMode?: string
   multiQueryCount?: number
+  hybridEnabled?: boolean
+  hybridFusion?: string
+  hybridVectorWeight?: number
+  hybridKeywordWeight?: number
+  hybridRrfK?: number
+  hybridVectorTopK?: number
+  hybridKeywordTopK?: number
+  hybridKeywordMinMatch?: number
 }
 
 export interface KnowledgeRetrieveHit {
@@ -59,6 +83,9 @@ export interface KnowledgeRetrieveHit {
   kind?: string | null
   rank?: number | null
   fusionScore?: number | null
+  vectorScore?: number | null
+  keywordScore?: number | null
+  retrievalSources?: string[]
 }
 
 export interface KnowledgeRetrieveTestResponse {
@@ -69,6 +96,16 @@ export interface KnowledgeRetrieveTestResponse {
   multiQueryCount?: number
   effectiveQueries?: string[]
   rewriteFallback?: boolean
+  hybridEnabled?: boolean
+  hybridFusion?: string
+  hybridVectorWeight?: number
+  hybridKeywordWeight?: number
+  hybridRrfK?: number
+  hybridVectorTopK?: number
+  hybridKeywordTopK?: number
+  hybridKeywordMinMatch?: number
+  keywordFallback?: boolean
+  retrievalChannels?: string[]
   hits: KnowledgeRetrieveHit[]
 }
 

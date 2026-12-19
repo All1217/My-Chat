@@ -3,6 +3,8 @@ package com.mychat.service.knowledge.api;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import lombok.Data;
 
+import java.util.List;
+
 /**
  * 知识库检索命中：兼容召回测试与聊天引用的既有字段，并补充评估/优化所需标识。
  */
@@ -48,4 +50,13 @@ public class RetrievalHit {
 
     /** Multi-Query RRF 融合分；仅多查询融合结果填充。 */
     private Double fusionScore;
+
+    /** 向量通道原始相似度；仅混合检索命中时填充。 */
+    private Double vectorScore;
+
+    /** 关键词通道词覆盖分；仅关键词/混合命中时填充。 */
+    private Double keywordScore;
+
+    /** 命中来源通道（vector / keyword），按向量在前顺序去重合并。 */
+    private List<String> retrievalSources;
 }

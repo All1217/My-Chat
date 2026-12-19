@@ -81,6 +81,30 @@ public class KnowledgeBaseServiceImpl extends ServiceImpl<KnowledgeBaseMapper, K
         if (request.getMultiQueryCount() != null) {
             kb.setMultiQueryCount(request.getMultiQueryCount());
         }
+        if (request.getHybridEnabled() != null) {
+            kb.setHybridEnabled(request.getHybridEnabled());
+        }
+        if (request.getHybridFusion() != null) {
+            kb.setHybridFusion(request.getHybridFusion());
+        }
+        if (request.getHybridVectorWeight() != null) {
+            kb.setHybridVectorWeight(request.getHybridVectorWeight());
+        }
+        if (request.getHybridKeywordWeight() != null) {
+            kb.setHybridKeywordWeight(request.getHybridKeywordWeight());
+        }
+        if (request.getHybridRrfK() != null) {
+            kb.setHybridRrfK(request.getHybridRrfK());
+        }
+        if (request.getHybridVectorTopK() != null) {
+            kb.setHybridVectorTopK(request.getHybridVectorTopK());
+        }
+        if (request.getHybridKeywordTopK() != null) {
+            kb.setHybridKeywordTopK(request.getHybridKeywordTopK());
+        }
+        if (request.getHybridKeywordMinMatch() != null) {
+            kb.setHybridKeywordMinMatch(request.getHybridKeywordMinMatch());
+        }
         KnowledgeBaseSettings.validate(kb);
         knowledgeBaseMapper.updateById(kb);
         log.info("Updated knowledge base {} chunkSize={} overlap={} topK={} threshold={}",

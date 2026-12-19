@@ -22,6 +22,14 @@ public class KnowledgeBaseView {
     private Double similarityThreshold;
     private String queryMode;
     private Integer multiQueryCount;
+    private Boolean hybridEnabled;
+    private String hybridFusion;
+    private Double hybridVectorWeight;
+    private Double hybridKeywordWeight;
+    private Integer hybridRrfK;
+    private Integer hybridVectorTopK;
+    private Integer hybridKeywordTopK;
+    private Double hybridKeywordMinMatch;
 
     @JsonFormat(pattern = "yyyy-MM-dd HH:mm:ss", timezone = "GMT+8")
     private LocalDateTime createdAt;

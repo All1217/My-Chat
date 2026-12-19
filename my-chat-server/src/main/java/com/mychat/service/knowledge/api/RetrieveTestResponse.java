@@ -34,4 +34,20 @@ public class RetrieveTestResponse {
 
     /** 查询改写失败回退原问题时为 true。 */
     private boolean rewriteFallback;
+
+    /** 本次生效的混合检索配置。 */
+    private boolean hybridEnabled;
+    private String hybridFusion;
+    private double hybridVectorWeight;
+    private double hybridKeywordWeight;
+    private int hybridRrfK;
+    private int hybridVectorTopK;
+    private int hybridKeywordTopK;
+    private double hybridKeywordMinMatch;
+
+    /** 关键词路异常回退纯向量时为 true。 */
+    private boolean keywordFallback;
+
+    /** 实际执行成功的检索通道（vector / keyword）。 */
+    private List<String> retrievalChannels = new ArrayList<>();
 }

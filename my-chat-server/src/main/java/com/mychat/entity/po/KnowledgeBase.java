@@ -47,6 +47,38 @@ public class KnowledgeBase {
     @TableField(value = "multi_query_count")
     private Integer multiQueryCount = KnowledgeBaseSettings.DEFAULT_MULTI_QUERY_COUNT;
 
+    @Schema(description = "是否启用混合检索（关键词 + 向量）")
+    @TableField(value = "hybrid_enabled")
+    private Boolean hybridEnabled = KnowledgeBaseSettings.DEFAULT_HYBRID_ENABLED;
+
+    @Schema(description = "混合融合方式: weighted_rrf / rrf")
+    @TableField(value = "hybrid_fusion")
+    private String hybridFusion = KnowledgeBaseSettings.DEFAULT_HYBRID_FUSION;
+
+    @Schema(description = "混合检索向量权重 0~1")
+    @TableField(value = "hybrid_vector_weight")
+    private Double hybridVectorWeight = KnowledgeBaseSettings.DEFAULT_HYBRID_VECTOR_WEIGHT;
+
+    @Schema(description = "混合检索关键词权重 0~1")
+    @TableField(value = "hybrid_keyword_weight")
+    private Double hybridKeywordWeight = KnowledgeBaseSettings.DEFAULT_HYBRID_KEYWORD_WEIGHT;
+
+    @Schema(description = "混合检索 RRF k")
+    @TableField(value = "hybrid_rrf_k")
+    private Integer hybridRrfK = KnowledgeBaseSettings.DEFAULT_HYBRID_RRF_K;
+
+    @Schema(description = "混合检索向量候选 topK")
+    @TableField(value = "hybrid_vector_top_k")
+    private Integer hybridVectorTopK = KnowledgeBaseSettings.DEFAULT_HYBRID_VECTOR_TOP_K;
+
+    @Schema(description = "混合检索关键词候选 topK")
+    @TableField(value = "hybrid_keyword_top_k")
+    private Integer hybridKeywordTopK = KnowledgeBaseSettings.DEFAULT_HYBRID_KEYWORD_TOP_K;
+
+    @Schema(description = "关键词最低匹配度 0~1")
+    @TableField(value = "hybrid_keyword_min_match")
+    private Double hybridKeywordMinMatch = KnowledgeBaseSettings.DEFAULT_HYBRID_KEYWORD_MIN_MATCH;
+
     @Schema(description = "创建时间")
     @TableField(value = "created_at", fill = FieldFill.INSERT)
     @JsonFormat(pattern = "yyyy-MM-dd HH:mm:ss", timezone = "GMT+8")

@@ -134,7 +134,7 @@ flowchart LR
   subgraph HOST["阿里云 CentOS 7.9 · 2C4G · /data/my-chat"]
     NG["nginx<br/>静态资源 + /rag 反代"]
     APP["my-chat-app<br/>Spring Boot 4 / JDK 25"]
-    PG[("PostgreSQL<br/>pgvector · Flyway V1–V30")]
+    PG[("PostgreSQL<br/>pgvector · Flyway V1–V31")]
     CR["mcp-crawler<br/>Python FastMCP :8103"]
     JEN["Jenkins<br/>Build Now"]
     OPS["Dozzle :8888<br/>Adminer :8889"]
@@ -165,7 +165,7 @@ flowchart LR
 - **一套 Runtime 多场景**：主聊天、股市分析、角色扮演、模拟炒股都通过 `AgentScenarioProfile` 注册动作 / 工具 / 预算，差异不进 Runtime 的 `switch`。
 - **RAG 与工作区并列**：`retrieve_kb` 走知识库（PGVector），`file` / `shell` 走会话工作目录；两者可在同一轮同时使用。
 - **异步任务独立成线**：知识库入库、paper 五条工作流都经 `AsyncJobService` 落库并后台执行，`JobEventHub` 用 SSE 把状态推给浏览器；任务表只管调度，`agent_run` 管语义执行。
-- **存储边界**：业务会话 / 知识库 / 任务 / Runtime / 模拟炒股 / RAG 评估分属不同表组，统一由 Flyway V1–V30 管理；向量在 `vector_store` / `document_chunk`。
+- **存储边界**：业务会话 / 知识库 / 任务 / Runtime / 模拟炒股 / RAG 评估分属不同表组，统一由 Flyway V1–V31 管理；向量在 `vector_store` / `document_chunk`。
 - **外部依赖可降级**：MCP 惰性握手、单连接失败只跳过；搜索按 Exa → Bocha → Tavily → DuckDuckGo 兜底；评估邮件未配 SMTP 时返回 `SKIPPED`。
 - **部署**：云上 nginx 暴露 80，app 只走内网 8100，crawler 只内网 8103；Jenkins 串行 build 后 `docker compose up -d`；Dozzle / Adminer 仅本机端口，经 SSH 隧道访问。
 
@@ -1678,6 +1678,29 @@ flowchart LR
 
 ---
 
+## RAG 混合检索（关键词 + 向量）
+
+检索侧优化机制（**2026-12 新增**，Flyway `V31__rag_hybrid_search.sql`）：在现有 pgvector 向量召回之外增加关键词路，按知识库可开关、可调融合参数，支持召回测试/评估单次覆盖并自动接入聊天检索。
+
+### 关键词路（PostgreSQL 内实现）
+
+- **不引入外部搜索引擎或中文分词扩展**：`KeywordTermExtractor` 将问题归一化为 ASCII 词（长度 ≥ 2）与 CJK 重叠 bigram（如「服务等级协议」→ 服务/务等/等级/级协/协议），带最小停用词表、去重保序、最多 16 词，并转义 `LIKE` 通配符。
+- `PostgresKeywordRetriever` 使用参数化 SQL 在 `document_chunk`（关联 `document_meta` 取文件名）上对 `content` 做 `ILIKE` 词覆盖匹配；`keywordScore = 命中词数 / 总词数`，要求命中数 ≥ `max(1, ceil(总词数 × hybridKeywordMinMatch))`，按命中词数降序、`position ASC`、`id ASC` 取 `hybridKeywordTopK`。
+- V31 为 `document_chunk(kb_id)` 建索引，并在 `pg_trgm` 可用时尝试启用扩展并建 `GIN (content gin_trgm_ops)`；扩展不可用只记录 notice，关键词路仍可工作（仅退化为 `kb_id` 范围扫描）。
+- `KeywordRetriever` SPI 预留后续替换为严格 BM25 / zhparser / 外部搜索引擎的扩展点；本期不实现严格 BM25。
+
+### 混合融合与配置
+
+- 流水线顺序：Query 改写 / Multi-Query → 每个有效查询执行向量路（`CandidateRetriever`）+ 关键词路（`KeywordRetriever`）→ RRF 融合去重 → 截断 topK → Rerank → 重新编号 rank → 截断 topK。
+- 融合方式：`weighted_rrf`（默认）`w_vec × Σ 1/(k+rank_vec) + w_kw × Σ 1/(k+rank_kw)`；`rrf` 两路等权 `1.0`（忽略权重）；`k` 取 `hybridRrfK`（默认 60，范围 1–100）。
+- 去重键优先 `chunkId`，缺失用 `documentId + "#" + text`；合并 `vectorScore`（最大向量分）、`keywordScore`（最大关键词分）、`retrievalSources`（vector→keyword）、`fusionScore`；混合命中 `score` 取 `vectorScore`（不存在则 `keywordScore`）。
+- 知识库默认配置（V31）：`hybrid_enabled=true`、`hybrid_fusion=weighted_rrf`、`hybrid_vector_weight=0.6`、`hybrid_keyword_weight=0.4`、`hybrid_rrf_k=60`、`hybrid_vector_top_k=10`、`hybrid_keyword_top_k=10`、`hybrid_keyword_min_match=0.2`；权重各 0–1 且不能同时为 0，候选 topK 1–50，最低匹配 0–1。
+- 关闭混合：不调用关键词路，完整保持原纯向量与 Multi-Query RRF 行为；关键词路异常：warn 日志 + 跳过关键词路 + `keywordFallback=true` + `retrievalChannels=["vector"]`，向量结果正常返回。
+- 召回测试与评估页默认读取知识库混合配置并支持单次覆盖；`rag_eval_run` 保存 8 项混合配置快照，历史/对比/详情展示纯向量或混合配置，单题命中展示来源徽标与双路分。
+- 相关代码：`KeywordTermExtractor`、`KeywordRetriever` SPI、`PostgresKeywordRetriever`、`DefaultRetrievalPipeline`、`VectorCandidateRetriever`、`KnowledgeRetrievalService`、`RagEvaluationService`；前端 `KnowledgeStore.vue` 与 `RagEvaluationPanel.vue`。
+
+---
+
 ## RAG 检索评估
 
 离线检索侧评估机制（**2026-12 新增**，Flyway `V27__rag_evaluation.sql` + `V28__rag_eval_run_active_index.sql`）：为知识库维护 Golden Set，异步运行当前结构化向量检索，落库汇总/单题指标与配置快照，并在知识库管理页内查看与对比。生成侧 RAGAS 四维本期只预留表字段，不计算。
@@ -1687,12 +1710,12 @@ flowchart LR
 | 表 | 作用 | 关键点 |
 | --- | --- | --- |
 | `rag_eval_case` | 评估用例 | `kb_id`、`query`、`ground_truth_answer`、`expected_chunks JSONB`（chunkId/documentId/filename/position 快照） |
-| `rag_eval_run` | 评估运行 | `job_id`、`status`、`strategy_id`、`top_k`、`similarity_threshold`、`query_mode`、`multi_query_count`、`query_fallback_count`、`config_snapshot JSONB`、`recall_at_k/precision_at_k/mrr/ndcg_at_k`、生成侧预留可空字段 |
+| `rag_eval_run` | 评估运行 | `job_id`、`status`、`strategy_id`、`top_k`、`similarity_threshold`、`query_mode`、`multi_query_count`、`query_fallback_count`、`hybrid_enabled`/`hybrid_fusion`/权重/k/候选 topK/最低匹配、`config_snapshot JSONB`、`recall_at_k/precision_at_k/mrr/ndcg_at_k`、生成侧预留可空字段 |
 | `rag_eval_case_result` | 单题结果 | 题目/期望 chunk/hits 快照、`matched_chunk_ids`/`missed_chunk_ids`、`rewrite_fallback`、`effective_queries JSONB`、单题指标、`generation_scores` 预留 |
 
 ### 指标口径（`rag-eval-v1`）
 
-- 评估调用 `KnowledgeFacade.retrieve()` 的结构化向量检索（`scope=VECTOR`、`strategyId=vector`，不走向量 0 hit 的目录兜底）；按运行的 `query_mode`/`multi_query_count` 执行 Query 侧优化。
+- 评估调用 `KnowledgeFacade.retrieve()` 的结构化检索（`scope=VECTOR`、`strategyId=vector`，不走向量 0 hit 的目录兜底）；按运行的 `query_mode`/`multi_query_count` 执行 Query 侧优化，并按运行的混合配置执行关键词+向量融合。
 - `Recall@K = 命中期望 chunk 数 / 期望 chunk 总数`；`Precision@K = 命中期望 chunk 数 / K`；`MRR` 取首个期望 chunk 排名的倒数；`NDCG@K` 使用二值相关度，IDCG 取 `min(|期望|, K)` 个理想位置。
 - K 为本次运行实际使用的 `topK`，默认取知识库设置并允许页面临时覆盖；`config_snapshot` 记录实际参数，保证复现；汇总指标为各题算术平均。
 
@@ -1703,7 +1726,7 @@ flowchart LR
 | GET | `/cases?kbId=` | 列出评估用例 |
 | POST / PUT / DELETE | `/cases`、`/cases/{id}` | 新增/编辑/删除用例；校验期望 chunk 属于当前知识库 |
 | GET / POST | `/cases/export?kbId=`、`/cases/import` | JSON 导出/导入；导入任一条非法整体失败 |
-| POST | `/runs` | 提交异步评估（body：`kbId`、可选 `topK`/`similarityThreshold`/`queryMode`/`multiQueryCount`）；任务类型 `rag_eval_run`，同库有 PENDING/RUNNING 运行则拒绝 |
+| POST | `/runs` | 提交异步评估（body：`kbId`、可选 `topK`/`similarityThreshold`/`queryMode`/`multiQueryCount` 及 8 项混合配置覆盖；不传则取知识库设置）；任务类型 `rag_eval_run`，同库有 PENDING/RUNNING 运行则拒绝 |
 | GET | `/runs?kbId=`、`/runs/{runId}` | 运行历史与详情（配置快照 + 单题结果/命中） |
 | GET | `/runs/compare?baseRunId=&targetRunId=` | 同库两次已完成运行的指标基准/目标/差值 |
 

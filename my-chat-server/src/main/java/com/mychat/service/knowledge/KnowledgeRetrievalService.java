@@ -106,6 +106,10 @@ public class KnowledgeRetrievalService {
         QueryRewriteMode mode = resolveMode(request.getQueryMode(), kb);
         int queryCount = resolveQueryCount(request.getMultiQueryCount(), kb);
         KnowledgeBaseSettings.validateQueryOptions(mode.wireValue(), queryCount);
+        ResolvedHybrid hybrid = resolveHybridOptions(
+                request.getHybridEnabled(), request.getHybridFusion(), request.getHybridVectorWeight(),
+                request.getHybridKeywordWeight(), request.getHybridRrfK(), request.getHybridVectorTopK(),
+                request.getHybridKeywordTopK(), request.getHybridKeywordMinMatch(), kb);
 
         // 召回测试仍走向量，便于对照分数
         RetrievalRequest retrievalRequest = new RetrievalRequest();
@@ -116,11 +120,14 @@ public class KnowledgeRetrievalService {
         retrievalRequest.setScope(KbScope.VECTOR);
         retrievalRequest.setQueryMode(mode.wireValue());
         retrievalRequest.setMultiQueryCount(queryCount);
+        applyHybrid(retrievalRequest, hybrid);
         RetrievalResult result = retrievalPipeline.retrieve(retrievalRequest);
         List<RetrievalHit> hits = result.getHits() != null ? result.getHits() : List.of();
-        log.info("召回测试 kbId={} topK={} threshold={} mode={} count={} queries={} fallback={} hits={}",
+        log.info("召回测试 kbId={} topK={} threshold={} mode={} count={} queries={} hybrid={} channels={} rewriteFallback={} keywordFallback={} hits={}",
                 kbId, topK, threshold, mode.wireValue(), queryCount,
-                result.getEffectiveQueries(), result.isRewriteFallback(), hits.size());
+                result.getEffectiveQueries() == null ? 0 : result.getEffectiveQueries().size(),
+                hybrid.enabled(), result.getRetrievalChannels(), result.isRewriteFallback(),
+                result.isKeywordFallback(), hits.size());
 
         // 组装响应：回显实际使用的 topK/阈值/查询优化参数与有效查询
         RetrieveTestResponse response = new RetrieveTestResponse();
@@ -133,6 +140,12 @@ public class KnowledgeRetrievalService {
         response.setEffectiveQueries(result.getEffectiveQueries() != null
                 ? new ArrayList<>(result.getEffectiveQueries()) : new ArrayList<>(List.of(query)));
         response.setRewriteFallback(result.isRewriteFallback());
+        applyHybridResponse(response, hybrid);
+        response.setKeywordFallback(result.isKeywordFallback());
+        response.setRetrievalChannels(result.getRetrievalChannels() == null
+                || result.getRetrievalChannels().isEmpty()
+                ? (hybrid.enabled() ? List.of("vector", "keyword") : List.of("vector"))
+                : new ArrayList<>(result.getRetrievalChannels()));
         return response;
     }
 
@@ -170,6 +183,10 @@ public class KnowledgeRetrievalService {
         QueryRewriteMode mode = resolveMode(request.getQueryMode(), kb);
         int queryCount = resolveQueryCount(request.getMultiQueryCount(), kb);
         KnowledgeBaseSettings.validateQueryOptions(mode.wireValue(), queryCount);
+        ResolvedHybrid hybrid = resolveHybridOptions(
+                request.getHybridEnabled(), request.getHybridFusion(), request.getHybridVectorWeight(),
+                request.getHybridKeywordWeight(), request.getHybridRrfK(), request.getHybridVectorTopK(),
+                request.getHybridKeywordTopK(), request.getHybridKeywordMinMatch(), kb);
         // 解析缺省参数后交给可替换检索流水线
         RetrievalRequest normalized = new RetrievalRequest();
         normalized.setKbId(kbId);
@@ -183,6 +200,7 @@ public class KnowledgeRetrievalService {
                 : RetrievalRequest.DEFAULT_STRATEGY);
         normalized.setQueryMode(mode.wireValue());
         normalized.setMultiQueryCount(queryCount);
+        applyHybrid(normalized, hybrid);
         RetrievalResult result = retrievalPipeline.retrieve(normalized);
         // 回填知识库与命中数，保证结果自描述
         result.setKbId(kbId);
@@ -199,6 +217,7 @@ public class KnowledgeRetrievalService {
         if (result.getEffectiveQueries() == null || result.getEffectiveQueries().isEmpty()) {
             result.setEffectiveQueries(new ArrayList<>(List.of(query)));
         }
+        applyHybridResult(result, hybrid);
         return result;
     }
 
@@ -231,6 +250,7 @@ public class KnowledgeRetrievalService {
         QueryRewriteMode mode = resolveMode(null, kb);
         int queryCount = resolveQueryCount(null, kb);
         KnowledgeBaseSettings.validateQueryOptions(mode.wireValue(), queryCount);
+        ResolvedHybrid hybrid = resolveHybridOptions(null, null, null, null, null, null, null, null, kb);
         List<RetrievalHit> hits = List.of();
         if (StringUtils.hasText(q)) {
             RetrievalRequest request = new RetrievalRequest();
@@ -241,11 +261,14 @@ public class KnowledgeRetrievalService {
             request.setScope(KbScope.VECTOR);
             request.setQueryMode(mode.wireValue());
             request.setMultiQueryCount(queryCount);
+            applyHybrid(request, hybrid);
             RetrievalResult result = retrievalPipeline.retrieve(request);
             hits = result.getHits() == null ? List.of() : result.getHits();
-            log.info("向量检索 kbId={} mode={} count={} queries={} fallback={} hits={}",
+            log.info("检索 kbId={} mode={} count={} queries={} hybrid={} channels={} rewriteFallback={} keywordFallback={} hits={}",
                     id, result.getQueryMode(), result.getMultiQueryCount(),
-                    result.getEffectiveQueries(), result.isRewriteFallback(), hits.size());
+                    result.getEffectiveQueries() == null ? 0 : result.getEffectiveQueries().size(),
+                    hybrid.enabled(), result.getRetrievalChannels(), result.isRewriteFallback(),
+                    result.isKeywordFallback(), hits.size());
         }
         // 向量 0 hit 时按既有策略回退到文档目录
         if (hits.isEmpty()) {
@@ -292,5 +315,93 @@ public class KnowledgeRetrievalService {
             return override;
         }
         return KnowledgeBaseSettings.multiQueryCountOrDefault(kb != null ? kb.getMultiQueryCount() : null);
+    }
+
+    /** 解析混合检索配置：单次覆盖优先，否则取知识库默认并统一校验。 */
+    private ResolvedHybrid resolveHybridOptions(Boolean enabledOverride, String fusionOverride,
+                                                Double vectorWeightOverride, Double keywordWeightOverride,
+                                                Integer rrfKOverride, Integer vectorTopKOverride,
+                                                Integer keywordTopKOverride, Double keywordMinMatchOverride,
+                                                KnowledgeBase kb) {
+        boolean enabled = enabledOverride != null
+                ? enabledOverride
+                : KnowledgeBaseSettings.hybridEnabledOrDefault(kb != null ? kb.getHybridEnabled() : null);
+        String fusionRaw = StringUtils.hasText(fusionOverride)
+                ? fusionOverride
+                : (kb != null ? kb.getHybridFusion() : null);
+        String fusion = KnowledgeBaseSettings.normalizeHybridFusion(fusionRaw);
+        double vectorWeight = vectorWeightOverride != null
+                ? vectorWeightOverride
+                : KnowledgeBaseSettings.hybridVectorWeightOrDefault(
+                        kb != null ? kb.getHybridVectorWeight() : null);
+        double keywordWeight = keywordWeightOverride != null
+                ? keywordWeightOverride
+                : KnowledgeBaseSettings.hybridKeywordWeightOrDefault(
+                        kb != null ? kb.getHybridKeywordWeight() : null);
+        int rrfK = rrfKOverride != null
+                ? rrfKOverride
+                : KnowledgeBaseSettings.hybridRrfKOrDefault(kb != null ? kb.getHybridRrfK() : null);
+        int vectorTopK = vectorTopKOverride != null
+                ? vectorTopKOverride
+                : KnowledgeBaseSettings.hybridVectorTopKOrDefault(
+                        kb != null ? kb.getHybridVectorTopK() : null);
+        int keywordTopK = keywordTopKOverride != null
+                ? keywordTopKOverride
+                : KnowledgeBaseSettings.hybridKeywordTopKOrDefault(
+                        kb != null ? kb.getHybridKeywordTopK() : null);
+        double keywordMinMatch = keywordMinMatchOverride != null
+                ? keywordMinMatchOverride
+                : KnowledgeBaseSettings.hybridKeywordMinMatchOrDefault(
+                        kb != null ? kb.getHybridKeywordMinMatch() : null);
+        fusion = KnowledgeBaseSettings.validateHybridOptions(
+                fusion, vectorWeight, keywordWeight, rrfK, vectorTopK, keywordTopK, keywordMinMatch);
+        return new ResolvedHybrid(enabled, fusion, vectorWeight, keywordWeight,
+                rrfK, vectorTopK, keywordTopK, keywordMinMatch);
+    }
+
+    /** 把解析后的混合配置写入检索请求。 */
+    private static void applyHybrid(RetrievalRequest request, ResolvedHybrid hybrid) {
+        request.setHybridEnabled(hybrid.enabled());
+        request.setHybridFusion(hybrid.fusion());
+        request.setHybridVectorWeight(hybrid.vectorWeight());
+        request.setHybridKeywordWeight(hybrid.keywordWeight());
+        request.setHybridRrfK(hybrid.rrfK());
+        request.setHybridVectorTopK(hybrid.vectorTopK());
+        request.setHybridKeywordTopK(hybrid.keywordTopK());
+        request.setHybridKeywordMinMatch(hybrid.keywordMinMatch());
+    }
+
+    /** 把解析后的混合配置回填召回测试响应。 */
+    private static void applyHybridResponse(RetrieveTestResponse response, ResolvedHybrid hybrid) {
+        response.setHybridEnabled(hybrid.enabled());
+        response.setHybridFusion(hybrid.fusion());
+        response.setHybridVectorWeight(hybrid.vectorWeight());
+        response.setHybridKeywordWeight(hybrid.keywordWeight());
+        response.setHybridRrfK(hybrid.rrfK());
+        response.setHybridVectorTopK(hybrid.vectorTopK());
+        response.setHybridKeywordTopK(hybrid.keywordTopK());
+        response.setHybridKeywordMinMatch(hybrid.keywordMinMatch());
+    }
+
+    /** 回填检索结果中缺失的混合配置与通道信息，保证结果自描述。 */
+    private static void applyHybridResult(RetrievalResult result, ResolvedHybrid hybrid) {
+        result.setHybridEnabled(hybrid.enabled());
+        result.setHybridFusion(hybrid.fusion());
+        result.setHybridVectorWeight(hybrid.vectorWeight());
+        result.setHybridKeywordWeight(hybrid.keywordWeight());
+        result.setHybridRrfK(hybrid.rrfK());
+        result.setHybridVectorTopK(hybrid.vectorTopK());
+        result.setHybridKeywordTopK(hybrid.keywordTopK());
+        result.setHybridKeywordMinMatch(hybrid.keywordMinMatch());
+        if (result.getRetrievalChannels() == null || result.getRetrievalChannels().isEmpty()) {
+            result.setRetrievalChannels(hybrid.enabled() && !result.isKeywordFallback()
+                    ? List.of("vector", "keyword") : List.of("vector"));
+        }
+    }
+
+    /** 已解析并校验的混合检索配置。 */
+    private record ResolvedHybrid(boolean enabled, String fusion, double vectorWeight,
+                                  double keywordWeight, int rrfK, int vectorTopK,
+                                  int keywordTopK, double keywordMinMatch) {
     }
 }

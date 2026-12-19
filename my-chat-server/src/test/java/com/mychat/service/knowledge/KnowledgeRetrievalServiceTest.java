@@ -8,9 +8,12 @@ import com.mychat.service.knowledge.api.KbScope;
 import com.mychat.service.knowledge.api.RagContext;
 import com.mychat.service.knowledge.api.RetrievalHit;
 import com.mychat.service.knowledge.api.RetrievalRequest;
+import com.mychat.service.knowledge.api.RetrievalResult;
 import com.mychat.service.knowledge.api.RetrieveTestCommand;
 import com.mychat.service.knowledge.api.RetrieveTestResponse;
+import com.mychat.service.knowledge.api.spi.RetrievalPipeline;
 import com.mychat.service.knowledge.impl.DefaultRetrievalPipeline;
+import com.mychat.service.knowledge.impl.RagContextRenderer;
 import org.apache.ibatis.builder.MapperBuilderAssistant;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
@@ -33,6 +36,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -64,6 +68,7 @@ class KnowledgeRetrievalServiceTest {
         kb.setName("面试资料");
         kb.setTopK(5);
         kb.setSimilarityThreshold(0.5);
+        kb.setHybridEnabled(false);
         when(knowledgeBaseMapper.selectById("kb-1")).thenReturn(kb);
         when(vectorStore.similaritySearch(any(SearchRequest.class))).thenReturn(List.of());
         when(documentMetaMapper.selectList(any())).thenReturn(List.of());
@@ -146,6 +151,118 @@ class KnowledgeRetrievalServiceTest {
         badCount.setMultiQueryCount(6);
         assertEquals("multiQueryCount 须在 1–5 之间",
                 assertThrows(IllegalArgumentException.class, () -> service.retrieveTest(badCount)).getMessage());
+    }
+
+    /** 召回测试默认读取知识库混合配置并支持单次覆盖；覆盖关闭时按纯向量候选 topK。 */
+    @Test
+    void retrieveTestUsesKbHybridDefaultsAndAllowsOverride() {
+        KnowledgeBase kb = new KnowledgeBase();
+        kb.setId("kb-1");
+        kb.setTopK(5);
+        kb.setSimilarityThreshold(0.5);
+        kb.setHybridEnabled(true);
+        kb.setHybridFusion("rrf");
+        kb.setHybridVectorWeight(0.7);
+        kb.setHybridKeywordWeight(0.3);
+        kb.setHybridRrfK(40);
+        kb.setHybridVectorTopK(8);
+        kb.setHybridKeywordTopK(6);
+        kb.setHybridKeywordMinMatch(0.4);
+        when(knowledgeBaseMapper.selectById("kb-1")).thenReturn(kb);
+        RetrieveTestCommand req = new RetrieveTestCommand();
+        req.setKbId("kb-1");
+        req.setQuery("SLA 响应时间");
+
+        RetrieveTestResponse resp = service.retrieveTest(req);
+
+        assertTrue(resp.isHybridEnabled());
+        assertEquals("rrf", resp.getHybridFusion());
+        assertEquals(0.7, resp.getHybridVectorWeight(), 1e-9);
+        assertEquals(0.3, resp.getHybridKeywordWeight(), 1e-9);
+        assertEquals(40, resp.getHybridRrfK());
+        assertEquals(8, resp.getHybridVectorTopK());
+        assertEquals(6, resp.getHybridKeywordTopK());
+        assertEquals(0.4, resp.getHybridKeywordMinMatch(), 1e-9);
+        assertEquals(List.of("vector", "keyword"), resp.getRetrievalChannels());
+
+        req.setHybridEnabled(false);
+        req.setHybridVectorTopK(7);
+        RetrieveTestResponse vectorOnly = service.retrieveTest(req);
+        assertFalse(vectorOnly.isHybridEnabled());
+        assertEquals(List.of("vector"), vectorOnly.getRetrievalChannels());
+        ArgumentCaptor<SearchRequest> captor = ArgumentCaptor.forClass(SearchRequest.class);
+        verify(vectorStore, times(2)).similaritySearch(captor.capture());
+        assertEquals(8, captor.getAllValues().get(0).getTopK());
+        assertEquals(5, captor.getAllValues().get(1).getTopK());
+    }
+
+    /** 非法混合参数在校验入口被拒绝。 */
+    @Test
+    void retrieveTestRejectsInvalidHybridOptions() {
+        RetrieveTestCommand badFusion = new RetrieveTestCommand();
+        badFusion.setKbId("kb-1");
+        badFusion.setQuery("SLA");
+        badFusion.setHybridFusion("linear");
+        assertEquals("不支持的融合方式: linear",
+                assertThrows(IllegalArgumentException.class, () -> service.retrieveTest(badFusion)).getMessage());
+
+        RetrieveTestCommand badWeights = new RetrieveTestCommand();
+        badWeights.setKbId("kb-1");
+        badWeights.setQuery("SLA");
+        badWeights.setHybridVectorWeight(0.0);
+        badWeights.setHybridKeywordWeight(0.0);
+        assertEquals("hybridVectorWeight 与 hybridKeywordWeight 不能同时为 0",
+                assertThrows(IllegalArgumentException.class, () -> service.retrieveTest(badWeights)).getMessage());
+
+        RetrieveTestCommand badTopK = new RetrieveTestCommand();
+        badTopK.setKbId("kb-1");
+        badTopK.setQuery("SLA");
+        badTopK.setHybridKeywordTopK(51);
+        assertEquals("hybridKeywordTopK 须在 1–50 之间",
+                assertThrows(IllegalArgumentException.class, () -> service.retrieveTest(badTopK)).getMessage());
+    }
+
+    /** 聊天上下文装配读取知识库混合配置并传给检索流水线。 */
+    @Test
+    void buildRagContextPassesKbHybridOptionsToPipeline() {
+        RetrievalPipeline pipeline = mock(RetrievalPipeline.class);
+        KnowledgeRetrievalService custom = new KnowledgeRetrievalService(
+                knowledgeBaseMapper, documentMetaMapper, pipeline, new RagContextRenderer());
+        KnowledgeBase kb = new KnowledgeBase();
+        kb.setId("kb-1");
+        kb.setName("面试资料");
+        kb.setTopK(5);
+        kb.setSimilarityThreshold(0.5);
+        kb.setHybridEnabled(true);
+        kb.setHybridFusion("weighted_rrf");
+        kb.setHybridVectorWeight(0.8);
+        kb.setHybridKeywordWeight(0.2);
+        kb.setHybridRrfK(30);
+        kb.setHybridVectorTopK(9);
+        kb.setHybridKeywordTopK(7);
+        kb.setHybridKeywordMinMatch(0.3);
+        when(knowledgeBaseMapper.selectById("kb-1")).thenReturn(kb);
+        RetrievalHit hit = new RetrievalHit();
+        hit.setChunkId("c1");
+        hit.setText("SLA");
+        RetrievalResult result = new RetrievalResult();
+        result.setHits(new java.util.ArrayList<>(List.of(hit)));
+        when(pipeline.retrieve(any(RetrievalRequest.class))).thenReturn(result);
+
+        RagContext ctx = custom.buildRagContext("kb-1", "SLA 响应时间");
+
+        ArgumentCaptor<RetrievalRequest> captor = ArgumentCaptor.forClass(RetrievalRequest.class);
+        verify(pipeline).retrieve(captor.capture());
+        RetrievalRequest request = captor.getValue();
+        assertTrue(request.getHybridEnabled());
+        assertEquals("weighted_rrf", request.getHybridFusion());
+        assertEquals(0.8, request.getHybridVectorWeight(), 1e-9);
+        assertEquals(0.2, request.getHybridKeywordWeight(), 1e-9);
+        assertEquals(30, request.getHybridRrfK());
+        assertEquals(9, request.getHybridVectorTopK());
+        assertEquals(7, request.getHybridKeywordTopK());
+        assertEquals(0.3, request.getHybridKeywordMinMatch(), 1e-9);
+        assertTrue(ctx.promptBlock().contains("SLA"));
     }
 
     /** 命中片段映射文件名与分数；有 original/summary 时分开返回。 */

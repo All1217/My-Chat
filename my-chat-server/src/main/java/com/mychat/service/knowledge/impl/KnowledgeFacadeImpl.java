@@ -173,6 +173,14 @@ public class KnowledgeFacadeImpl implements KnowledgeFacade {
         view.setSimilarityThreshold(kb.getSimilarityThreshold());
         view.setQueryMode(kb.getQueryMode());
         view.setMultiQueryCount(kb.getMultiQueryCount());
+        view.setHybridEnabled(kb.getHybridEnabled());
+        view.setHybridFusion(kb.getHybridFusion());
+        view.setHybridVectorWeight(kb.getHybridVectorWeight());
+        view.setHybridKeywordWeight(kb.getHybridKeywordWeight());
+        view.setHybridRrfK(kb.getHybridRrfK());
+        view.setHybridVectorTopK(kb.getHybridVectorTopK());
+        view.setHybridKeywordTopK(kb.getHybridKeywordTopK());
+        view.setHybridKeywordMinMatch(kb.getHybridKeywordMinMatch());
         view.setCreatedAt(kb.getCreatedAt());
         view.setUpdatedAt(kb.getUpdatedAt());
         return view;

@@ -25,4 +25,14 @@ public class RetrieveTestCommand {
 
     /** 本次 Multi-Query 变体数；不传则用知识库设置。 */
     private Integer multiQueryCount;
+
+    /** 本次混合检索覆盖字段；不传则用知识库设置。 */
+    private Boolean hybridEnabled;
+    private String hybridFusion;
+    private Double hybridVectorWeight;
+    private Double hybridKeywordWeight;
+    private Integer hybridRrfK;
+    private Integer hybridVectorTopK;
+    private Integer hybridKeywordTopK;
+    private Double hybridKeywordMinMatch;
 }

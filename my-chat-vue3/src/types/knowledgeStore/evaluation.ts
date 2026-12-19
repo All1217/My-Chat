@@ -60,6 +60,14 @@ export interface StartRagEvalRunPayload {
   similarityThreshold?: number
   queryMode?: string
   multiQueryCount?: number
+  hybridEnabled?: boolean
+  hybridFusion?: string
+  hybridVectorWeight?: number
+  hybridKeywordWeight?: number
+  hybridRrfK?: number
+  hybridVectorTopK?: number
+  hybridKeywordTopK?: number
+  hybridKeywordMinMatch?: number
 }
 
 export type RagEvalRunStatus = 'PENDING' | 'RUNNING' | 'SUCCEEDED' | 'FAILED'
@@ -76,6 +84,14 @@ export interface RagEvalRunSummary {
   queryMode?: string | null
   multiQueryCount?: number | null
   queryFallbackCount?: number | null
+  hybridEnabled?: boolean | null
+  hybridFusion?: string | null
+  hybridVectorWeight?: number | null
+  hybridKeywordWeight?: number | null
+  hybridRrfK?: number | null
+  hybridVectorTopK?: number | null
+  hybridKeywordTopK?: number | null
+  hybridKeywordMinMatch?: number | null
   metricVersion?: string | null
   caseCount: number
   recallAtK?: number | null
@@ -100,6 +116,10 @@ export interface RagEvalHit {
   summary?: string | null
   kind?: string | null
   rank?: number | null
+  fusionScore?: number | null
+  vectorScore?: number | null
+  keywordScore?: number | null
+  retrievalSources?: string[]
 }
 
 /** 单题评估结果 */

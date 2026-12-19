@@ -299,6 +299,93 @@ class RagEvaluationServiceTest {
         assertEquals(2, runCaptor.getValue().getConfigSnapshot().get("multiQueryCount"));
     }
 
+    /** 启动运行默认保存知识库混合配置，并写入运行实体与快照。 */
+    @Test
+    void startRunPersistsKbHybridDefaults() {
+        KnowledgeBase kb = new KnowledgeBase();
+        kb.setId("kb-1");
+        kb.setName("Java 资料");
+        kb.setTopK(5);
+        kb.setSimilarityThreshold(0.5);
+        kb.setHybridEnabled(true);
+        kb.setHybridFusion("rrf");
+        kb.setHybridVectorWeight(0.7);
+        kb.setHybridKeywordWeight(0.3);
+        kb.setHybridRrfK(40);
+        kb.setHybridVectorTopK(12);
+        kb.setHybridKeywordTopK(8);
+        kb.setHybridKeywordMinMatch(0.35);
+        when(knowledgeBaseMapper.selectById("kb-1")).thenReturn(kb);
+        when(caseMapper.selectCount(any())).thenReturn(1L);
+        when(runMapper.selectList(any())).thenReturn(List.of());
+        AsyncJobVO job = new AsyncJobVO();
+        job.setId("job-1");
+        when(asyncJobService.submit(eq("rag_eval_run"), anyString(), anyString(), eq("{}")))
+                .thenReturn(job);
+        StartRagEvalRunCommand command = new StartRagEvalRunCommand();
+        command.setKbId("kb-1");
+
+        RagEvalRunSummaryView view = service.startRun(command);
+
+        assertTrue(view.getHybridEnabled());
+        assertEquals("rrf", view.getHybridFusion());
+        assertEquals(0.7, view.getHybridVectorWeight(), 1e-9);
+        assertEquals(0.3, view.getHybridKeywordWeight(), 1e-9);
+        assertEquals(40, view.getHybridRrfK());
+        assertEquals(12, view.getHybridVectorTopK());
+        assertEquals(8, view.getHybridKeywordTopK());
+        assertEquals(0.35, view.getHybridKeywordMinMatch(), 1e-9);
+        ArgumentCaptor<RagEvalRun> runCaptor = ArgumentCaptor.forClass(RagEvalRun.class);
+        verify(runMapper).insert(runCaptor.capture());
+        RagEvalRun run = runCaptor.getValue();
+        assertTrue(run.getHybridEnabled());
+        assertEquals("rrf", run.getHybridFusion());
+        Map<String, Object> snapshot = run.getConfigSnapshot();
+        assertEquals(true, snapshot.get("hybridEnabled"));
+        assertEquals("rrf", snapshot.get("hybridFusion"));
+        assertEquals(0.7, snapshot.get("hybridVectorWeight"));
+        assertEquals(40, snapshot.get("hybridRrfK"));
+        assertEquals(0.35, snapshot.get("hybridKeywordMinMatch"));
+    }
+
+    /** 启动运行支持单次覆盖混合配置，非法参数不落库。 */
+    @Test
+    void startRunAppliesHybridOverrideAndRejectsInvalid() {
+        when(caseMapper.selectCount(any())).thenReturn(1L);
+        when(runMapper.selectList(any())).thenReturn(List.of());
+        AsyncJobVO job = new AsyncJobVO();
+        job.setId("job-1");
+        when(asyncJobService.submit(eq("rag_eval_run"), anyString(), anyString(), eq("{}")))
+                .thenReturn(job);
+        StartRagEvalRunCommand command = new StartRagEvalRunCommand();
+        command.setKbId("kb-1");
+        command.setHybridEnabled(false);
+        command.setHybridFusion("rrf");
+        command.setHybridVectorWeight(0.8);
+        command.setHybridKeywordWeight(0.2);
+        command.setHybridRrfK(30);
+        command.setHybridVectorTopK(9);
+        command.setHybridKeywordTopK(7);
+        command.setHybridKeywordMinMatch(0.25);
+
+        RagEvalRunSummaryView view = service.startRun(command);
+
+        assertFalse(view.getHybridEnabled());
+        assertEquals("rrf", view.getHybridFusion());
+        assertEquals(0.8, view.getHybridVectorWeight(), 1e-9);
+        assertEquals(0.2, view.getHybridKeywordWeight(), 1e-9);
+        assertEquals(30, view.getHybridRrfK());
+        assertEquals(9, view.getHybridVectorTopK());
+        assertEquals(7, view.getHybridKeywordTopK());
+        assertEquals(0.25, view.getHybridKeywordMinMatch(), 1e-9);
+
+        StartRagEvalRunCommand bad = new StartRagEvalRunCommand();
+        bad.setKbId("kb-1");
+        bad.setHybridFusion("linear");
+        assertEquals("不支持的融合方式: linear",
+                assertThrows(IllegalArgumentException.class, () -> service.startRun(bad)).getMessage());
+    }
+
     /** 空评估集与进行中的任务不允许启动。 */
     @Test
     void startRunRejectsEmptyCasesOrActiveRun() {
@@ -405,6 +492,37 @@ class RagEvaluationServiceTest {
         verify(knowledgeFacade).retrieve(captor.capture());
         assertEquals("multi_query", captor.getValue().getQueryMode());
         assertEquals(4, captor.getValue().getMultiQueryCount());
+    }
+
+    /** 执行评估时将运行保存的混合配置透传给结构化检索。 */
+    @Test
+    void executeRunPassesHybridOptionsToRetrieval() {
+        RagEvalRun run = run("run-1", "kb-1", "PENDING", 5, 0.5);
+        run.setHybridEnabled(true);
+        run.setHybridFusion("weighted_rrf");
+        run.setHybridVectorWeight(0.7);
+        run.setHybridKeywordWeight(0.3);
+        run.setHybridRrfK(40);
+        run.setHybridVectorTopK(12);
+        run.setHybridKeywordTopK(8);
+        run.setHybridKeywordMinMatch(0.35);
+        when(runMapper.selectById("run-1")).thenReturn(run);
+        when(caseMapper.selectList(any())).thenReturn(List.of(evalCase("case-1", "问题一", "chunk-a")));
+        when(knowledgeFacade.retrieve(any())).thenReturn(retrievalResult(hit("chunk-a")));
+
+        service.executeRun("run-1");
+
+        ArgumentCaptor<RetrievalRequest> captor = ArgumentCaptor.forClass(RetrievalRequest.class);
+        verify(knowledgeFacade).retrieve(captor.capture());
+        RetrievalRequest request = captor.getValue();
+        assertTrue(request.getHybridEnabled());
+        assertEquals("weighted_rrf", request.getHybridFusion());
+        assertEquals(0.7, request.getHybridVectorWeight(), 1e-9);
+        assertEquals(0.3, request.getHybridKeywordWeight(), 1e-9);
+        assertEquals(40, request.getHybridRrfK());
+        assertEquals(12, request.getHybridVectorTopK());
+        assertEquals(8, request.getHybridKeywordTopK());
+        assertEquals(0.35, request.getHybridKeywordMinMatch(), 1e-9);
     }
 
     /** 执行评估时记录单题回退/实际查询，并聚合运行级回退题数。 */

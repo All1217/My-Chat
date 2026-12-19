@@ -63,6 +63,30 @@ public class RagEvalRun {
     @TableField("query_fallback_count")
     private Integer queryFallbackCount;
 
+    @TableField("hybrid_enabled")
+    private Boolean hybridEnabled;
+
+    @TableField("hybrid_fusion")
+    private String hybridFusion;
+
+    @TableField("hybrid_vector_weight")
+    private Double hybridVectorWeight;
+
+    @TableField("hybrid_keyword_weight")
+    private Double hybridKeywordWeight;
+
+    @TableField("hybrid_rrf_k")
+    private Integer hybridRrfK;
+
+    @TableField("hybrid_vector_top_k")
+    private Integer hybridVectorTopK;
+
+    @TableField("hybrid_keyword_top_k")
+    private Integer hybridKeywordTopK;
+
+    @TableField("hybrid_keyword_min_match")
+    private Double hybridKeywordMinMatch;
+
     @TableField("recall_at_k")
     private Double recallAtK;
 

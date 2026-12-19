@@ -85,4 +85,50 @@ class KnowledgeBaseServiceImplTest {
         assertEquals("multiQueryCount 须在 1–5 之间",
                 assertThrows(IllegalArgumentException.class, () -> service.updateKb(badCount)).getMessage());
     }
+
+    @Test
+    void updateNormalizesHybridOptions() {
+        UpdateKnowledgeBaseCommand command = new UpdateKnowledgeBaseCommand();
+        command.setId("kb-1");
+        command.setHybridEnabled(false);
+        command.setHybridFusion(" WEIGHTED_RRF ");
+        command.setHybridVectorWeight(0.7);
+        command.setHybridKeywordWeight(0.3);
+        command.setHybridRrfK(40);
+        command.setHybridVectorTopK(12);
+        command.setHybridKeywordTopK(8);
+        command.setHybridKeywordMinMatch(0.35);
+
+        service.updateKb(command);
+
+        ArgumentCaptor<KnowledgeBase> captor = ArgumentCaptor.forClass(KnowledgeBase.class);
+        verify(knowledgeBaseMapper).updateById(captor.capture());
+        KnowledgeBase saved = captor.getValue();
+        assertEquals(false, saved.getHybridEnabled());
+        assertEquals("weighted_rrf", saved.getHybridFusion());
+        assertEquals(0.7, saved.getHybridVectorWeight());
+        assertEquals(0.3, saved.getHybridKeywordWeight());
+        assertEquals(40, saved.getHybridRrfK());
+        assertEquals(12, saved.getHybridVectorTopK());
+        assertEquals(8, saved.getHybridKeywordTopK());
+        assertEquals(0.35, saved.getHybridKeywordMinMatch());
+    }
+
+    @Test
+    void updateRejectsInvalidHybridOptionsBeforeWriting() {
+        UpdateKnowledgeBaseCommand badFusion = new UpdateKnowledgeBaseCommand();
+        badFusion.setId("kb-1");
+        badFusion.setHybridFusion("linear");
+        assertEquals("不支持的融合方式: linear",
+                assertThrows(IllegalArgumentException.class, () -> service.updateKb(badFusion)).getMessage());
+        verify(knowledgeBaseMapper, never()).updateById(any(KnowledgeBase.class));
+
+        UpdateKnowledgeBaseCommand zeroWeights = new UpdateKnowledgeBaseCommand();
+        zeroWeights.setId("kb-1");
+        zeroWeights.setHybridFusion("weighted_rrf");
+        zeroWeights.setHybridVectorWeight(0.0);
+        zeroWeights.setHybridKeywordWeight(0.0);
+        assertEquals("hybridVectorWeight 与 hybridKeywordWeight 不能同时为 0",
+                assertThrows(IllegalArgumentException.class, () -> service.updateKb(zeroWeights)).getMessage());
+    }
 }

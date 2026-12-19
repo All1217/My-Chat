@@ -39,4 +39,28 @@ public class RetrievalRequest {
 
     /** Multi-Query 变体数 1~5；为空时使用默认值 3。 */
     private Integer multiQueryCount;
+
+    /** 是否启用混合检索；为空时由服务层按知识库配置填充，流水线直调视为 false。 */
+    private Boolean hybridEnabled;
+
+    /** 融合方式：weighted_rrf / rrf。 */
+    private String hybridFusion;
+
+    /** 混合检索向量权重 0~1。 */
+    private Double hybridVectorWeight;
+
+    /** 混合检索关键词权重 0~1。 */
+    private Double hybridKeywordWeight;
+
+    /** 混合检索 RRF k。 */
+    private Integer hybridRrfK;
+
+    /** 混合检索向量候选 topK。 */
+    private Integer hybridVectorTopK;
+
+    /** 混合检索关键词候选 topK。 */
+    private Integer hybridKeywordTopK;
+
+    /** 关键词最低匹配度 0~1。 */
+    private Double hybridKeywordMinMatch;
 }

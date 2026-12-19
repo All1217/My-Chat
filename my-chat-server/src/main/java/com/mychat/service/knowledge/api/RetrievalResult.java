@@ -34,4 +34,34 @@ public class RetrievalResult {
 
     /** Query 改写失败回退原问题时为 true。 */
     private boolean rewriteFallback;
+
+    /** 本次实际使用的混合检索开关。 */
+    private boolean hybridEnabled;
+
+    /** 本次生效的融合方式。 */
+    private String hybridFusion;
+
+    /** 本次生效的向量权重。 */
+    private double hybridVectorWeight;
+
+    /** 本次生效的关键词权重。 */
+    private double hybridKeywordWeight;
+
+    /** 本次生效的 RRF k。 */
+    private int hybridRrfK;
+
+    /** 本次生效的向量候选 topK。 */
+    private int hybridVectorTopK;
+
+    /** 本次生效的关键词候选 topK。 */
+    private int hybridKeywordTopK;
+
+    /** 本次生效的关键词最低匹配度。 */
+    private double hybridKeywordMinMatch;
+
+    /** 关键词路异常回退纯向量时为 true。 */
+    private boolean keywordFallback;
+
+    /** 实际执行成功的检索通道（vector / keyword）。 */
+    private List<String> retrievalChannels = new ArrayList<>();
 }

@@ -19,4 +19,10 @@ public class RetrieveTestCommand {
 
     /** 本次相似度下限；不传则用库设置。 */
     private Double similarityThreshold;
+
+    /** 本次查询优化模式；不传则用知识库设置。 */
+    private String queryMode;
+
+    /** 本次 Multi-Query 变体数；不传则用知识库设置。 */
+    private Integer multiQueryCount;
 }

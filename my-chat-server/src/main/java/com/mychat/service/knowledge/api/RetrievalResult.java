@@ -22,4 +22,16 @@ public class RetrievalResult {
 
     /** 结构化命中列表。 */
     private List<RetrievalHit> hits = new ArrayList<>();
+
+    /** 本次实际使用的查询模式（off/rewrite/multi_query）。 */
+    private String queryMode;
+
+    /** 本次生效的 Multi-Query 变体数。 */
+    private int multiQueryCount;
+
+    /** 本次实际执行的检索查询列表。 */
+    private List<String> effectiveQueries = new ArrayList<>();
+
+    /** Query 改写失败回退原问题时为 true。 */
+    private boolean rewriteFallback;
 }

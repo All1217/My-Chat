@@ -19,6 +19,7 @@ import com.mychat.mapper.RagEvalCaseMapper;
 import com.mychat.mapper.RagEvalCaseResultMapper;
 import com.mychat.mapper.RagEvalRunMapper;
 import com.mychat.service.knowledge.api.KnowledgeFacade;
+import com.mychat.service.knowledge.api.RetrievalRequest;
 import com.mychat.service.knowledge.api.RagEvalCaseExportView;
 import com.mychat.service.knowledge.api.RagEvalCaseImportCommand;
 import com.mychat.service.knowledge.api.RagEvalCaseImportItem;
@@ -255,7 +256,45 @@ class RagEvaluationServiceTest {
         assertEquals(8, snapshot.get("topK"));
         assertEquals(0.3, snapshot.get("similarityThreshold"));
         assertEquals(RagRetrievalMetrics.VERSION, snapshot.get("metricVersion"));
+        assertEquals("rewrite", snapshot.get("queryMode"));
+        assertEquals(3, snapshot.get("multiQueryCount"));
+        assertEquals("rewrite", view.getQueryMode());
+        assertEquals(3, view.getMultiQueryCount());
         verify(runMapper).update(isNull(), any());
+    }
+
+    /** 启动运行可覆盖知识库默认查询模式与变体数，并写入运行/快照。 */
+    @Test
+    void startRunUsesKbQueryOptionsAndCommandOverride() {
+        KnowledgeBase kb = new KnowledgeBase();
+        kb.setId("kb-1");
+        kb.setName("Java 资料");
+        kb.setTopK(5);
+        kb.setSimilarityThreshold(0.5);
+        kb.setQueryMode("multi_query");
+        kb.setMultiQueryCount(4);
+        when(knowledgeBaseMapper.selectById("kb-1")).thenReturn(kb);
+        when(caseMapper.selectCount(any())).thenReturn(1L);
+        when(runMapper.selectList(any())).thenReturn(List.of());
+        AsyncJobVO job = new AsyncJobVO();
+        job.setId("job-1");
+        when(asyncJobService.submit(eq("rag_eval_run"), anyString(), anyString(), eq("{}")))
+                .thenReturn(job);
+        StartRagEvalRunCommand command = new StartRagEvalRunCommand();
+        command.setKbId("kb-1");
+        command.setQueryMode("off");
+        command.setMultiQueryCount(2);
+
+        RagEvalRunSummaryView view = service.startRun(command);
+
+        assertEquals("off", view.getQueryMode());
+        assertEquals(2, view.getMultiQueryCount());
+        ArgumentCaptor<RagEvalRun> runCaptor = ArgumentCaptor.forClass(RagEvalRun.class);
+        verify(runMapper).insert(runCaptor.capture());
+        assertEquals("off", runCaptor.getValue().getQueryMode());
+        assertEquals(2, runCaptor.getValue().getMultiQueryCount());
+        assertEquals("off", runCaptor.getValue().getConfigSnapshot().get("queryMode"));
+        assertEquals(2, runCaptor.getValue().getConfigSnapshot().get("multiQueryCount"));
     }
 
     /** 空评估集与进行中的任务不允许启动。 */
@@ -346,6 +385,24 @@ class RagEvaluationServiceTest {
         assertEquals(List.of("chunk-b"), firstRow.getMissedChunkIds());
         assertEquals(0.5, firstRow.getRecallAtK(), 1e-9);
         assertEquals(0.5, firstRow.getReciprocalRank(), 1e-9);
+    }
+
+    /** 执行评估时将运行保存的查询模式/变体数传给结构化检索。 */
+    @Test
+    void executeRunPassesQueryOptionsToRetrieval() {
+        RagEvalRun run = run("run-1", "kb-1", "PENDING", 5, 0.5);
+        run.setQueryMode("multi_query");
+        run.setMultiQueryCount(4);
+        when(runMapper.selectById("run-1")).thenReturn(run);
+        when(caseMapper.selectList(any())).thenReturn(List.of(evalCase("case-1", "问题一", "chunk-a")));
+        when(knowledgeFacade.retrieve(any())).thenReturn(retrievalResult(hit("chunk-a")));
+
+        service.executeRun("run-1");
+
+        ArgumentCaptor<RetrievalRequest> captor = ArgumentCaptor.forClass(RetrievalRequest.class);
+        verify(knowledgeFacade).retrieve(captor.capture());
+        assertEquals("multi_query", captor.getValue().getQueryMode());
+        assertEquals(4, captor.getValue().getMultiQueryCount());
     }
 
     /** 检索异常时运行标 FAILED 并写入错误，抛出异常给异步调度器。 */

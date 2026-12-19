@@ -54,6 +54,12 @@ public class RagEvalRun {
     @TableField("case_count")
     private Integer caseCount;
 
+    @TableField("query_mode")
+    private String queryMode;
+
+    @TableField("multi_query_count")
+    private Integer multiQueryCount;
+
     @TableField("recall_at_k")
     private Double recallAtK;
 

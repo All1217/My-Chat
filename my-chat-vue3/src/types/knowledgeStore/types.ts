@@ -6,6 +6,8 @@ export interface KnowledgeBase {
   chunkOverlap: number
   topK: number
   similarityThreshold: number
+  queryMode: string
+  multiQueryCount: number
   createdAt: string
   updatedAt?: string
 }
@@ -19,6 +21,8 @@ export interface KnowledgeBaseUpdate {
   chunkOverlap: number
   topK: number
   similarityThreshold: number
+  queryMode: string
+  multiQueryCount: number
 }
 
 export interface DocumentMeta {
@@ -39,6 +43,8 @@ export interface KnowledgeRetrieveTestRequest {
   query: string
   topK?: number
   similarityThreshold?: number
+  queryMode?: string
+  multiQueryCount?: number
 }
 
 export interface KnowledgeRetrieveHit {
@@ -52,12 +58,17 @@ export interface KnowledgeRetrieveHit {
   parentId?: string | null
   kind?: string | null
   rank?: number | null
+  fusionScore?: number | null
 }
 
 export interface KnowledgeRetrieveTestResponse {
   kbId: string
   topK: number
   similarityThreshold: number
+  queryMode?: string
+  multiQueryCount?: number
+  effectiveQueries?: string[]
+  rewriteFallback?: boolean
   hits: KnowledgeRetrieveHit[]
 }
 

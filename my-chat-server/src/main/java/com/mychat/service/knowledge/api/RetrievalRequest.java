@@ -33,4 +33,10 @@ public class RetrievalRequest {
 
     /** 检索策略 ID；当前仅支持 vector。 */
     private String strategyId = DEFAULT_STRATEGY;
+
+    /** 查询优化模式：off / rewrite / multi_query；为空时由服务层按知识库配置填充，流水线直接调用视为 off。 */
+    private String queryMode;
+
+    /** Multi-Query 变体数 1~5；为空时使用默认值 3。 */
+    private Integer multiQueryCount;
 }

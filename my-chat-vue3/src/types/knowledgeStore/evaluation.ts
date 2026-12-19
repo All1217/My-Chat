@@ -58,6 +58,8 @@ export interface StartRagEvalRunPayload {
   kbId: string
   topK?: number
   similarityThreshold?: number
+  queryMode?: string
+  multiQueryCount?: number
 }
 
 export type RagEvalRunStatus = 'PENDING' | 'RUNNING' | 'SUCCEEDED' | 'FAILED'
@@ -71,6 +73,8 @@ export interface RagEvalRunSummary {
   strategyId?: string | null
   topK: number
   similarityThreshold: number
+  queryMode?: string | null
+  multiQueryCount?: number | null
   metricVersion?: string | null
   caseCount: number
   recallAtK?: number | null

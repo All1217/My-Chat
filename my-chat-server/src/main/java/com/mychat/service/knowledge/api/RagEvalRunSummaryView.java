@@ -20,6 +20,8 @@ public class RagEvalRunSummaryView {
     private double similarityThreshold;
     private String metricVersion;
     private int caseCount;
+    private String queryMode;
+    private int multiQueryCount;
     private Double recallAtK;
     private Double precisionAtK;
     private Double mrr;

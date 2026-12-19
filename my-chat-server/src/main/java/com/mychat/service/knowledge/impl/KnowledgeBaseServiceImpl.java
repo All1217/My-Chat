@@ -75,6 +75,12 @@ public class KnowledgeBaseServiceImpl extends ServiceImpl<KnowledgeBaseMapper, K
         if (request.getSimilarityThreshold() != null) {
             kb.setSimilarityThreshold(request.getSimilarityThreshold());
         }
+        if (request.getQueryMode() != null) {
+            kb.setQueryMode(request.getQueryMode());
+        }
+        if (request.getMultiQueryCount() != null) {
+            kb.setMultiQueryCount(request.getMultiQueryCount());
+        }
         KnowledgeBaseSettings.validate(kb);
         knowledgeBaseMapper.updateById(kb);
         log.info("Updated knowledge base {} chunkSize={} overlap={} topK={} threshold={}",

@@ -45,4 +45,7 @@ public class RetrievalHit {
 
     /** 命中排名，从 1 开始；目录引用为空。 */
     private Integer rank;
+
+    /** Multi-Query RRF 融合分；仅多查询融合结果填充。 */
+    private Double fusionScore;
 }

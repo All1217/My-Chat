@@ -37,5 +37,19 @@ class KnowledgeBaseSettingsTest {
         assertEquals(KnowledgeBaseSettings.DEFAULT_CHUNK_OVERLAP, kb.getChunkOverlap());
         assertEquals(KnowledgeBaseSettings.DEFAULT_TOP_K, kb.getTopK());
         assertEquals(KnowledgeBaseSettings.DEFAULT_SIMILARITY_THRESHOLD, kb.getSimilarityThreshold());
+        assertEquals("rewrite", kb.getQueryMode());
+        assertEquals(3, kb.getMultiQueryCount());
+    }
+
+    /** 查询优化参数校验：非法模式与变体数被拒绝。 */
+    @Test
+    void queryOptionsValidation() {
+        assertDoesNotThrow(() -> KnowledgeBaseSettings.validateQueryOptions("multi_query", 5));
+        assertThrows(IllegalArgumentException.class,
+                () -> KnowledgeBaseSettings.validateQueryOptions("bad", 3));
+        assertThrows(IllegalArgumentException.class,
+                () -> KnowledgeBaseSettings.validateQueryOptions("multi_query", 0));
+        assertThrows(IllegalArgumentException.class,
+                () -> KnowledgeBaseSettings.validateQueryOptions("multi_query", 6));
     }
 }

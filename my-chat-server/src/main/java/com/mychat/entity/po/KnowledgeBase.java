@@ -39,6 +39,14 @@ public class KnowledgeBase {
     @TableField(value = "similarity_threshold")
     private Double similarityThreshold = KnowledgeBaseSettings.DEFAULT_SIMILARITY_THRESHOLD;
 
+    @Schema(description = "查询优化模式: off / rewrite / multi_query")
+    @TableField(value = "query_mode")
+    private String queryMode = KnowledgeBaseSettings.DEFAULT_QUERY_MODE;
+
+    @Schema(description = "Multi-Query 生成变体数 1~5")
+    @TableField(value = "multi_query_count")
+    private Integer multiQueryCount = KnowledgeBaseSettings.DEFAULT_MULTI_QUERY_COUNT;
+
     @Schema(description = "创建时间")
     @TableField(value = "created_at", fill = FieldFill.INSERT)
     @JsonFormat(pattern = "yyyy-MM-dd HH:mm:ss", timezone = "GMT+8")

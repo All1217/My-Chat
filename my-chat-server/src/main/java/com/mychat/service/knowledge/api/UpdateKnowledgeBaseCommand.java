@@ -21,4 +21,6 @@ public class UpdateKnowledgeBaseCommand {
     private Integer chunkOverlap;
     private Integer topK;
     private Double similarityThreshold;
+    private String queryMode;
+    private Integer multiQueryCount;
 }

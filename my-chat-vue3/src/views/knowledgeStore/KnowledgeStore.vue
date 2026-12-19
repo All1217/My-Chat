@@ -51,7 +51,7 @@
       <div class="content-area">
         <template v-if="currentKb && mainView === 'retrieve'">
           <div class="retrieve-panel">
-            <p class="retrieve-hint">模拟用户提问，只看检索命中的片段和分数，不调用模型。topK / 阈值仅本次有效，不保存到设置。</p>
+            <p class="retrieve-hint">模拟用户提问，只看检索命中的片段和分数，不调用回答模型。topK / 阈值 / 查询优化仅本次有效；默认读取知识库设置。</p>
             <div class="retrieve-form">
               <el-input v-model="retrieveQuery" type="textarea" :rows="3" maxlength="1000" show-word-limit
                 placeholder="输入要检索的问题，例如：Java 三大特性" @keydown.ctrl.enter="runRetrieveTest" />
@@ -60,17 +60,39 @@
                 <el-input-number v-model="retrieveTopK" :min="1" :max="20" />
                 <span>相似度阈值</span>
                 <el-input-number v-model="retrieveThreshold" :min="0" :max="1" :step="0.05" :precision="2" />
+                <span>查询优化</span>
+                <el-select v-model="retrieveQueryMode" size="small" style="width: 130px">
+                  <el-option label="关闭" value="off" />
+                  <el-option label="Query 改写" value="rewrite" />
+                  <el-option label="Multi-Query" value="multi_query" />
+                </el-select>
+                <template v-if="retrieveQueryMode === 'multi_query'">
+                  <span>变体数</span>
+                  <el-input-number v-model="retrieveMultiQueryCount" :min="1" :max="5" size="small" />
+                </template>
                 <el-button type="primary" :loading="retrieveLoading" :disabled="!retrieveQuery.trim()"
                   @click="runRetrieveTest">
                   测试
                 </el-button>
               </div>
             </div>
+            <el-alert v-if="retrieveRan && retrieveFallback" type="warning" :closable="false" show-icon
+              title="查询改写失败，已回退到原问题检索" class="retrieve-alert" />
+            <div v-if="retrieveRan && retrieveEffectiveQueries.length > 0" class="retrieve-queries">
+              <span class="queries-label">实际检索查询（{{ retrieveEffectiveQueries.length }}）</span>
+              <el-tag v-for="(q, qIdx) in retrieveEffectiveQueries" :key="qIdx" size="small" type="info"
+                class="query-tag">
+                {{ q }}
+              </el-tag>
+            </div>
             <el-empty v-if="retrieveRan && retrieveHits.length === 0" description="无命中片段，可降低相似度阈值后再试" />
             <ul v-else-if="retrieveHits.length > 0" class="retrieve-hits">
               <li v-for="(hit, idx) in retrieveHits" :key="idx" class="retrieve-hit">
                 <div class="hit-meta">
                   <el-tag size="small" type="success">{{ formatScore(hit.score) }}</el-tag>
+                  <el-tag v-if="hit.fusionScore != null" size="small" type="warning">
+                    融合 {{ formatScore(hit.fusionScore) }}
+                  </el-tag>
                   <span class="hit-file">{{ hit.filename || '未知文件' }}</span>
                 </div>
                 <div v-if="hit.summary" class="hit-summary-block">
@@ -199,6 +221,16 @@
         <el-form-item label="相似度阈值">
           <el-input-number v-model="settingsForm.similarityThreshold" :min="0" :max="1" :step="0.05" :precision="2" />
         </el-form-item>
+        <el-form-item label="查询优化模式">
+          <el-select v-model="settingsForm.queryMode" style="width: 200px">
+            <el-option label="关闭" value="off" />
+            <el-option label="Query 改写" value="rewrite" />
+            <el-option label="Multi-Query" value="multi_query" />
+          </el-select>
+        </el-form-item>
+        <el-form-item v-if="settingsForm.queryMode === 'multi_query'" label="Multi-Query 变体数">
+          <el-input-number v-model="settingsForm.multiQueryCount" :min="1" :max="5" />
+        </el-form-item>
       </el-form>
       <template #footer>
         <el-button @click="showSettingsDialog = false">取消</el-button>
@@ -255,12 +287,18 @@ const settingsForm = ref({
   chunkOverlap: 0,
   topK: 5,
   similarityThreshold: 0.5,
+  queryMode: 'rewrite',
+  multiQueryCount: 3,
 })
 const settingsSnapshot = ref({ chunkSize: 800, chunkOverlap: 0 })
 const mainView = ref<'docs' | 'retrieve' | 'eval'>('docs')
 const retrieveQuery = ref('')
 const retrieveTopK = ref(5)
 const retrieveThreshold = ref(0.5)
+const retrieveQueryMode = ref('rewrite')
+const retrieveMultiQueryCount = ref(3)
+const retrieveEffectiveQueries = ref<string[]>([])
+const retrieveFallback = ref(false)
 const retrieveHits = ref<KnowledgeRetrieveHit[]>([])
 const retrieveLoading = ref(false)
 const retrieveRan = ref(false)
@@ -315,6 +353,8 @@ function resetRetrievePanel() {
   retrieveQuery.value = ''
   retrieveHits.value = []
   retrieveRan.value = false
+  retrieveEffectiveQueries.value = []
+  retrieveFallback.value = false
   expandedHits.value = new Set()
   expandedSummaries.value = new Set()
 }
@@ -327,6 +367,8 @@ function toggleRetrieveTest() {
   }
   retrieveTopK.value = currentKb.value.topK ?? 5
   retrieveThreshold.value = currentKb.value.similarityThreshold ?? 0.5
+  retrieveQueryMode.value = currentKb.value.queryMode ?? 'rewrite'
+  retrieveMultiQueryCount.value = currentKb.value.multiQueryCount ?? 3
   mainView.value = 'retrieve'
 }
 
@@ -404,8 +446,12 @@ async function runRetrieveTest() {
       query,
       topK: retrieveTopK.value,
       similarityThreshold: retrieveThreshold.value,
+      queryMode: retrieveQueryMode.value,
+      multiQueryCount: retrieveMultiQueryCount.value,
     })
     retrieveHits.value = result.hits ?? []
+    retrieveEffectiveQueries.value = result.effectiveQueries ?? [query]
+    retrieveFallback.value = !!result.rewriteFallback
     retrieveRan.value = true
     expandedHits.value = new Set()
     expandedSummaries.value = new Set()
@@ -423,6 +469,8 @@ function openSettings() {
     chunkOverlap: kb.chunkOverlap ?? 0,
     topK: kb.topK ?? 5,
     similarityThreshold: kb.similarityThreshold ?? 0.5,
+    queryMode: kb.queryMode ?? 'rewrite',
+    multiQueryCount: kb.multiQueryCount ?? 3,
   }
   settingsSnapshot.value = {
     chunkSize: settingsForm.value.chunkSize,
@@ -451,6 +499,8 @@ async function handleSaveSettings() {
       chunkOverlap: settingsForm.value.chunkOverlap,
       topK: settingsForm.value.topK,
       similarityThreshold: settingsForm.value.similarityThreshold,
+      queryMode: settingsForm.value.queryMode,
+      multiQueryCount: settingsForm.value.multiQueryCount,
     })
     const idx = kbList.value.findIndex(k => k.id === updated.id)
     if (idx >= 0) kbList.value[idx] = updated
@@ -722,6 +772,31 @@ onUnmounted(() => {
   gap: 8px;
   font-size: 13px;
   color: #606266;
+}
+
+.retrieve-alert {
+  margin-bottom: 10px;
+}
+
+.retrieve-queries {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 12px;
+  font-size: 12px;
+  color: #606266;
+}
+
+.queries-label {
+  color: #909399;
+}
+
+.query-tag {
+  max-width: 100%;
+  height: auto;
+  white-space: normal;
+  word-break: break-word;
 }
 
 .retrieve-hits {

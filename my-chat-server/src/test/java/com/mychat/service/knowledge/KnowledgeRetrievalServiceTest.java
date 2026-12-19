@@ -102,6 +102,52 @@ class KnowledgeRetrievalServiceTest {
         verify(knowledgeBaseMapper).selectById("kb-1");
     }
 
+    /** 召回测试默认读取知识库查询模式，并支持单次覆盖。 */
+    @Test
+    void retrieveTestUsesKbQueryOptionsAndAllowsOverride() {
+        KnowledgeBase kb = new KnowledgeBase();
+        kb.setId("kb-1");
+        kb.setTopK(5);
+        kb.setSimilarityThreshold(0.5);
+        kb.setQueryMode("multi_query");
+        kb.setMultiQueryCount(2);
+        when(knowledgeBaseMapper.selectById("kb-1")).thenReturn(kb);
+        RetrieveTestCommand req = new RetrieveTestCommand();
+        req.setKbId("kb-1");
+        req.setQuery("封装");
+
+        RetrieveTestResponse resp = service.retrieveTest(req);
+
+        assertEquals("multi_query", resp.getQueryMode());
+        assertEquals(2, resp.getMultiQueryCount());
+        assertEquals(List.of("封装"), resp.getEffectiveQueries());
+        assertFalse(resp.isRewriteFallback());
+
+        req.setQueryMode("off");
+        req.setMultiQueryCount(4);
+        RetrieveTestResponse overridden = service.retrieveTest(req);
+        assertEquals("off", overridden.getQueryMode());
+        assertEquals(4, overridden.getMultiQueryCount());
+    }
+
+    /** 非法查询模式与变体数在召回测试入口被拒绝。 */
+    @Test
+    void retrieveTestRejectsInvalidQueryOptions() {
+        RetrieveTestCommand badMode = new RetrieveTestCommand();
+        badMode.setKbId("kb-1");
+        badMode.setQuery("封装");
+        badMode.setQueryMode("unknown");
+        assertEquals("不支持的查询模式: unknown",
+                assertThrows(IllegalArgumentException.class, () -> service.retrieveTest(badMode)).getMessage());
+
+        RetrieveTestCommand badCount = new RetrieveTestCommand();
+        badCount.setKbId("kb-1");
+        badCount.setQuery("封装");
+        badCount.setMultiQueryCount(6);
+        assertEquals("multiQueryCount 须在 1–5 之间",
+                assertThrows(IllegalArgumentException.class, () -> service.retrieveTest(badCount)).getMessage());
+    }
+
     /** 命中片段映射文件名与分数；有 original/summary 时分开返回。 */
     @Test
     void retrieveTestMapsHitsPreferOriginalAndSummary() {

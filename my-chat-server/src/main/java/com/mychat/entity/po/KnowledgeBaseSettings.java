@@ -1,5 +1,7 @@
 package com.mychat.entity.po;
 
+import com.mychat.service.knowledge.api.QueryRewriteMode;
+
 /**
  * 知识库切分/检索参数的默认值与范围校验（入库切分与问答检索共用）。
  */
@@ -9,11 +11,15 @@ public final class KnowledgeBaseSettings {
     public static final int DEFAULT_CHUNK_OVERLAP = 0;
     public static final int DEFAULT_TOP_K = 5;
     public static final double DEFAULT_SIMILARITY_THRESHOLD = 0.5;
+    public static final String DEFAULT_QUERY_MODE = QueryRewriteMode.REWRITE.wireValue();
+    public static final int DEFAULT_MULTI_QUERY_COUNT = 3;
 
     public static final int MIN_CHUNK_SIZE = 64;
     public static final int MAX_CHUNK_SIZE = 4000;
     public static final int MIN_TOP_K = 1;
     public static final int MAX_TOP_K = 20;
+    public static final int MIN_MULTI_QUERY_COUNT = 1;
+    public static final int MAX_MULTI_QUERY_COUNT = 5;
 
     private KnowledgeBaseSettings() {
     }
@@ -32,6 +38,12 @@ public final class KnowledgeBaseSettings {
         if (kb.getSimilarityThreshold() == null) {
             kb.setSimilarityThreshold(DEFAULT_SIMILARITY_THRESHOLD);
         }
+        if (kb.getQueryMode() == null) {
+            kb.setQueryMode(DEFAULT_QUERY_MODE);
+        }
+        if (kb.getMultiQueryCount() == null) {
+            kb.setMultiQueryCount(DEFAULT_MULTI_QUERY_COUNT);
+        }
     }
 
     public static int chunkSizeOrDefault(Integer value) {
@@ -48,6 +60,24 @@ public final class KnowledgeBaseSettings {
 
     public static double thresholdOrDefault(Double value) {
         return value == null ? DEFAULT_SIMILARITY_THRESHOLD : value;
+    }
+
+    public static String queryModeOrDefault(String value) {
+        return value == null || value.isBlank() ? DEFAULT_QUERY_MODE : value.trim();
+    }
+
+    public static int multiQueryCountOrDefault(Integer value) {
+        return value == null ? DEFAULT_MULTI_QUERY_COUNT : value;
+    }
+
+    /** 校验查询模式与 Multi-Query 变体数，返回规范化后的模式。 */
+    public static QueryRewriteMode validateQueryOptions(String queryMode, int multiQueryCount) {
+        QueryRewriteMode mode = QueryRewriteMode.parse(queryMode == null ? DEFAULT_QUERY_MODE : queryMode);
+        if (multiQueryCount < MIN_MULTI_QUERY_COUNT || multiQueryCount > MAX_MULTI_QUERY_COUNT) {
+            throw new IllegalArgumentException(
+                    "multiQueryCount 须在 " + MIN_MULTI_QUERY_COUNT + "–" + MAX_MULTI_QUERY_COUNT + " 之间");
+        }
+        return mode;
     }
 
     /** 校验四项参数；不合法抛 {@link IllegalArgumentException}。 */
@@ -71,5 +101,6 @@ public final class KnowledgeBaseSettings {
     public static void validate(KnowledgeBase kb) {
         applyDefaults(kb);
         validate(kb.getChunkSize(), kb.getChunkOverlap(), kb.getTopK(), kb.getSimilarityThreshold());
+        validateQueryOptions(kb.getQueryMode(), kb.getMultiQueryCount());
     }
 }

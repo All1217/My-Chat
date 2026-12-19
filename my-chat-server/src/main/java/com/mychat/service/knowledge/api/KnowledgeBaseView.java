@@ -20,6 +20,8 @@ public class KnowledgeBaseView {
     private Integer chunkOverlap;
     private Integer topK;
     private Double similarityThreshold;
+    private String queryMode;
+    private Integer multiQueryCount;
 
     @JsonFormat(pattern = "yyyy-MM-dd HH:mm:ss", timezone = "GMT+8")
     private LocalDateTime createdAt;

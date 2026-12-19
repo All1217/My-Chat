@@ -11,4 +11,6 @@ public class StartRagEvalRunCommand {
     private String kbId;
     private Integer topK;
     private Double similarityThreshold;
+    private String queryMode;
+    private Integer multiQueryCount;
 }

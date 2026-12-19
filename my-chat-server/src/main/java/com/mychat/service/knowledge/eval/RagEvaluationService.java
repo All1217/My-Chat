@@ -24,6 +24,7 @@ import com.mychat.service.knowledge.KnowledgeRetrievalService;
 import com.mychat.service.knowledge.api.KbScope;
 import com.mychat.service.knowledge.api.KnowledgeFacade;
 import com.mychat.service.knowledge.api.KnowledgeJobs;
+import com.mychat.service.knowledge.api.QueryRewriteMode;
 import com.mychat.service.knowledge.api.RagEvalCaseExportView;
 import com.mychat.service.knowledge.api.RagEvalCaseImportCommand;
 import com.mychat.service.knowledge.api.RagEvalCaseImportItem;
@@ -261,6 +262,9 @@ public class RagEvaluationService implements RagEvaluationFacade {
                 KnowledgeBaseSettings.DEFAULT_CHUNK_OVERLAP,
                 topK,
                 threshold);
+        QueryRewriteMode queryMode = resolveQueryMode(command.getQueryMode(), kb);
+        int queryCount = resolveQueryCount(command.getMultiQueryCount(), kb);
+        KnowledgeBaseSettings.validateQueryOptions(queryMode.wireValue(), queryCount);
         List<RagEvalRun> activeRuns = runMapper.selectList(new LambdaQueryWrapper<RagEvalRun>()
                 .eq(RagEvalRun::getKbId, kb.getId())
                 .in(RagEvalRun::getStatus, RagEvalRun.STATUS_PENDING, RagEvalRun.STATUS_RUNNING));
@@ -282,7 +286,9 @@ public class RagEvaluationService implements RagEvaluationFacade {
         run.setTopK(topK);
         run.setSimilarityThreshold(threshold);
         run.setMetricVersion(RagRetrievalMetrics.VERSION);
-        run.setConfigSnapshot(configSnapshot(kb, topK, threshold, count));
+        run.setQueryMode(queryMode.wireValue());
+        run.setMultiQueryCount(queryCount);
+        run.setConfigSnapshot(configSnapshot(kb, topK, threshold, count, queryMode, queryCount));
         run.setCaseCount(count);
         run.setCreatedAt(now);
         run.setUpdatedAt(now);
@@ -474,6 +480,9 @@ public class RagEvaluationService implements RagEvaluationFacade {
         request.setSimilarityThreshold(run.getSimilarityThreshold());
         request.setScope(KbScope.VECTOR);
         request.setStrategyId(RetrievalRequest.DEFAULT_STRATEGY);
+        request.setQueryMode(run.getQueryMode() == null ? QueryRewriteMode.OFF.wireValue() : run.getQueryMode());
+        request.setMultiQueryCount(run.getMultiQueryCount() == null
+                ? KnowledgeBaseSettings.DEFAULT_MULTI_QUERY_COUNT : run.getMultiQueryCount());
         RetrievalResult retrieval = knowledgeFacade.retrieve(request);
         List<RetrievalHit> hits = retrieval == null || retrieval.getHits() == null
                 ? List.of() : retrieval.getHits();
@@ -563,7 +572,8 @@ public class RagEvaluationService implements RagEvaluationFacade {
     }
 
     /** 运行参数快照：用于复现结果。 */
-    private Map<String, Object> configSnapshot(KnowledgeBase kb, int topK, double threshold, int caseCount) {
+    private Map<String, Object> configSnapshot(KnowledgeBase kb, int topK, double threshold, int caseCount,
+                                               QueryRewriteMode queryMode, int queryCount) {
         Map<String, Object> snapshot = new LinkedHashMap<>();
         snapshot.put("kbId", kb.getId());
         snapshot.put("kbName", kb.getName());
@@ -573,7 +583,26 @@ public class RagEvaluationService implements RagEvaluationFacade {
         snapshot.put("scope", KbScope.VECTOR.wireValue());
         snapshot.put("metricVersion", RagRetrievalMetrics.VERSION);
         snapshot.put("caseCount", caseCount);
+        snapshot.put("queryMode", queryMode.wireValue());
+        snapshot.put("multiQueryCount", queryCount);
         return snapshot;
+    }
+
+    /** 解析评估运行查询模式：单次覆盖优先，否则取知识库默认。 */
+    private QueryRewriteMode resolveQueryMode(String override, KnowledgeBase kb) {
+        String raw = StringUtils.hasText(override)
+                ? override
+                : KnowledgeBaseSettings.queryModeOrDefault(kb.getQueryMode());
+        QueryRewriteMode mode = QueryRewriteMode.fromNullable(raw);
+        return mode == null ? QueryRewriteMode.OFF : mode;
+    }
+
+    /** 解析评估运行 Multi-Query 变体数：单次覆盖优先，否则取知识库默认。 */
+    private int resolveQueryCount(Integer override, KnowledgeBase kb) {
+        if (override != null) {
+            return override;
+        }
+        return KnowledgeBaseSettings.multiQueryCountOrDefault(kb.getMultiQueryCount());
     }
 
     /** 校验并返回知识库。 */
@@ -683,6 +712,9 @@ public class RagEvaluationService implements RagEvaluationFacade {
         view.setSimilarityThreshold(run.getSimilarityThreshold() == null ? 0 : run.getSimilarityThreshold());
         view.setMetricVersion(run.getMetricVersion());
         view.setCaseCount(run.getCaseCount() == null ? 0 : run.getCaseCount());
+        view.setQueryMode(run.getQueryMode() == null ? QueryRewriteMode.OFF.wireValue() : run.getQueryMode());
+        view.setMultiQueryCount(run.getMultiQueryCount() == null
+                ? KnowledgeBaseSettings.DEFAULT_MULTI_QUERY_COUNT : run.getMultiQueryCount());
         view.setRecallAtK(run.getRecallAtK());
         view.setPrecisionAtK(run.getPrecisionAtK());
         view.setMrr(run.getMrr());

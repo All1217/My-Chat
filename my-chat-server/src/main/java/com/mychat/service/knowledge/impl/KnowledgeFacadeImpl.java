@@ -171,6 +171,8 @@ public class KnowledgeFacadeImpl implements KnowledgeFacade {
         view.setChunkOverlap(kb.getChunkOverlap());
         view.setTopK(kb.getTopK());
         view.setSimilarityThreshold(kb.getSimilarityThreshold());
+        view.setQueryMode(kb.getQueryMode());
+        view.setMultiQueryCount(kb.getMultiQueryCount());
         view.setCreatedAt(kb.getCreatedAt());
         view.setUpdatedAt(kb.getUpdatedAt());
         return view;

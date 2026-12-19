@@ -13,6 +13,16 @@
         <span class="control-label">相似度阈值</span>
         <el-input-number v-model="runThreshold" :min="0" :max="1" :step="0.05" :precision="2"
           size="small" />
+        <span class="control-label">查询优化</span>
+        <el-select v-model="runQueryMode" size="small" style="width: 130px">
+          <el-option label="关闭" value="off" />
+          <el-option label="Query 改写" value="rewrite" />
+          <el-option label="Multi-Query" value="multi_query" />
+        </el-select>
+        <template v-if="runQueryMode === 'multi_query'">
+          <span class="control-label">变体数</span>
+          <el-input-number v-model="runMultiQueryCount" :min="1" :max="5" size="small" />
+        </template>
         <el-button type="primary" :loading="starting" :disabled="isRunning || cases.length === 0"
           @click="startRun">
           运行评估
@@ -133,8 +143,14 @@
             <el-tag size="small" :type="statusType(row.status)">{{ row.status }}</el-tag>
           </template>
         </el-table-column>
-        <el-table-column label="参数" width="130">
-          <template #default="{ row }">topK {{ row.topK }} / 阈值 {{ row.similarityThreshold }}</template>
+        <el-table-column label="参数" width="170">
+          <template #default="{ row }">
+            <div>topK {{ row.topK }} / 阈值 {{ row.similarityThreshold }}</div>
+            <div class="param-mode">
+              {{ queryModeLabel(row.queryMode) }}
+              <span v-if="row.queryMode === 'multi_query'"> · 变体 {{ row.multiQueryCount ?? 3 }}</span>
+            </div>
+          </template>
         </el-table-column>
         <el-table-column prop="caseCount" label="用例数" width="68" />
         <el-table-column label="Recall@K" width="86">
@@ -228,6 +244,11 @@
           <div class="snapshot-box">
             <div><span>知识库</span>{{ currentRun.configSnapshot.kbName ?? currentRun.run.kbId }}</div>
             <div><span>参数</span>topK {{ currentRun.run.topK }} / 阈值 {{ currentRun.run.similarityThreshold }}</div>
+            <div><span>查询优化</span>{{ queryModeLabel(currentRun.run.queryMode) }}
+              <template v-if="currentRun.run.queryMode === 'multi_query'">
+                · 变体数 {{ currentRun.run.multiQueryCount ?? 3 }}
+              </template>
+            </div>
             <div><span>策略</span>{{ currentRun.run.strategyId || 'vector' }} · scope={{ currentRun.configSnapshot.scope || 'vector' }}</div>
             <div><span>指标版本</span>{{ currentRun.run.metricVersion || 'rag-eval-v1' }} · 用例 {{ currentRun.run.caseCount }}</div>
           </div>
@@ -256,6 +277,7 @@
                       <el-tag size="small">#{{ hit.rank ?? idx + 1 }}</el-tag>
                       <span class="hit-file">{{ hit.filename || hit.documentId || '未知文件' }}</span>
                       <span class="hit-score">score {{ formatMetric(hit.score) }}</span>
+                      <span v-if="hit.fusionScore != null" class="hit-score">融合 {{ formatMetric(hit.fusionScore) }}</span>
                       <el-button v-if="(hit.text || '').length > 120" link type="primary" size="small"
                         @click="toggleResultHit(row.id, idx)">
                         {{ isResultHitExpanded(row.id, idx) ? '收起' : '展开' }}
@@ -322,6 +344,8 @@ const runs = ref<RagEvalRunSummary[]>([])
 const runsLoading = ref(false)
 const runTopK = ref(5)
 const runThreshold = ref(0.5)
+const runQueryMode = ref('rewrite')
+const runMultiQueryCount = ref(3)
 const starting = ref(false)
 const exporting = ref(false)
 const importing = ref(false)
@@ -408,7 +432,16 @@ function formatTime(value: string | null | undefined) {
 
 /** 运行对比标题：用时间/参数标识运行，避免只有不可辨认的短 ID。 */
 function runLabel(run: RagEvalRunSummary) {
-  return `${formatTime(run.createdAt)} · topK ${run.topK} / 阈值 ${run.similarityThreshold}`
+  const mode = queryModeLabel(run.queryMode)
+  const count = run.queryMode === 'multi_query' ? `(${run.multiQueryCount ?? 3})` : ''
+  return `${formatTime(run.createdAt)} · topK ${run.topK} / 阈值 ${run.similarityThreshold} · ${mode}${count}`
+}
+
+/** 查询优化模式中文标签。 */
+function queryModeLabel(mode: string | null | undefined) {
+  if (mode === 'multi_query') return 'Multi-Query'
+  if (mode === 'rewrite') return 'Query 改写'
+  return '关闭'
 }
 
 /** 重置评估面板状态（切换知识库时）。 */
@@ -424,6 +457,8 @@ function resetPanel() {
   caseDialogOpen.value = false
   runTopK.value = props.kb.topK ?? 5
   runThreshold.value = props.kb.similarityThreshold ?? 0.5
+  runQueryMode.value = props.kb.queryMode ?? 'rewrite'
+  runMultiQueryCount.value = props.kb.multiQueryCount ?? 3
 }
 
 /** 加载评估用例。 */
@@ -539,6 +574,8 @@ async function startRun() {
       kbId: props.kb.id,
       topK: runTopK.value,
       similarityThreshold: runThreshold.value,
+      queryMode: runQueryMode.value,
+      multiQueryCount: runMultiQueryCount.value,
     })
     currentRun.value = null
     viewingRunId.value = ''
@@ -884,6 +921,12 @@ onUnmounted(() => {
 .control-label {
   font-size: 13px;
   color: #606266;
+}
+
+.param-mode {
+  font-size: 11px;
+  color: #909399;
+  line-height: 1.4;
 }
 
 .run-alert {

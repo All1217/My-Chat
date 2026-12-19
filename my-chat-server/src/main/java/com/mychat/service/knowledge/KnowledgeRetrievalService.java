@@ -7,6 +7,7 @@ import com.mychat.entity.po.KnowledgeBaseSettings;
 import com.mychat.mapper.DocumentMetaMapper;
 import com.mychat.mapper.KnowledgeBaseMapper;
 import com.mychat.service.knowledge.api.KbScope;
+import com.mychat.service.knowledge.api.QueryRewriteMode;
 import com.mychat.service.knowledge.api.RagContext;
 import com.mychat.service.knowledge.api.RetrievalHit;
 import com.mychat.service.knowledge.api.RetrievalRequest;
@@ -102,6 +103,9 @@ public class KnowledgeRetrievalService {
                 KnowledgeBaseSettings.DEFAULT_CHUNK_OVERLAP,
                 topK,
                 threshold);
+        QueryRewriteMode mode = resolveMode(request.getQueryMode(), kb);
+        int queryCount = resolveQueryCount(request.getMultiQueryCount(), kb);
+        KnowledgeBaseSettings.validateQueryOptions(mode.wireValue(), queryCount);
 
         // 召回测试仍走向量，便于对照分数
         RetrievalRequest retrievalRequest = new RetrievalRequest();
@@ -110,9 +114,13 @@ public class KnowledgeRetrievalService {
         retrievalRequest.setTopK(topK);
         retrievalRequest.setSimilarityThreshold(threshold);
         retrievalRequest.setScope(KbScope.VECTOR);
+        retrievalRequest.setQueryMode(mode.wireValue());
+        retrievalRequest.setMultiQueryCount(queryCount);
         RetrievalResult result = retrievalPipeline.retrieve(retrievalRequest);
         List<RetrievalHit> hits = result.getHits() != null ? result.getHits() : List.of();
-        log.info("召回测试 kbId={} topK={} threshold={} hits={}", kbId, topK, threshold, hits.size());
+        log.info("召回测试 kbId={} topK={} threshold={} mode={} count={} queries={} fallback={} hits={}",
+                kbId, topK, threshold, mode.wireValue(), queryCount,
+                result.getEffectiveQueries(), result.isRewriteFallback(), hits.size());
 
         // 组装响应：回显实际使用的 topK 与阈值，命中保持向量返回顺序
         RetrieveTestResponse response = new RetrieveTestResponse();
@@ -120,6 +128,11 @@ public class KnowledgeRetrievalService {
         response.setTopK(topK);
         response.setSimilarityThreshold(threshold);
         response.setHits(new ArrayList<>(hits));
+        response.setQueryMode(result.getQueryMode() != null ? result.getQueryMode() : mode.wireValue());
+        response.setMultiQueryCount(result.getMultiQueryCount() > 0 ? result.getMultiQueryCount() : queryCount);
+        response.setEffectiveQueries(result.getEffectiveQueries() != null
+                ? new ArrayList<>(result.getEffectiveQueries()) : new ArrayList<>(List.of(query)));
+        response.setRewriteFallback(result.isRewriteFallback());
         return response;
     }
 
@@ -154,6 +167,9 @@ public class KnowledgeRetrievalService {
                 KnowledgeBaseSettings.DEFAULT_CHUNK_OVERLAP,
                 topK,
                 threshold);
+        QueryRewriteMode mode = resolveMode(request.getQueryMode(), kb);
+        int queryCount = resolveQueryCount(request.getMultiQueryCount(), kb);
+        KnowledgeBaseSettings.validateQueryOptions(mode.wireValue(), queryCount);
         // 解析缺省参数后交给可替换检索流水线
         RetrievalRequest normalized = new RetrievalRequest();
         normalized.setKbId(kbId);
@@ -165,6 +181,8 @@ public class KnowledgeRetrievalService {
         normalized.setStrategyId(StringUtils.hasText(request.getStrategyId())
                 ? request.getStrategyId()
                 : RetrievalRequest.DEFAULT_STRATEGY);
+        normalized.setQueryMode(mode.wireValue());
+        normalized.setMultiQueryCount(queryCount);
         RetrievalResult result = retrievalPipeline.retrieve(normalized);
         // 回填知识库与命中数，保证结果自描述
         result.setKbId(kbId);
@@ -172,6 +190,15 @@ public class KnowledgeRetrievalService {
             result.setHits(new ArrayList<>());
         }
         result.setChunkHits(result.getHits().size());
+        if (!StringUtils.hasText(result.getQueryMode())) {
+            result.setQueryMode(mode.wireValue());
+        }
+        if (result.getMultiQueryCount() <= 0) {
+            result.setMultiQueryCount(queryCount);
+        }
+        if (result.getEffectiveQueries() == null || result.getEffectiveQueries().isEmpty()) {
+            result.setEffectiveQueries(new ArrayList<>(List.of(query)));
+        }
         return result;
     }
 
@@ -201,6 +228,9 @@ public class KnowledgeRetrievalService {
         // 向量检索：按库配置或默认值取 topK / 阈值
         int topK = KnowledgeBaseSettings.topKOrDefault(kb != null ? kb.getTopK() : null);
         double threshold = KnowledgeBaseSettings.thresholdOrDefault(kb != null ? kb.getSimilarityThreshold() : null);
+        QueryRewriteMode mode = resolveMode(null, kb);
+        int queryCount = resolveQueryCount(null, kb);
+        KnowledgeBaseSettings.validateQueryOptions(mode.wireValue(), queryCount);
         List<RetrievalHit> hits = List.of();
         if (StringUtils.hasText(q)) {
             RetrievalRequest request = new RetrievalRequest();
@@ -209,8 +239,13 @@ public class KnowledgeRetrievalService {
             request.setTopK(topK);
             request.setSimilarityThreshold(threshold);
             request.setScope(KbScope.VECTOR);
+            request.setQueryMode(mode.wireValue());
+            request.setMultiQueryCount(queryCount);
             RetrievalResult result = retrievalPipeline.retrieve(request);
             hits = result.getHits() == null ? List.of() : result.getHits();
+            log.info("向量检索 kbId={} mode={} count={} queries={} fallback={} hits={}",
+                    id, result.getQueryMode(), result.getMultiQueryCount(),
+                    result.getEffectiveQueries(), result.isRewriteFallback(), hits.size());
         }
         // 向量 0 hit 时按既有策略回退到文档目录
         if (hits.isEmpty()) {
@@ -240,5 +275,22 @@ public class KnowledgeRetrievalService {
                 .orderByAsc(DocumentMeta::getCreatedAt);
         List<DocumentMeta> docs = documentMetaMapper.selectList(q);
         return docs != null ? docs : List.of();
+    }
+
+    /** 解析单次覆盖或知识库默认查询模式。 */
+    private QueryRewriteMode resolveMode(String override, KnowledgeBase kb) {
+        String raw = StringUtils.hasText(override)
+                ? override
+                : KnowledgeBaseSettings.queryModeOrDefault(kb != null ? kb.getQueryMode() : null);
+        QueryRewriteMode mode = QueryRewriteMode.fromNullable(raw);
+        return mode == null ? QueryRewriteMode.OFF : mode;
+    }
+
+    /** 解析单次覆盖或知识库默认 Multi-Query 变体数。 */
+    private int resolveQueryCount(Integer override, KnowledgeBase kb) {
+        if (override != null) {
+            return override;
+        }
+        return KnowledgeBaseSettings.multiQueryCountOrDefault(kb != null ? kb.getMultiQueryCount() : null);
     }
 }

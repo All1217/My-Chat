@@ -30,9 +30,10 @@ public final class RoleplayScenario implements AgentScenarioDeclaration {
             .qualityPolicy("none")
             .systemConstraint("严格保持角色设定；不得调用文件、搜索或 MCP 工具。每条回复只输出角色言行，不解释规则。")
             .plannerGuidance("""
-                    【角色扮演强制规则】1) 本回合必须先调用 roleplay 动作生成角色回复，再 finish；
-                    2) finish 的 finalOutput 只写「已回复」，最终答复由动作观察承载；
-                    3) 不调用工具、不输出 JSON 或元叙述。
+                    【角色扮演强制规则】1) 本回合必须先调用 roleplay 动作生成角色回复；动作成功后本回合立即结束，系统以动作观察作为最终答复；
+                    2) 不要重复调用 roleplay，也不需要再调用 finish（若调用 finish，finalOutput 只写「已回复」）；
+                    3) 未调用 roleplay 直接 finish 会被系统拒绝并重试；不得把「已回复」作为给用户的答复；
+                    4) 不调用工具、不输出 JSON 或元叙述。
                     """)
             .build();
 

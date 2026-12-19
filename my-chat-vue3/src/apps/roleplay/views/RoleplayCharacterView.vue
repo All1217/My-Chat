@@ -22,6 +22,15 @@
       <section class="rp-panel">
         <h3>角色卡</h3>
         <div class="rp-field">
+          <label>当前篇章</label>
+          <div class="rp-tags">
+            <el-tag size="small" :type="currentArc === 'ALL' ? 'info' : 'primary'" effect="plain">
+              {{ arcLabel(currentArc) }}
+            </el-tag>
+            <span class="rp-arc-hint">新会话将从当前篇章开始；编辑可改，已有会话不回溯</span>
+          </div>
+        </div>
+        <div class="rp-field">
           <label>人设</label>
           <p>{{ card?.description }}</p>
         </div>
@@ -40,6 +49,26 @@
         <div v-if="card?.exampleDialogue" class="rp-field">
           <label>示例对话</label>
           <pre class="rp-pre">{{ card.exampleDialogue }}</pre>
+        </div>
+        <div class="rp-field">
+          <label>知识库</label>
+          <div v-if="knowledge.length" class="rp-tags">
+            <el-tag v-for="item in knowledge" :key="item.kbId" size="small" effect="plain">
+              {{ item.kbName }} · {{ arcLabel(item.arc) }} · #{{ item.priority }}
+            </el-tag>
+          </div>
+          <p v-else class="rp-kb-empty">未绑定知识库；角色只按角色卡对话。</p>
+          <el-button text type="primary" size="small" @click="edit">去编辑绑定</el-button>
+        </div>
+        <div class="rp-field">
+          <label>世界书</label>
+          <div v-if="lorebook.length" class="rp-tags">
+            <el-tag v-for="item in lorebook" :key="item.id" size="small" effect="plain">
+              {{ item.keys.join(' / ') }} · {{ arcLabel(item.arc) }}
+            </el-tag>
+          </div>
+          <p v-else class="rp-kb-empty">未配置世界书条目；关键词命中时才注入。</p>
+          <el-button text type="primary" size="small" @click="edit">去编辑世界书</el-button>
         </div>
         <el-button v-if="!card?.builtinKey" text type="danger" @click="archive">归档角色</el-button>
       </section>
@@ -76,27 +105,46 @@ import { onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { roleplayApi } from '@/apps/roleplay/api'
-import type { RoleplayCard, RoleplaySession } from '@/apps/roleplay/types'
+import type {
+  RoleplayCard,
+  RoleplayKnowledgeBinding,
+  RoleplayLorebookEntry,
+  RoleplaySession,
+} from '@/apps/roleplay/types'
 
 const route = useRoute()
 const router = useRouter()
 const card = ref<RoleplayCard | null>(null)
 const sessions = ref<RoleplaySession[]>([])
+const knowledge = ref<RoleplayKnowledgeBinding[]>([])
+const lorebook = ref<RoleplayLorebookEntry[]>([])
+const currentArc = ref('ALL')
 const loading = ref(false)
 const starting = ref(false)
 
 const characterId = () => String(route.params.characterId || '')
 
-/** 加载角色与会话。 */
+/** 篇章展示文案。 */
+function arcLabel(arc?: string) {
+  return !arc || arc === 'ALL' ? '通用' : arc
+}
+
+/** 加载角色、会话、当前篇章、知识库绑定与世界书。 */
 async function load() {
   loading.value = true
   try {
-    const [detail, list] = await Promise.all([
+    const [detail, list, bindings, lore, arc] = await Promise.all([
       roleplayApi.getCharacter(characterId()),
       roleplayApi.listSessions(characterId()),
+      roleplayApi.getCharacterKnowledge(characterId()).catch(() => []),
+      roleplayApi.listLorebook(characterId()).catch(() => []),
+      roleplayApi.getCharacterArc(characterId()).catch(() => ({ currentArc: 'ALL' })),
     ])
     card.value = detail
     sessions.value = list
+    knowledge.value = bindings.filter(item => item.enabled)
+    lorebook.value = lore.filter(item => item.enabled)
+    currentArc.value = arc?.currentArc || 'ALL'
   } catch (error) {
     ElMessage.error((error as Error).message)
   } finally {
@@ -248,6 +296,12 @@ onMounted(load)
   border-radius: 4px;
 }
 
+.rp-kb-empty {
+  margin: 0 0 4px !important;
+  color: #a19aad !important;
+  font-size: 12px !important;
+}
+
 .rp-pre {
   margin: 0;
   padding: 8px 10px;
@@ -263,6 +317,12 @@ onMounted(load)
   display: flex;
   flex-wrap: wrap;
   gap: 4px;
+}
+
+.rp-arc-hint {
+  color: #a19aad;
+  font-size: 12px;
+  line-height: 1.8;
 }
 
 .rp-session-list {

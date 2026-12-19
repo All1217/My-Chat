@@ -6,6 +6,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mychat.apps.roleplay.entity.po.RoleplayEvaluation;
 import com.mychat.apps.roleplay.entity.po.RoleplayEvaluationDimension;
+import com.mychat.apps.roleplay.entity.po.RoleplayEvent;
 import com.mychat.apps.roleplay.entity.vo.RoleplayEvaluationVO;
 import com.mychat.apps.roleplay.entity.vo.RoleplayMessageVO;
 import com.mychat.apps.roleplay.event.RoleplayEventService;
@@ -130,18 +131,136 @@ public class RoleplayEvaluationService {
                 fail(evaluation, "对话过短，至少完成一轮对话后再评估");
                 return;
             }
+            // 本会话检索/世界书设定：进 prompt，也用于校验 evidence.chunkId
+            List<KnowledgeRef> refs = collectKnowledgeRefs(sessionId);
             String raw = chatClient.prompt()
                     .system(systemPrompt())
-                    .user(userPrompt(sessionId, transcript))
+                    .user(userPrompt(sessionId, transcript, refs))
                     .call()
                     .content();
             RoleplayEvaluationPayload payload = repairService.parseOrRepair(
                     raw, RoleplayEvaluationPayload.class, RoleplayRubric.schemaRules());
-            persist(evaluation, sessionId, payload, transcript);
+            persist(evaluation, sessionId, payload, transcript, refs);
         } catch (Exception exception) {
             log.warn("角色扮演评估失败 sessionId={}: {}", sessionId, exception.getMessage());
             fail(evaluation, exception.getMessage());
         }
+    }
+
+    /** 本会话检索/世界书设定引用：chunkId 或 lore:entryId → 来源文件名/正文。 */
+    public record KnowledgeRef(String chunkId, String filename, String text) {
+    }
+
+    /** 从事件账本汇总本会话知识引用；解析失败/无事件返回空列表。 */
+    public List<KnowledgeRef> collectKnowledgeRefs(String sessionId) {
+        List<KnowledgeRef> refs = new ArrayList<>();
+        Map<String, Boolean> seen = new LinkedHashMap<>();
+        try {
+            List<RoleplayEvent> events = eventService.list(sessionId);
+            if (events == null) {
+                return refs;
+            }
+            for (RoleplayEvent event : events) {
+                if (event == null) {
+                    continue;
+                }
+                if (RoleplayEventService.KNOWLEDGE_RETRIEVED.equals(event.getEventType())) {
+                    appendKnowledgeHits(event.getPayload(), refs, seen);
+                } else if (RoleplayEventService.LORE_TRIGGERED.equals(event.getEventType())) {
+                    appendLoreEntries(event.getPayload(), refs, seen);
+                }
+            }
+        } catch (Exception exception) {
+            log.warn("读取会话知识引用失败 sessionId={}: {}", sessionId, exception.getMessage());
+        }
+        return refs;
+    }
+
+    /** 解析 KNOWLEDGE_RETRIEVED payload 的 hits；key 为 chunkId。 */
+    @SuppressWarnings("unchecked")
+    private void appendKnowledgeHits(String payloadJson, List<KnowledgeRef> refs,
+                                     Map<String, Boolean> seen) {
+        try {
+            Map<String, Object> payload = objectMapper.readValue(
+                    payloadJson == null || payloadJson.isBlank() ? "{}" : payloadJson,
+                    new TypeReference<Map<String, Object>>() {
+                    });
+            Object hitsValue = payload.get("hits");
+            if (!(hitsValue instanceof List<?> hits)) {
+                return;
+            }
+            for (Object item : hits) {
+                if (!(item instanceof Map<?, ?> hit)) {
+                    continue;
+                }
+                String chunkId = textOf(hit.get("chunkId"));
+                if (!StringUtils.hasText(chunkId) || seen.putIfAbsent(chunkId, Boolean.TRUE) != null) {
+                    continue;
+                }
+                refs.add(new KnowledgeRef(chunkId, textOf(hit.get("filename")),
+                        truncate(textOf(hit.get("text")), 1200)));
+            }
+        } catch (Exception exception) {
+            log.debug("解析 KNOWLEDGE_RETRIEVED payload 失败: {}", exception.getMessage());
+        }
+    }
+
+    /** 解析 LORE_TRIGGERED payload 的 entries；key 为 lore:entryId。 */
+    @SuppressWarnings("unchecked")
+    private void appendLoreEntries(String payloadJson, List<KnowledgeRef> refs,
+                                   Map<String, Boolean> seen) {
+        try {
+            Map<String, Object> payload = objectMapper.readValue(
+                    payloadJson == null || payloadJson.isBlank() ? "{}" : payloadJson,
+                    new TypeReference<Map<String, Object>>() {
+                    });
+            Object entriesValue = payload.get("entries");
+            if (!(entriesValue instanceof List<?> entries)) {
+                return;
+            }
+            for (Object item : entries) {
+                if (!(item instanceof Map<?, ?> entry)) {
+                    continue;
+                }
+                String id = textOf(entry.get("id"));
+                if (!StringUtils.hasText(id)) {
+                    continue;
+                }
+                String key = "lore:" + id;
+                if (seen.putIfAbsent(key, Boolean.TRUE) != null) {
+                    continue;
+                }
+                String keys = keysText(entry.get("keys"));
+                String filename = StringUtils.hasText(keys) ? "世界书（" + keys + "）" : "世界书";
+                refs.add(new KnowledgeRef(key, filename,
+                        truncate(textOf(entry.get("content")), 1200)));
+            }
+        } catch (Exception exception) {
+            log.debug("解析 LORE_TRIGGERED payload 失败: {}", exception.getMessage());
+        }
+    }
+
+    /** 安全转文本。 */
+    private String textOf(Object value) {
+        return value == null ? "" : String.valueOf(value).trim();
+    }
+
+    /** 世界书关键词数组转文本。 */
+    private String keysText(Object value) {
+        if (value instanceof List<?> list) {
+            return list.stream().map(this::textOf).filter(StringUtils::hasText)
+                    .reduce((a, b) -> a + "、" + b).orElse("");
+        }
+        return textOf(value);
+    }
+
+    /** 去重后的引用映射：key → filename，供 verifier 校验 chunkId。 */
+    private Map<String, String> refsByChunk(List<KnowledgeRef> refs) {
+        Map<String, String> map = new LinkedHashMap<>();
+        for (KnowledgeRef ref : refs) {
+            map.put(ref.chunkId(), ref.filename() == null ? "" : ref.filename());
+        }
+        return map;
     }
 
     /** 最新评估；无记录返回 null。 */
@@ -163,16 +282,20 @@ public class RoleplayEvaluationService {
         return evaluationMapper.selectOne(query);
     }
 
-    /** 写入维度行与总分。 */
+    /** 写入维度行与总分；知识接地按 chunkId 校验并产出 flags。 */
     private void persist(RoleplayEvaluation evaluation, String sessionId,
-                         RoleplayEvaluationPayload payload, List<RoleplayMessageVO> transcript) {
+                         RoleplayEvaluationPayload payload, List<RoleplayMessageVO> transcript,
+                         List<KnowledgeRef> refs) {
         Map<String, RoleplayEvidenceVerifier.DimensionCheck> checks =
-                evidenceVerifier.verify(payload, transcript);
+                evidenceVerifier.verify(payload, transcript, refsByChunk(refs));
         Map<String, Integer> scores = new LinkedHashMap<>();
         List<String> flags = new ArrayList<>(payload.flags() == null ? List.of() : payload.flags());
         int guardHits = eventService.countGuardrail(sessionId);
         if (guardHits > 0) {
             flags.add("GUARDRAIL_HIT");
+        }
+        if (refs == null || refs.isEmpty()) {
+            flags.add("NO_KNOWLEDGE_CONTEXT");
         }
 
         for (String key : RoleplayRubric.keys()) {
@@ -201,6 +324,23 @@ public class RoleplayEvaluationService {
             row.setVerified(verified);
             dimensionMapper.insert(row);
         }
+        if (scores.getOrDefault("knowledge_grounding", 5) <= 2) {
+            flags.add("LOW_GROUNDING");
+        }
+        boolean unverifiedKnowledgeRef = checks.values().stream()
+                .flatMap(check -> check.evidence().stream())
+                .anyMatch(item -> Boolean.FALSE.equals(item.knowledgeVerified()));
+        if (unverifiedKnowledgeRef) {
+            flags.add("UNVERIFIED_KNOWLEDGE_REF");
+        }
+        // 带 chunkId 的引用原句未在消息中命中：即使 chunk 存在也单独标记，配合接地维不通过
+        RoleplayEvidenceVerifier.DimensionCheck groundingCheck = checks.get("knowledge_grounding");
+        boolean unverifiedKnowledgeEvidence = groundingCheck != null
+                && groundingCheck.evidence().stream()
+                .anyMatch(item -> item.chunkId() != null && !item.verified());
+        if (unverifiedKnowledgeEvidence) {
+            flags.add("UNVERIFIED_KNOWLEDGE_EVIDENCE");
+        }
 
         int total = scores.values().stream().mapToInt(Integer::intValue).sum();
         BigDecimal average = BigDecimal.valueOf(total)
@@ -227,6 +367,9 @@ public class RoleplayEvaluationService {
                 row.put("role", item.role());
                 row.put("quote", item.quote());
                 row.put("verified", item.verified());
+                row.put("chunkId", item.chunkId());
+                row.put("filename", item.filename());
+                row.put("knowledgeVerified", item.knowledgeVerified());
                 rows.add(row);
             }
         } else if (dimension != null && dimension.evidence() != null) {
@@ -236,6 +379,9 @@ public class RoleplayEvaluationService {
                 row.put("role", item.role());
                 row.put("quote", item.quote());
                 row.put("verified", false);
+                row.put("chunkId", item.chunkId());
+                row.put("filename", item.filename());
+                row.put("knowledgeVerified", null);
                 rows.add(row);
             }
         }
@@ -305,11 +451,17 @@ public class RoleplayEvaluationService {
                     });
             List<RoleplayEvaluationVO.EvidenceVO> result = new ArrayList<>();
             for (Map<String, Object> row : rows) {
+                Object knowledgeValue = row.get("knowledgeVerified");
+                Boolean knowledgeVerified = knowledgeValue == null
+                        ? null : Boolean.TRUE.equals(knowledgeValue);
                 result.add(new RoleplayEvaluationVO.EvidenceVO(
                         intValue(row.get("messageIndex")),
                         String.valueOf(row.getOrDefault("role", "")),
                         String.valueOf(row.getOrDefault("quote", "")),
-                        Boolean.TRUE.equals(row.get("verified"))));
+                        Boolean.TRUE.equals(row.get("verified")),
+                        row.get("chunkId") == null ? null : String.valueOf(row.get("chunkId")),
+                        row.get("filename") == null ? null : String.valueOf(row.get("filename")),
+                        knowledgeVerified));
             }
             return result;
         } catch (Exception exception) {
@@ -328,17 +480,20 @@ public class RoleplayEvaluationService {
         }
     }
 
-    /** 系统提示：只输出 JSON，先证据后评分。 */
+    /** 系统提示：只输出 JSON，先证据后评分；知识接地只引用本会话检索到的设定。 */
     private String systemPrompt() {
         return """
                 你是角色扮演会话评审。只输出一个 JSON 对象，不要 Markdown 代码块，不要解释。
                 评分 1–5 分，严格使用给定锚点；evidence.quote 必须是对应 #messageIndex 中逐字出现的原句，
                 不得改写、不得编造；先抄证据，再给分。
+                knowledge_grounding 判断角色是否用对设定、是否编造或越界；其 evidence 只能引用
+                【本会话检索到的设定】中出现的 chunkId / lore:条目ID，没有就留空，不得编造。
                 """ + "\n" + RoleplayRubric.promptSection();
     }
 
-    /** 用户提示：卡快照 + 编号 transcript + schema。 */
-    private String userPrompt(String sessionId, List<RoleplayMessageVO> transcript) {
+    /** 用户提示：卡快照 + 编号 transcript + 本会话检索设定 + schema。 */
+    private String userPrompt(String sessionId, List<RoleplayMessageVO> transcript,
+                              List<KnowledgeRef> refs) {
         StringBuilder text = new StringBuilder("【角色卡】\n");
         text.append(cardText(sessionId)).append("\n\n【会话记录】\n");
         // 只取最近 40 条，避免长会话把评估上下文撑爆；messageIndex 保留原始序号，证据仍可回查
@@ -348,8 +503,31 @@ public class RoleplayEvaluationService {
             text.append('#').append(message.index()).append(" [").append(message.role()).append("] ")
                     .append(message.text()).append('\n');
         }
+        text.append("\n【本会话检索到的设定】\n");
+        if (refs == null || refs.isEmpty()) {
+            text.append("（本会话无检索/世界书设定）\n");
+        } else {
+            int budget = 4000;
+            for (KnowledgeRef ref : refs) {
+                String line = "- " + ref.chunkId() + " | " + (ref.filename() == null ? "" : ref.filename())
+                        + " | " + truncate(ref.text(), 400) + "\n";
+                if (line.length() > budget) {
+                    break;
+                }
+                text.append(line);
+                budget -= line.length();
+            }
+        }
         text.append("\n【输出 schema】\n").append(RoleplayRubric.schemaRules());
         return text.toString();
+    }
+
+    /** 安全截断。 */
+    private String truncate(String value, int max) {
+        if (value == null) {
+            return "";
+        }
+        return value.length() <= max ? value : value.substring(0, max);
     }
 
     /** 从会话快照取人设字段，避免评估被后续改卡污染。 */

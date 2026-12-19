@@ -3,7 +3,10 @@
     <div class="rp-review-head">
       <div>
         <h2>复盘</h2>
-        <p>{{ detail?.session.title }} · {{ detail?.session.characterName }}</p>
+        <p>
+          {{ detail?.session.title }} · {{ detail?.session.characterName }}
+          <span v-if="sessionArc"> · 篇章：{{ arcLabel(sessionArc.storyArc) }}</span>
+        </p>
       </div>
       <div class="rp-review-actions">
         <el-button @click="backCharacter">返回角色</el-button>
@@ -47,7 +50,7 @@
       </section>
 
       <section class="rp-panel">
-        <h3>三维评分</h3>
+        <h3>四维评分</h3>
         <div v-for="dimension in evaluation.dimensions" :key="dimension.key" class="rp-dimension">
           <div class="rp-dimension-head">
             <span>{{ dimension.name }}</span>
@@ -56,11 +59,26 @@
           <el-progress :percentage="dimension.score * 20" :show-text="false" :stroke-width="7" />
           <p class="rp-dimension-comment">{{ dimension.comment || '（无点评）' }}</p>
           <div class="rp-evidence">
-            <div v-for="(evidence, index) in dimension.evidence" :key="index" class="rp-evidence-row">
-              <el-tag size="small" :type="evidence.verified ? 'success' : 'info'">
-                {{ evidence.verified ? '原文' : '未校验' }}
-              </el-tag>
-              <span class="rp-evidence-quote">“{{ evidence.quote }}”</span>
+            <div v-for="(evidence, index) in dimension.evidence" :key="index" class="rp-evidence-item">
+              <div class="rp-evidence-row">
+                <el-tag size="small" :type="evidence.verified ? 'success' : 'info'">
+                  {{ evidence.verified ? '原文' : '未校验' }}
+                </el-tag>
+                <span class="rp-evidence-quote">“{{ evidence.quote }}”</span>
+              </div>
+              <div
+                v-if="evidence.filename || evidence.chunkId || evidence.knowledgeVerified != null"
+                class="rp-evidence-source"
+              >
+                <span v-if="evidence.filename">{{ evidence.filename }}</span>
+                <code v-if="evidence.chunkId">{{ evidence.chunkId }}</code>
+                <el-tag v-if="evidence.knowledgeVerified === false" size="small" type="danger">
+                  设定引用未校验
+                </el-tag>
+                <el-tag v-else-if="evidence.knowledgeVerified === true" size="small" type="success">
+                  设定已校验
+                </el-tag>
+              </div>
             </div>
           </div>
           <el-tag v-if="!dimension.verified" size="small" type="warning">证据不足</el-tag>
@@ -72,6 +90,21 @@
         <div v-for="message in messages" :key="message.index" class="rp-message" :class="message.role.toLowerCase()">
           <span class="rp-message-role">{{ message.role === 'USER' ? '你' : detail?.card.name }}</span>
           <p>{{ message.text }}</p>
+        </div>
+      </section>
+
+      <section class="rp-panel rp-refs">
+        <h3>本会话参考设定</h3>
+        <el-empty v-if="referenceItems.length === 0" description="本会话未检索/触发知识库或世界书设定" />
+        <div v-else class="rp-ref-list">
+          <div v-for="item in referenceItems" :key="item.ref" class="rp-ref-row">
+            <div class="rp-ref-meta">
+              <el-tag size="small" effect="plain">{{ item.source }}</el-tag>
+              <code>{{ item.ref }}</code>
+              <span v-if="item.meta">{{ item.meta }}</span>
+            </div>
+            <div class="rp-ref-text">{{ item.text }}</div>
+          </div>
         </div>
       </section>
     </div>
@@ -87,33 +120,91 @@ import { ElMessage } from 'element-plus'
 import { roleplayApi } from '@/apps/roleplay/api'
 import type {
   RoleplayEvaluation,
+  RoleplayEventSummary,
   RoleplayMessage,
+  RoleplaySessionArc,
   RoleplaySessionDetail,
 } from '@/apps/roleplay/types'
+
+interface ReferenceItem {
+  ref: string
+  source: string
+  text: string
+  meta?: string
+}
 
 const route = useRoute()
 const router = useRouter()
 const detail = ref<RoleplaySessionDetail | null>(null)
 const evaluation = ref<RoleplayEvaluation | null>(null)
 const messages = ref<RoleplayMessage[]>([])
+const events = ref<RoleplayEventSummary[]>([])
+const sessionArc = ref<RoleplaySessionArc | null>(null)
 const loading = ref(false)
 const rerunning = ref(false)
 let timer: number | null = null
 
 const sessionId = computed(() => String(route.params.sessionId || ''))
 
-/** 加载详情、消息与评估。 */
+/** 篇章展示文案。 */
+function arcLabel(arc?: string) {
+  return !arc || arc === 'ALL' ? '通用' : arc
+}
+
+/** 从事件账本提取本会话参考设定（知识库命中 + 世界书触发）。 */
+const referenceItems = computed<ReferenceItem[]>(() => {
+  const result: ReferenceItem[] = []
+  for (const event of events.value) {
+    const payload = (event.payload || {}) as Record<string, unknown>
+    if (event.type === 'KNOWLEDGE_RETRIEVED') {
+      const hits = Array.isArray(payload.hits) ? payload.hits : []
+      for (const raw of hits) {
+        const hit = raw as Record<string, unknown>
+        const chunkId = String(hit.chunkId || '')
+        if (!chunkId) continue
+        const score = hit.rerankScore ?? hit.score
+        result.push({
+          ref: chunkId,
+          source: String(hit.filename || '知识库'),
+          text: String(hit.text || hit.summary || ''),
+          meta: score != null ? `分数 ${Number(score).toFixed(2)}` : undefined,
+        })
+      }
+    }
+    if (event.type === 'LORE_TRIGGERED') {
+      const entries = Array.isArray(payload.entries) ? payload.entries : []
+      for (const raw of entries) {
+        const entry = raw as Record<string, unknown>
+        const id = String(entry.id || '')
+        if (!id) continue
+        const keys = Array.isArray(entry.keys) ? entry.keys.map(String) : []
+        result.push({
+          ref: `lore:${id}`,
+          source: keys.length ? `世界书（${keys.join('、')}）` : '世界书',
+          text: String(entry.content || ''),
+        })
+      }
+    }
+  }
+  return result
+})
+
+/** 加载详情、消息、评估与事件账本。 */
 async function load() {
   loading.value = true
   try {
-    const [session, rows, evalResult] = await Promise.all([
+    const [session, rows, evalResult, eventRows, arc] = await Promise.all([
       roleplayApi.getSession(sessionId.value),
       roleplayApi.messages(sessionId.value),
       roleplayApi.evaluation(sessionId.value),
+      roleplayApi.events(sessionId.value).catch(() => []),
+      roleplayApi.getSessionArc(sessionId.value).catch(() => null),
     ])
     detail.value = session
     messages.value = rows
     evaluation.value = evalResult
+    events.value = eventRows
+    sessionArc.value = arc
     schedulePoll()
   } catch (error) {
     ElMessage.error((error as Error).message)
@@ -330,6 +421,54 @@ onUnmounted(clearTimer)
   padding: 4px 8px;
   background: #faf8ff;
   border-radius: 4px;
+}
+
+.rp-evidence-item {
+  margin-bottom: 6px;
+}
+
+.rp-evidence-source {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin: 4px 0 0 44px;
+  color: #6b6578;
+  font-size: 11px;
+}
+
+.rp-refs {
+  grid-column: 1 / -1;
+}
+
+.rp-ref-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.rp-ref-row {
+  padding: 8px 10px;
+  background: #faf8ff;
+  border: 1px solid #eeeaf6;
+  border-radius: 8px;
+}
+
+.rp-ref-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  color: #8a8498;
+  font-size: 11px;
+}
+
+.rp-ref-text {
+  margin-top: 4px;
+  color: #4d475a;
+  font-size: 12px;
+  line-height: 1.55;
+  white-space: pre-wrap;
 }
 
 .rp-transcript {

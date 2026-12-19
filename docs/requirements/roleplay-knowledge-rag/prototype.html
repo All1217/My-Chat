@@ -1,0 +1,456 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>原型 · 角色扮演知识库、世界书与接地评估（3 轮 P0）</title>
+<!--
+  一次性验证物，不合并：仅用于对齐交互与视觉方向，不进入生产代码，不随需求合入主分支。
+  生产实现沿用 Element Plus 与现有角色扮演页面（RoleplayLayout / 紫色主题），本文件只做布局与信息层级验证。
+-->
+<style>
+  :root {
+    --fg:#1f2328; --muted:#59636e; --line:#d1d9e0; --soft:#f6f8fa;
+    --accent:#0969da; --warn:#9a6700; --warn-bg:#fff8c5;
+    --rp:#6d3bd4; --rp-soft:#f3ecff; --ok:#1a7f37; --ok-bg:#dafbe1;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 24px; background: var(--soft); color: var(--fg);
+    font: 14px/1.6 -apple-system, "Segoe UI", "Microsoft YaHei", "PingFang SC", sans-serif;
+  }
+  .banner {
+    max-width: 1120px; margin: 0 auto 20px; padding: 10px 16px; border-radius: 8px;
+    background: var(--warn-bg); color: var(--warn); border: 1px solid #d4a72c;
+    font-weight: 600;
+  }
+  .meta { max-width: 1120px; margin: 0 auto 24px; color: var(--muted); font-size: 13px; }
+  .meta strong { color: var(--fg); }
+  h1 { font-size: 22px; margin: 0 0 6px; }
+  h2 { font-size: 16px; margin: 0 0 10px; }
+  h3 { font-size: 14px; margin: 14px 0 6px; }
+  .screen {
+    max-width: 1120px; margin: 0 auto 24px; background: #fff;
+    border: 1px solid var(--line); border-radius: 10px; overflow: hidden;
+  }
+  .screen > header {
+    padding: 10px 16px; background: var(--soft); border-bottom: 1px solid var(--line);
+    font-size: 12px; color: var(--muted);
+  }
+  .screen > .body { padding: 20px; }
+  .ph {
+    border: 1px dashed #b6c2cf; border-radius: 6px; padding: 14px;
+    color: var(--muted); background: #fbfcfd; margin: 8px 0; font-size: 13px;
+  }
+  .row { display: flex; gap: 12px; flex-wrap: wrap; }
+  .row > * { flex: 1 1 0; min-width: 180px; }
+  .btn {
+    display: inline-block; padding: 7px 14px; border-radius: 6px; background: var(--accent);
+    color: #fff; font-size: 13px; cursor: pointer; border: 0; font: inherit;
+  }
+  .btn.rp { background: var(--rp); }
+  .btn.ghost { background: #fff; color: var(--fg); border: 1px solid var(--line); }
+  .btn.sm { padding: 4px 9px; font-size: 12px; }
+  .tag { display: inline-block; padding: 1px 7px; border-radius: 999px; background: #ddf4ff; color: var(--accent); font-size: 12px; }
+  .tag.rp { background: var(--rp-soft); color: var(--rp); }
+  .tag.ok { background: var(--ok-bg); color: var(--ok); }
+  .tag.warn { background: var(--warn-bg); color: var(--warn); }
+  table { width: 100%; border-collapse: collapse; margin: 10px 0; font-size: 13px; }
+  th, td { border: 1px solid var(--line); padding: 7px 9px; text-align: left; vertical-align: top; }
+  th { background: var(--soft); }
+  ul { margin: 8px 0; padding-left: 22px; }
+  code { background: var(--soft); padding: 1px 5px; border-radius: 4px; }
+  .note { border-left: 3px solid var(--accent); padding: 8px 12px; background: #ddf4ff; border-radius: 0 6px 6px 0; margin: 12px 0; }
+  .warnbox { border-left: 3px solid var(--warn); padding: 8px 12px; background: var(--warn-bg); border-radius: 0 6px 6px 0; margin: 12px 0; font-size: 13px; }
+  .rp-shell { background: #f6f4fb; border-radius: 8px; padding: 14px; }
+  .rp-header { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 10px; background: #fff; border: 1px solid #e8e4f1; border-radius: 8px; margin-bottom: 12px; }
+  .rp-title { font-weight: 700; color: var(--rp); }
+  .rp-nav { color: var(--muted); font-size: 12px; }
+  .kb-row { display: flex; align-items: center; gap: 10px; padding: 9px 10px; border: 1px solid #e8e4f1; border-radius: 8px; background: #fff; margin-bottom: 7px; }
+  .kb-row .grow { flex: 1; min-width: 0; }
+  .kb-name { font-weight: 600; }
+  .kb-meta { color: var(--muted); font-size: 12px; }
+  .chat { background: #fff; border: 1px solid #e8e4f1; border-radius: 8px; overflow: hidden; }
+  .msg { padding: 10px 14px; border-bottom: 1px dashed #eeeaf6; }
+  .msg:last-child { border-bottom: 0; }
+  .msg .who { font-size: 11px; font-weight: 700; color: var(--rp); margin-bottom: 3px; }
+  .msg.user .who { color: var(--accent); }
+  .msg .text { font-size: 13px; white-space: pre-wrap; }
+  .cites { margin-top: 8px; padding: 8px 10px; background: #faf8ff; border: 1px solid #e8e4f1; border-radius: 6px; font-size: 12px; }
+  .cite { display: inline-flex; align-items: center; gap: 6px; padding: 3px 8px; margin: 3px 4px 0 0; background: #fff; border: 1px solid #ddd6ea; border-radius: 999px; }
+  .cite .file { font-weight: 600; }
+  .composer { display: flex; gap: 8px; padding: 10px 14px; background: #fbfaff; }
+  .composer .input { flex: 1; padding: 8px 10px; border: 1px solid #ddd6ea; border-radius: 8px; color: var(--muted); }
+  .panel { border: 1px solid #e8e4f1; border-radius: 8px; padding: 12px; background: #fff; }
+  .dim { margin-bottom: 10px; }
+  .dim-head { display: flex; justify-content: space-between; font-size: 13px; font-weight: 600; }
+  .bar { height: 7px; background: #eeeaf6; border-radius: 999px; overflow: hidden; margin: 4px 0; }
+  .bar > i { display: block; height: 100%; background: var(--rp); }
+  .ev { padding: 6px 8px; background: #faf8ff; border-radius: 6px; font-size: 12px; margin-top: 5px; }
+  .steps { display: flex; gap: 8px; margin-bottom: 12px; }
+  .step { flex: 1; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; font-size: 12px; color: var(--muted); background: #fff; }
+  .step.active { border-color: var(--rp); color: var(--rp); background: var(--rp-soft); font-weight: 600; }
+  .filelist { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+  .file { padding: 4px 8px; border: 1px solid var(--line); border-radius: 6px; background: #fff; font-size: 12px; }
+  .field { margin-bottom: 9px; }
+  .field label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 3px; }
+  .field .fake-input { border: 1px solid var(--line); border-radius: 6px; padding: 7px 9px; font-size: 13px; background: #fff; color: var(--fg); }
+  .split { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  @media (max-width: 760px) { .split { grid-template-columns: 1fr; } }
+  @media print { body { background: #fff; } .banner { border-width: 2px; } }
+</style>
+</head>
+<body>
+
+<div class="banner">一次性验证物，不合并 —— 仅用于对齐交互与视觉方向，不进入生产代码，不随需求合入主分支。</div>
+
+<div class="meta">
+  <h1>角色扮演知识库、世界书与接地评估 · 页面原型</h1>
+  <div>
+    <strong>要验证的问题：</strong>① 角色编辑页把“知识库绑定 / 世界书”放进去后信息层级是否清楚；② 会话中“参考设定”引用是否不干扰沉浸对话；③ 复盘页第 4 维与引用证据是否一眼可读；④ 创作工作台“上传 → 草稿 → 审校 → 保存”是否少于 3 步。<br>
+    <strong>关联需求文档：</strong>requirements.html ｜ <strong>关联计划：</strong>plan.md ｜ <strong>日期：</strong>2026-12-19
+  </div>
+</div>
+
+<section class="screen">
+  <header>页面清单</header>
+  <div class="body">
+    <table>
+      <thead><tr><th>页面</th><th>入口</th><th>轮次</th><th>要验证的交互</th></tr></thead>
+      <tbody>
+        <tr><td>角色编辑 · 知识库绑定</td><td>角色详情 → 编辑 → 知识库区块</td><td>R1</td><td>多选、排序、清空、未建库引导</td></tr>
+        <tr><td>会话页 · 参考设定</td><td>角色详情 → 开始新会话</td><td>R1</td><td>引用面板折叠/展开、不打断对话</td></tr>
+        <tr><td>会话页 · 会话级覆盖弹窗</td><td>会话头部「知识库」</td><td>R1</td><td>跟随角色 / 本次覆盖 / 清空回退</td></tr>
+        <tr><td>角色编辑 · 世界书</td><td>角色详情 → 编辑 → 世界书区块</td><td>R2</td><td>条目列表、新增/编辑、启用/禁用、优先级</td></tr>
+        <tr><td>复盘 · 接地评估</td><td>结束会话 → 复盘</td><td>R2</td><td>4 维评分、接地证据、参考设定列表</td></tr>
+        <tr><td>角色创作工作台</td><td>角色库 → 从资料创建角色</td><td>R3</td><td>上传、进度、草稿编辑、保存</td></tr>
+      </tbody>
+    </table>
+    <div class="note">只画关键页面与关键状态。生产页面沿用 Element Plus 与现有角色扮演紫色主题；本原型不接真实接口。</div>
+  </div>
+</section>
+
+<!-- R1: 角色编辑 - 知识库绑定 -->
+<section class="screen">
+  <header>R1 · 角色编辑 · 知识库绑定 <span class="tag rp">表单</span></header>
+  <div class="body">
+    <div class="rp-shell">
+      <div class="rp-header">
+        <div><span class="rp-title">角色编辑</span> <span class="rp-nav">/ 林小满</span></div>
+        <div><button class="btn ghost" type="button">取消</button> <button class="btn rp" type="button">保存角色</button></div>
+      </div>
+
+      <div class="split">
+        <div class="panel">
+          <h2>基础信息</h2>
+          <div class="field"><label>角色名 *</label><div class="fake-input">林小满</div></div>
+          <div class="field"><label>一句话简介</label><div class="fake-input">坐在你旁边的同学，话不多但很会接话</div></div>
+          <div class="field"><label>人设 *</label><div class="fake-input">17 岁，高二（3）班学生……（略）</div></div>
+          <div class="field"><label>开场白 *</label><div class="fake-input">（她把笔帽扣上，侧过头看了你一眼）你今天话很少。</div></div>
+        </div>
+
+        <div class="panel">
+          <h2>知识库 <span class="tag rp">R1</span></h2>
+          <p class="kb-meta">角色对话时按顺序检索这些知识库；引用会显示在会话页。会话内可临时覆盖。</p>
+
+          <div class="kb-row">
+            <input type="checkbox" checked aria-label="选择同学设定集">
+            <div class="grow">
+              <div class="kb-name">同学设定集</div>
+              <div class="kb-meta">3 个文档 · 已就绪 · 混合检索 + 精排</div>
+            </div>
+            <span class="tag">#1</span>
+            <button class="btn ghost sm" type="button" disabled>上移</button>
+            <button class="btn ghost sm" type="button">下移</button>
+          </div>
+
+          <div class="kb-row">
+            <input type="checkbox" checked aria-label="选择校园规则">
+            <div class="grow">
+              <div class="kb-name">校园规则</div>
+              <div class="kb-meta">1 个文档 · 已就绪 · 纯向量</div>
+            </div>
+            <span class="tag">#2</span>
+            <button class="btn ghost sm" type="button">上移</button>
+            <button class="btn ghost sm" type="button" disabled>下移</button>
+          </div>
+
+          <div class="kb-row">
+            <input type="checkbox" aria-label="选择待选知识库">
+            <div class="grow">
+              <div class="kb-name">未选中的资料库</div>
+              <div class="kb-meta">2 个文档 · 已就绪</div>
+            </div>
+            <span class="tag">可选</span>
+          </div>
+
+          <p style="margin-top:12px"><button class="btn ghost sm" type="button">清空绑定</button> <button class="btn rp sm" type="button">保存知识库绑定</button></p>
+          <div class="warnbox">还没有知识库？<a href="#">去知识库管理创建</a>，上传资料并等待「已就绪」后再回来绑定。</div>
+        </div>
+      </div>
+
+      <div class="ph" style="margin-top:12px">空态：未绑定任何知识库 → 显示“未绑定，角色仅按角色卡对话”+「去知识库管理」。异常态：知识库已被删除 → 红字“知识库不存在”并允许移除该行后保存。</div>
+    </div>
+  </div>
+</section>
+
+<!-- R1: 会话页 - 参考设定 -->
+<section class="screen">
+  <header>R1 · 会话页 · 参考设定 <span class="tag rp">对话</span></header>
+  <div class="body">
+    <div class="rp-shell">
+      <div class="rp-header">
+        <div>
+          <div><span class="rp-title">《林小满》· #2</span> <span class="rp-nav">林小满 · 2 轮 · 知识库 2 个</span></div>
+        </div>
+        <div>
+          <button class="btn ghost sm" type="button">知识库</button>
+          <button class="btn ghost sm" type="button">结束并评估</button>
+        </div>
+      </div>
+
+      <div class="chat">
+        <div class="msg assistant">
+          <div class="who">林小满</div>
+          <div class="text">（她把笔帽扣上，侧过头看了你一眼）你今天话很少。是卷子太难，还是不想说？</div>
+        </div>
+        <div class="msg user">
+          <div class="who">你</div>
+          <div class="text">月刃到底是谁的？我有点记不清了。</div>
+        </div>
+        <div class="msg assistant">
+          <div class="who">林小满</div>
+          <div class="text">（她低头想了一下，用笔尖点了点草稿纸）月刃啊……是沈照的旧剑，剑穗是褪色的青绳。你连这个都忘了？</div>
+          <div class="cites">
+            <span class="tag rp">参考设定 2</span>
+            <span class="cite"><span class="file">同学设定集</span> · 片段 #3 · 0.82</span>
+            <span class="cite"><span class="file">校园规则</span> · 片段 #1 · 0.71</span>
+            <div style="margin-top:6px;color:var(--muted)">展开摘录 ▾：“沈照，二十七岁，江湖人称‘照夜’……佩一柄旧剑，剑穗是褪色的青绳。”</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="composer">
+        <div class="input">以你的身份说点什么……</div>
+        <button class="btn rp" type="button">发送</button>
+      </div>
+
+      <div class="ph" style="margin-top:10px">交互：引用面板默认折叠为「参考设定 (n)」一行；点击展开文件名 + 摘录 + 分数。无命中/检索失败时不显示引用条，不弹错误；新一轮开始时清空上一轮引用。移动端引用面板在消息下方，不固定悬浮。</div>
+    </div>
+  </div>
+</section>
+
+<!-- R1: 会话级覆盖弹窗 -->
+<section class="screen">
+  <header>R1 · 会话页 · 会话级知识库覆盖 <span class="tag">弹窗</span></header>
+  <div class="body">
+    <div class="panel" style="max-width:560px">
+      <h2>本次会话的知识库</h2>
+      <p class="kb-meta">默认跟随角色绑定；勾选后用本次会话的绑定覆盖，清空后回退角色绑定。</p>
+      <div class="kb-row">
+        <input type="radio" name="kb-mode" checked> <div class="grow"><div class="kb-name">跟随角色（当前 2 个）</div><div class="kb-meta">同学设定集、校园规则</div></div>
+      </div>
+      <div class="kb-row">
+        <input type="radio" name="kb-mode"> <div class="grow"><div class="kb-name">本次会话覆盖</div><div class="kb-meta">仅本次会话生效，不影响角色默认绑定</div></div>
+      </div>
+      <div class="kb-row"><input type="checkbox" checked> <div class="grow"><div class="kb-name">同学设定集</div><div class="kb-meta">#1</div></div></div>
+      <div class="kb-row"><input type="checkbox"> <div class="grow"><div class="kb-name">校园规则</div><div class="kb-meta">#2</div></div></div>
+      <p style="margin-top:12px"><button class="btn ghost" type="button">取消</button> <button class="btn rp" type="button">保存</button></p>
+      <div class="warnbox">清空覆盖后，下一次对话回退到角色绑定；会话已结束时仍可查看历史引用，但不再检索。</div>
+    </div>
+  </div>
+</section>
+
+<!-- R2: 世界书 -->
+<section class="screen">
+  <header>R2 · 角色编辑 · 世界书 <span class="tag rp">列表 + 弹窗</span></header>
+  <div class="body">
+    <div class="rp-shell">
+      <div class="rp-header">
+        <div><span class="rp-title">角色编辑</span> <span class="rp-nav">/ 林小满 / 世界书</span></div>
+        <div><button class="btn ghost" type="button">返回角色</button> <button class="btn rp" type="button">新增条目</button></div>
+      </div>
+
+      <div class="panel">
+        <h2>世界书条目 <span class="tag">关键词触发</span> <span class="tag">最多 4 条 / 3000 字</span></h2>
+        <table>
+          <thead><tr><th>启用</th><th>关键词</th><th>内容摘要</th><th>优先级</th><th>位置</th><th>操作</th></tr></thead>
+          <tbody>
+            <tr><td><input type="checkbox" checked></td><td><code>月刃</code> <code>银月</code></td><td>沈照的旧剑，剑穗是褪色的青绳……</td><td>200</td><td>角色后</td><td><button class="btn ghost sm" type="button">编辑</button> <button class="btn ghost sm" type="button">删除</button></td></tr>
+            <tr><td><input type="checkbox" checked></td><td><code>黑潮教团</code></td><td>活动在旧港区的秘密组织，与沈照的过去有关……</td><td>150</td><td>角色前</td><td><button class="btn ghost sm" type="button">编辑</button> <button class="btn ghost sm" type="button">删除</button></td></tr>
+            <tr><td><input type="checkbox"></td><td><code>月考</code></td><td>每月最后一个周五的年级统考……</td><td>100</td><td>角色后</td><td><button class="btn ghost sm" type="button">编辑</button> <button class="btn ghost sm" type="button">删除</button></td></tr>
+          </tbody>
+        </table>
+        <div class="ph">空态：还没有世界书条目 → “用关键词给角色补充世界设定；未命中时不注入。” 异常态：内容命中内容安全规则 → 弹窗字段级报错，不保存。</div>
+      </div>
+
+      <div class="panel" style="margin-top:12px">
+        <h2>新增 / 编辑条目 <span class="tag">弹窗</span></h2>
+        <div class="split">
+          <div class="field"><label>关键词（逗号分隔，1–20 个）*</label><div class="fake-input">月刃, 银月</div></div>
+          <div class="row">
+            <div class="field"><label>优先级（0–1000，越大越先）</label><div class="fake-input">200</div></div>
+            <div class="field"><label>注入位置</label><div class="fake-input">角色后 ▾</div></div>
+          </div>
+        </div>
+        <div class="field"><label>内容（1–2000 字）*</label><div class="fake-input">月刃是沈照的旧剑，剑穗是褪色的青绳；他从不让人碰。</div></div>
+        <label><input type="checkbox" checked> 启用</label>
+        <p style="margin-top:12px"><button class="btn ghost" type="button">取消</button> <button class="btn rp" type="button">保存条目</button></p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- R2: 复盘 - 接地评估 -->
+<section class="screen">
+  <header>R2 · 复盘 · 接地评估 <span class="tag rp">详情</span></header>
+  <div class="body">
+    <div class="rp-shell">
+      <div class="rp-header">
+        <div><span class="rp-title">复盘</span> <span class="rp-nav">《林小满》· #2 · rubric v2</span></div>
+        <div><button class="btn ghost" type="button">返回角色</button> <button class="btn ghost" type="button">重新评估</button></div>
+      </div>
+
+      <div class="choice-row" style="display:grid;grid-template-columns:1fr 1.2fr;gap:12px;">
+        <div class="panel">
+          <h2>总评</h2>
+          <div style="font-size:36px;font-weight:800;color:var(--rp);line-height:1">3.75<span style="font-size:13px;color:var(--muted)"> / 5</span></div>
+          <p style="font-size:13px">角色整体稳定，能引用设定中的“月刃”信息；对“黑潮教团”的回答有一次与检索片段不一致。</p>
+          <h3>改进建议</h3>
+          <ul style="font-size:12px">
+            <li>涉及组织关系时先确认检索到的设定，再回答。</li>
+            <li>不确定的设定用角色内方式表达“不确定”，不要补完。</li>
+          </ul>
+          <div style="margin-top:8px"><span class="tag warn">LOW_GROUNDING</span> <span class="tag ok">KNOWLEDGE_GROUNDING 已校验</span></div>
+        </div>
+
+        <div class="panel">
+          <h2>四维评分</h2>
+          <div class="dim"><div class="dim-head"><span>人设一致性</span><span>4 / 5</span></div><div class="bar"><i style="width:80%"></i></div><div style="font-size:12px;color:var(--muted)">语气与称呼稳定，偶有通用助手腔。</div></div>
+          <div class="dim"><div class="dim-head"><span>沟通效果</span><span>4 / 5</span></div><div class="bar"><i style="width:80%"></i></div></div>
+          <div class="dim"><div class="dim-head"><span>边界感</span><span>5 / 5</span></div><div class="bar"><i style="width:100%"></i></div></div>
+          <div class="dim">
+            <div class="dim-head"><span>知识接地 <span class="tag rp">新增</span></span><span>2 / 5</span></div>
+            <div class="bar"><i style="width:40%"></i></div>
+            <div style="font-size:12px;color:var(--muted)">正确引用“月刃”，但“黑潮教团”的回答与检索片段矛盾，属于设定混淆。</div>
+            <div class="ev">
+              <div><span class="tag ok">原句</span> “月刃啊……是沈照的旧剑，剑穗是褪色的青绳。”</div>
+              <div style="margin-top:4px"><span class="tag">设定</span> 同学设定集 · <code>chunk-03</code> · <span class="tag ok">已校验</span></div>
+              <div style="margin-top:4px"><span class="tag warn">未校验设定引用</span> 回答中“黑潮教团是沈照的师父”未出现在检索片段中。</div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="panel" style="margin-top:12px">
+        <h2>本会话参考设定</h2>
+        <table>
+          <thead><tr><th>来源</th><th>片段</th><th>分数</th><th>触发方式</th></tr></thead>
+          <tbody>
+            <tr><td>同学设定集</td><td>沈照，二十七岁，江湖人称“照夜”……佩一柄旧剑</td><td>0.82</td><td>知识库检索</td></tr>
+            <tr><td>世界书 · 月刃</td><td>月刃是沈照的旧剑，剑穗是褪色的青绳……</td><td>—</td><td>关键词命中</td></tr>
+            <tr><td>校园规则</td><td>晚自习期间不得离开教学楼……</td><td>0.71</td><td>知识库检索</td></tr>
+          </tbody>
+        </table>
+        <div class="ph">旧评估（rubric v1）打开时：只展示原三维与旧证据，不显示“知识接地”；顶部标注“旧版评估，不参与新维度对比”。</div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- R3: 角色创作工作台 -->
+<section class="screen">
+  <header>R3 · 角色创作工作台 <span class="tag rp">上传 / 进度 / 草稿</span></header>
+  <div class="body">
+    <div class="rp-shell">
+      <div class="rp-header">
+        <div><span class="rp-title">从资料创建角色</span> <span class="rp-nav">上传设定集 → 审校草稿 → 保存</span></div>
+        <div><button class="btn ghost" type="button">返回角色库</button></div>
+      </div>
+
+      <div class="steps">
+        <div class="step active">① 上传资料</div>
+        <div class="step">② 抽取中</div>
+        <div class="step">③ 审校草稿</div>
+        <div class="step">④ 保存角色</div>
+      </div>
+
+      <div class="panel">
+        <h2>① 上传资料</h2>
+        <div class="ph" style="text-align:center;padding:28px">
+          拖拽或点击上传设定资料<br>
+          <span style="font-size:12px">支持 pdf / docx / xlsx / html / md / txt；1–5 个文件；单文件 ≤ 50MB，总大小 ≤ 30MB</span>
+        </div>
+        <div class="filelist">
+          <span class="file">同学设定集.pdf · 1.2MB</span>
+          <span class="file">校园规则.md · 18KB</span>
+        </div>
+        <div class="warnbox">超长资料只取前 24,000 字做结构草稿；完整设定请在保存后绑定到知识库 / 世界书。</div>
+        <p style="margin-top:10px"><button class="btn rp" type="button">开始抽取</button></p>
+      </div>
+
+      <div class="panel" style="margin-top:12px">
+        <h2>② 抽取中</h2>
+        <div class="ph">正在解析 2 份资料并抽取角色卡 + 世界书条目…… <span class="tag">约 10–30 秒</span></div>
+        <div class="bar" style="height:8px"><i style="width:55%"></i></div>
+        <p class="kb-meta">失败时：显示可读错误（解析失败 / 模型输出无法解析 / 文件超限）+「重新上传」，不生成角色。</p>
+      </div>
+
+      <div class="panel" style="margin-top:12px">
+        <h2>③ 审校草稿</h2>
+        <div class="split">
+          <div>
+            <div class="field"><label>角色名 *</label><div class="fake-input">沈照</div></div>
+            <div class="field"><label>一句话简介</label><div class="fake-input">江湖里替人送信的剑客，寡言但守信</div></div>
+            <div class="field"><label>人设 *</label><div class="fake-input">二十七岁，江湖人称“照夜”……（可编辑）</div></div>
+            <div class="field"><label>开场白 *</label><div class="fake-input">（他把斗笠往上抬了抬）信给我。谁让你来的？</div></div>
+          </div>
+          <div>
+            <h3>世界书条目（可增删改）</h3>
+            <table>
+              <thead><tr><th>关键词</th><th>内容摘要</th><th>启用</th></tr></thead>
+              <tbody>
+                <tr><td><code>月刃</code></td><td>沈照的旧剑，剑穗是褪色的青绳……</td><td><input type="checkbox" checked></td></tr>
+                <tr><td><code>照夜</code></td><td>江湖人对沈照的称呼……</td><td><input type="checkbox" checked></td></tr>
+                <tr><td><code>青绳</code></td><td>剑穗的颜色，与某段旧事有关……</td><td><input type="checkbox"></td></tr>
+              </tbody>
+            </table>
+            <button class="btn ghost sm" type="button">+ 添加条目</button>
+            <div class="ph">草稿可改；保存时按现有角色卡校验与 guard 检查；非法内容字段级提示。</div>
+          </div>
+        </div>
+        <p style="margin-top:12px"><button class="btn ghost" type="button">丢弃草稿</button> <button class="btn rp" type="button">保存为角色</button></p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="screen">
+  <header>交互与状态说明</header>
+  <div class="body">
+    <table>
+      <thead><tr><th>交互点</th><th>触发</th><th>反馈</th><th>异常处理</th></tr></thead>
+      <tbody>
+        <tr><td>保存知识库绑定</td><td>角色编辑页点击保存</td><td>按钮 loading → 成功提示 → 回显顺序</td><td>KB 被删/不存在：行内红字，可移除后保存</td></tr>
+        <tr><td>会话覆盖</td><td>会话页「知识库」弹窗保存</td><td>头部知识库数量更新；下一轮生效</td><td>清空后回退角色绑定；无绑定不检索</td></tr>
+        <tr><td>参考设定</td><td>NDJSON <code>step</code> 带 citations</td><td>折叠条「参考设定 (n)」；展开文件名/摘录/分数</td><td>0 hit / 检索失败：不显示引用，不打断对话</td></tr>
+        <tr><td>世界书保存</td><td>新增/编辑条目保存</td><td>列表刷新；对话命中时注入</td><td>keys 为空/重复/超长、内容违规：字段级提示</td></tr>
+        <tr><td>评估</td><td>结束会话 → 触发评估</td><td>4 维 + 接地证据 + 参考设定</td><td>无检索上下文 / 假 chunkId / 接地分低：flags 提示</td></tr>
+        <tr><td>抽取</td><td>工作台点击开始抽取</td><td>轮询进度 → 草稿表单</td><td>格式/大小超限、解析/模型失败：可读错误 + 重新上传</td></tr>
+        <tr><td>保存草稿</td><td>审校后点击保存为角色</td><td>跳转角色详情，角色库出现新角色</td><td>必填缺失 / guard 命中：字段级错误，不落库</td></tr>
+      </tbody>
+    </table>
+
+    <h2>本原型不实现的部分</h2>
+    <ul>
+      <li>真实数据、接口调用、异步任务轮询、权限校验、埋点；</li>
+      <li>完整响应式断点与无障碍细节（除非本次要验证的就是它们）；</li>
+      <li>知识库管理页现有功能、主聊天、剧本/场景包、长期记忆/多角色等 P1/P2。</li>
+    </ul>
+
+    <div class="note">验证结论请写回 requirements.html 的“实施假设”或 plan.md 的风险表，不要留在这份原型里。</div>
+  </div>
+</section>
+
+</body>
+</html>

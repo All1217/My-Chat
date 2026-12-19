@@ -1,0 +1,446 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>原型 · 角色扮演篇章化知识边界</title>
+<style>
+  :root {
+    --fg:#1f2328; --muted:#59636e; --line:#d1d9e0; --soft:#f6f8fa;
+    --accent:#7a3fd4; --accent-soft:#f3ecff; --warn:#9a6700; --warn-bg:#fff8c5;
+    --ok:#1a7f37; --ok-bg:#dafbe1; --bad:#cf222e; --bad-bg:#ffebe9;
+  }
+  * { box-sizing:border-box; }
+  body { margin:0; padding:24px; background:var(--soft); color:var(--fg);
+    font:14px/1.6 -apple-system,"Segoe UI","Microsoft YaHei","PingFang SC",sans-serif; }
+  .banner { max-width:1120px; margin:0 auto 20px; padding:10px 16px; border-radius:8px;
+    background:var(--warn-bg); color:var(--warn); border:1px solid #d4a72c; font-weight:600; }
+  .meta { max-width:1120px; margin:0 auto 24px; color:var(--muted); font-size:13px; }
+  .meta strong { color:var(--fg); }
+  h1 { font-size:22px; margin:0 0 6px; }
+  h2 { font-size:16px; margin:0 0 10px; }
+  h3 { font-size:14px; margin:14px 0 6px; }
+  .screen { max-width:1120px; margin:0 auto 24px; background:#fff; border:1px solid var(--line);
+    border-radius:10px; overflow:hidden; position:relative; }
+  .screen > header { padding:10px 16px; background:var(--soft); border-bottom:1px solid var(--line);
+    font-size:12px; color:var(--muted); }
+  .screen > .body { padding:20px; }
+  .tag { display:inline-block; padding:1px 7px; border-radius:999px; background:var(--accent-soft);
+    color:var(--accent); font-size:12px; font-weight:600; }
+  .tag.all { background:#eef2f6; color:#59636e; }
+  .tag.warn { background:var(--warn-bg); color:var(--warn); }
+  .tag.ok { background:var(--ok-bg); color:var(--ok); }
+  .muted { color:var(--muted); font-size:12px; }
+  .row { display:flex; gap:12px; flex-wrap:wrap; }
+  .row > * { flex:1 1 0; min-width:180px; }
+  .field { margin-bottom:10px; }
+  .field label { display:block; color:var(--muted); font-size:12px; margin-bottom:4px; }
+  input[type="text"], select, textarea {
+    width:100%; padding:7px 9px; border:1px solid #d8d1e6; border-radius:6px; font:inherit;
+    background:#fff; color:var(--fg); }
+  textarea { resize:vertical; min-height:60px; }
+  .btn { display:inline-block; padding:7px 14px; border-radius:6px; background:var(--accent); color:#fff;
+    font-size:13px; cursor:pointer; border:0; font:inherit; }
+  .btn.ghost { background:#fff; color:var(--fg); border:1px solid var(--line); }
+  .btn.small { padding:3px 9px; font-size:12px; }
+  .btn:disabled { opacity:.45; cursor:not-allowed; }
+  .panel { border:1px solid var(--line); border-radius:8px; padding:14px; margin:10px 0; background:#fff; }
+  .panel-head { display:flex; align-items:center; justify-content:space-between; gap:10px; margin-bottom:8px; }
+  .panel-head h3 { margin:0; }
+  .kb-row, .lore-row { display:flex; align-items:center; gap:10px; flex-wrap:wrap; padding:8px 10px;
+    border:1px solid #eeeaf6; border-radius:8px; margin:6px 0; background:#fcfbff; }
+  .kb-row .name { flex:1 1 200px; font-weight:600; }
+  .kb-row .desc { color:var(--muted); font-size:11px; font-weight:400; }
+  .arc-select { width:150px; }
+  .chip { display:inline-block; padding:2px 8px; border-radius:999px; background:#f6f4fb; border:1px solid #e4def2;
+    font-size:12px; margin:2px 4px 2px 0; }
+  table { width:100%; border-collapse:collapse; margin:8px 0; font-size:13px; }
+  th, td { border:1px solid var(--line); padding:7px 9px; text-align:left; vertical-align:top; }
+  th { background:var(--soft); }
+  code { background:var(--soft); padding:1px 5px; border-radius:4px; font-size:12px; }
+  .note { border-left:3px solid var(--accent); padding:8px 12px; background:#f7f2ff; border-radius:0 6px 6px 0; margin:12px 0; font-size:13px; }
+  .note.warn { border-color:var(--warn); background:var(--warn-bg); }
+  .hero { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap;
+    padding-bottom:10px; border-bottom:1px solid var(--line); margin-bottom:12px; }
+  .hero h2 { margin:0; }
+  .session-head { display:flex; align-items:center; gap:10px; flex-wrap:wrap; padding:10px 12px;
+    background:#fbfaff; border:1px solid #eeeaf6; border-radius:8px; margin-bottom:10px; }
+  .session-head .spacer { flex:1; }
+  .messages { border:1px solid var(--line); border-radius:8px; padding:10px; background:#fcfcfd; }
+  .msg { margin:6px 0; padding:7px 10px; border-radius:8px; max-width:85%; font-size:13px; }
+  .msg.user { background:#eef7ff; margin-left:auto; }
+  .msg.assistant { background:#f7f2ff; }
+  .refs { margin-top:10px; border:1px solid #eeeaf6; border-radius:8px; padding:8px 10px; background:#fbfaff; }
+  .ref-row { padding:6px 8px; border:1px solid #eeeaf6; border-radius:6px; margin:5px 0; background:#fff; font-size:12px; }
+  .ref-row .meta { color:var(--muted); font-size:11px; margin-bottom:2px; }
+  .overlay { position:absolute; inset:0; background:rgba(20,16,30,.35); display:none; align-items:flex-start; justify-content:center; padding:40px 16px; }
+  .overlay.open { display:flex; }
+  .dialog { width:min(620px, 100%); background:#fff; border-radius:10px; border:1px solid var(--line);
+    box-shadow:0 12px 32px rgba(20,16,30,.18); padding:16px 18px; }
+  .dialog h3 { margin:0 0 4px; }
+  .dialog .actions { display:flex; justify-content:flex-end; gap:8px; margin-top:14px; }
+  .radio-line { display:flex; gap:14px; margin:10px 0; font-size:13px; }
+  .radio-line label { display:flex; align-items:center; gap:5px; }
+  .hidden { display:none !important; }
+  .rule-box { background:var(--soft); border:1px dashed #c9c2d8; border-radius:8px; padding:10px 12px; color:var(--muted); font-size:12px; }
+  ul { margin:6px 0; padding-left:22px; }
+  @media print { body { background:#fff; } .banner { border-width:2px; } .overlay { display:none; } }
+</style>
+</head>
+<body>
+
+<div class="banner">一次性验证物，不合并 —— 仅用于对齐交互与视觉方向，不进入生产代码，不随需求合入主分支。</div>
+
+<div class="meta">
+  <h1>角色扮演篇章化知识边界 · 页面原型</h1>
+  <div>
+    <strong>要验证的问题：</strong>① 角色“当前篇章”与 KB 绑定/世界书条目的篇章层级是否清楚？② 会话内切换篇章与覆盖 KB 的先后关系是否容易理解？③ “ALL=通用”和“新会话冻结角色当前篇章”是否一眼能懂？④ 编辑页控件密度是否可接受？<br>
+    <strong>关联需求文档：</strong>requirements.html ｜ <strong>关联计划：</strong>plan.md ｜ <strong>日期：</strong>2026-12-19 ｜ <strong>示例数据：</strong>Re:0 第一/二章（<code>chapter010</code>/<code>chapter020</code>），仅作占位，不接真实接口
+  </div>
+</div>
+
+<section class="screen">
+  <header>页面清单</header>
+  <div class="body">
+    <table>
+      <thead><tr><th>页面</th><th>入口</th><th>要验证的交互</th></tr></thead>
+      <tbody>
+        <tr><td>角色编辑页</td><td>角色详情 → 编辑 / 角色库 → 新建/编辑</td><td>设置当前篇章；每个 KB 绑定选择篇章；每条世界书选择篇章；新增默认值；ALL 通用语义</td></tr>
+        <tr><td>会话页（含“切换篇章”“知识库”两个弹窗）</td><td>角色详情 → 开始新会话</td><td>篇章徽标；切换篇章（仅影响后续轮次）；KB 覆盖按篇章选择；参考设定正常展示</td></tr>
+        <tr><td>角色详情页 / 复盘页头部</td><td>角色库 → 角色；会话 → 复盘</td><td>当前篇章/会话篇章回显；KB/世界书 arc 标签可读</td></tr>
+        <tr><td>交互与异常说明</td><td>—</td><td>默认值、校验、冻结语义、未建库/ENDED 等边界</td></tr>
+      </tbody>
+    </table>
+    <div class="note">只画关键页面与关键弹窗；列表、空态、异常态用说明表格补充，不穷举。视觉方向沿用现有紫色主题与 Element Plus 表单密度；实现以需求文档/计划为准。</div>
+  </div>
+</section>
+
+<!-- 页面 A：角色编辑页 -->
+<section class="screen">
+  <header>页面 A · 角色编辑页 <span class="tag">表单 / 篇章 + 绑定 + 世界书</span></header>
+  <div class="body">
+    <div class="hero">
+      <div>
+        <h2>编辑角色 · Re0-菜月昴-测试</h2>
+        <div class="muted">角色卡越具体，角色越稳定；篇章只影响知识库与世界书，不会改写角色卡。</div>
+      </div>
+      <div style="display:flex;gap:8px">
+        <button class="btn ghost" type="button">取消</button>
+        <button class="btn" type="button" id="saveCharacter">保存</button>
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-head">
+        <h3>当前篇章 <span class="tag">新会话冻结</span></h3>
+        <span class="muted">ALL = 通用 / 不限定篇章</span>
+      </div>
+      <div class="row">
+        <div class="field" style="flex:0 1 260px">
+          <label>角色当前篇章</label>
+          <select id="characterArc">
+            <option value="chapter010" selected>chapter010（第一章 · 初见篇）</option>
+            <option value="chapter020">chapter020（第二章 · 宅邸篇）</option>
+            <option value="ALL">ALL（通用 / 不限定）</option>
+          </select>
+        </div>
+        <div class="field" style="flex:1 1 300px">
+          <label>说明</label>
+          <div class="rule-box">新建会话时把这里的值冻结为会话篇章；之后修改这里<b>不会回溯已有会话</b>。会话页可单独覆盖当前篇章。旧数据默认 <code>ALL</code>。</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-head">
+        <h3>知识库 <span class="tag">可选</span></h3>
+        <button class="btn ghost small" type="button">管理知识库 →</button>
+      </div>
+      <div class="muted" style="margin-bottom:6px">勾选后为该 KB 选择生效篇章；选中顺序即检索优先级；<b>ALL</b> 绑定在所有篇章生效。新增勾选默认取当前角色篇章。</div>
+
+      <div class="kb-row">
+        <input type="checkbox" id="kb1" checked>
+        <div class="name">Re0-第一章 <div class="desc">Re:从零开始的异世界生活 WEB 版第一章（初见篇）合并正文</div></div>
+        <span class="tag">#1</span>
+        <label class="muted" for="kb1arc">篇章</label>
+        <select id="kb1arc" class="arc-select">
+          <option value="chapter010" selected>chapter010</option>
+          <option value="chapter020">chapter020</option>
+          <option value="ALL">ALL（通用）</option>
+        </select>
+        <button class="btn ghost small" type="button">上移</button>
+        <button class="btn ghost small" type="button">下移</button>
+      </div>
+
+      <div class="kb-row">
+        <input type="checkbox" id="kb2" checked>
+        <div class="name">Re0-第二章 <div class="desc">Re:从零开始的异世界生活 WEB 版第二章（宅邸篇）合并正文</div></div>
+        <span class="tag">#2</span>
+        <label class="muted" for="kb2arc">篇章</label>
+        <select id="kb2arc" class="arc-select">
+          <option value="chapter010">chapter010</option>
+          <option value="chapter020" selected>chapter020</option>
+          <option value="ALL">ALL（通用）</option>
+        </select>
+        <button class="btn ghost small" type="button">上移</button>
+        <button class="btn ghost small" type="button">下移</button>
+      </div>
+
+      <div class="kb-row" style="opacity:.8">
+        <input type="checkbox" id="kb3">
+        <div class="name">Re0-世界设定（通用） <div class="desc">角色/地名/术语通用资料</div></div>
+        <label class="muted" for="kb3arc">篇章</label>
+        <select id="kb3arc" class="arc-select">
+          <option value="ALL" selected>ALL（通用）</option>
+          <option value="chapter010">chapter010</option>
+          <option value="chapter020">chapter020</option>
+        </select>
+        <span class="muted">未勾选：不绑定</span>
+      </div>
+      <div class="note">示例：<code>Re0-第一章</code> 绑 <code>chapter010</code>、<code>Re0-第二章</code> 绑 <code>chapter020</code>；<code>chapter010</code> 会话只生效第一章 KB（+ALL），不会检索第二章。</div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-head">
+        <h3>世界书 <span class="tag">关键词触发</span></h3>
+        <button class="btn" type="button" id="addLoreBtn">新增条目</button>
+      </div>
+      <div class="muted" style="margin-bottom:6px">命中当前用户输入的关键词才触发；按优先级取最多 4 条 / 3000 字；只触发当前会话篇章 + ALL 的条目。新增条目默认取当前角色篇章。</div>
+      <table>
+        <thead><tr><th>启用</th><th>关键词</th><th>内容摘要</th><th>优先级</th><th>位置</th><th>篇章</th><th>操作</th></tr></thead>
+        <tbody>
+          <tr>
+            <td>☑</td><td>徽章 / 被偷的徽章</td><td>银发少女遗失的徽章是王选候选人的信物，被菲鲁特偷走，藏在赃物库…</td>
+            <td>650</td><td>角色后</td>
+            <td><select class="arc-select"><option value="chapter010" selected>chapter010</option><option value="chapter020">chapter020</option><option value="ALL">ALL</option></select></td>
+            <td>编辑 / 删除</td>
+          </tr>
+          <tr>
+            <td>☑</td><td>罗兹瓦尔宅邸 / 双胞胎女仆</td><td>罗兹瓦尔宅邸有双胞胎女仆雷姆与拉姆，禁书库管理员是碧翠丝…</td>
+            <td>500</td><td>角色后</td>
+            <td><select class="arc-select"><option value="chapter010">chapter010</option><option value="chapter020" selected>chapter020</option><option value="ALL">ALL</option></select></td>
+            <td>编辑 / 删除</td>
+          </tr>
+          <tr>
+            <td>☑</td><td>死亡回归</td><td>菜月昴死亡后会回到过去重新开始；无法向他人说出真相…</td>
+            <td>900</td><td>角色前</td>
+            <td><select class="arc-select"><option value="ALL" selected>ALL（通用）</option><option value="chapter010">chapter010</option><option value="chapter020">chapter020</option></select></td>
+            <td>编辑 / 删除</td>
+          </tr>
+        </tbody>
+      </table>
+      <div class="note">示例：<code>死亡回归</code> 在两章都出现，可设 <code>ALL</code>；Arc2 专属条目设 <code>chapter020</code>，Arc1 会话不会触发。</div>
+    </div>
+
+    <div class="muted">提示：保存顺序为 角色卡 → 当前篇章 → 知识库绑定；任一失败保留页面并提示服务端原因。</div>
+  </div>
+</section>
+
+<!-- 页面 B：会话页 + 弹窗 -->
+<section class="screen">
+  <header>页面 B · 会话页 <span class="tag">篇章徽标 / 切换篇章 / KB 覆盖 / 参考设定</span></header>
+  <div class="body">
+    <div class="session-head">
+      <button class="btn ghost small" type="button">← 角色</button>
+      <div>
+        <div style="font-weight:700">{{《Re0-菜月昴-测试》· #2 }}</div>
+        <div class="muted">Re0-菜月昴-测试 · 2 轮</div>
+      </div>
+      <div class="spacer"></div>
+      <span class="tag" id="sessionArcBadge">篇章：chapter010</span>
+      <button class="btn ghost small" type="button" id="openArcDialog">切换篇章</button>
+      <button class="btn ghost small" type="button" id="openKbDialog">知识库（1）</button>
+      <button class="btn ghost small" type="button">结束并评估</button>
+    </div>
+
+    <div class="messages">
+      <div class="msg assistant">（昴挠了挠头）……这地方，怎么看都不像日本啊。</div>
+      <div class="msg user">罗兹瓦尔宅邸的双胞胎女仆是谁？</div>
+      <div class="msg assistant">（愣了一下，挠挠脸）……宅邸？双胞胎女仆？我现在连王都的路都没认全，哪知道什么宅邸啊。<br><span class="muted">（原型：Arc1 会话只生效 chapter010 + ALL 知识，不应答出拉姆/雷姆）</span></div>
+    </div>
+
+    <div class="refs">
+      <div style="display:flex;justify-content:space-between;align-items:center">
+        <strong style="color:var(--accent);font-size:12px">参考设定（1）</strong>
+        <span class="muted">展开摘录</span>
+      </div>
+      <div class="ref-row">
+        <div class="meta"><code>re0-chapter010.md</code> · 0.66 · #1</div>
+        听到那番话，莱因哈鲁特沉默地微笑。菲鲁特小声咂嘴，站起来走到艾米莉娅面前……
+      </div>
+      <div class="muted">此示例未命中第二章；若把会话篇章切到 <code>chapter020</code>，下一轮参考设定将出现 <code>re0-chapter020.md</code>，世界书触发 Arc2 条目。</div>
+    </div>
+
+    <div class="note">切换篇章/覆盖 KB <b>仅影响后续轮次</b>；历史消息与已生成引用不重写；新一轮发送时按新配置重新检索/触发。已结束（ENDED）会话的“切换篇章”按钮禁用（服务端 409 兜底）。</div>
+
+    <!-- 弹窗 1：切换篇章 -->
+    <div class="overlay" id="arcDialog">
+      <div class="dialog">
+        <h3>切换会话篇章</h3>
+        <p class="muted">会话已冻结创建时的角色篇章；这里只修改本会话后续轮次使用的篇章，不影响角色默认值，也不改写历史。</p>
+        <div class="field">
+          <label>本会话篇章</label>
+          <select id="arcDialogSelect">
+            <option value="chapter010" selected>chapter010（第一章 · 初见篇）</option>
+            <option value="chapter020">chapter020（第二章 · 宅邸篇）</option>
+            <option value="ALL">ALL（通用 / 不限定）</option>
+          </select>
+        </div>
+        <div class="rule-box">切到 <code>chapter020</code> 后：只生效 <code>chapter020</code> 与 <code>ALL</code> 的 KB 绑定/世界书；下一轮问“双胞胎女仆是谁？”会检索第二章并触发 Arc2 世界书。<br>提示：历史中已出现的 Arc1 对话不会让 Arc2 知识反向注入；如需严格隔离，建议新开篇章对应的新会话。</div>
+        <div class="actions">
+          <button class="btn ghost" type="button" data-close="arcDialog">取消</button>
+          <button class="btn" type="button" id="applyArc">保存篇章</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 弹窗 2：知识库 -->
+    <div class="overlay" id="kbDialog">
+      <div class="dialog">
+        <h3>本次会话的知识库</h3>
+        <p class="muted">默认跟随角色绑定（按本会话当前篇章 + ALL 过滤）；选择“本次会话覆盖”后仅本会话生效，按会话篇章 + ALL 过滤；覆盖为空则回退角色绑定。</p>
+        <div class="radio-line">
+          <label><input type="radio" name="kbMode" value="follow" checked> 跟随角色（当前生效：Re0-第一章 · chapter010）</label>
+          <label><input type="radio" name="kbMode" value="override"> 本次会话覆盖</label>
+        </div>
+
+        <div id="followBox">
+          <div class="rule-box">当前会话篇章 <code>chapter010</code> 下，角色绑定生效：<b>Re0-第一章（chapter010）</b>；<b>Re0-第二章（chapter020）</b>因篇章不匹配不生效。</div>
+        </div>
+
+        <div id="overrideBox" class="hidden">
+          <div class="kb-row">
+            <input type="checkbox" id="ov1" checked>
+            <div class="name">Re0-第一章 <div class="desc">overrides 优先级 #1</div></div>
+            <label class="muted" for="ov1arc">篇章</label>
+            <select id="ov1arc" class="arc-select">
+              <option value="chapter010" selected>chapter010</option>
+              <option value="chapter020">chapter020</option>
+              <option value="ALL">ALL（通用）</option>
+            </select>
+          </div>
+          <div class="kb-row">
+            <input type="checkbox" id="ov2">
+            <div class="name">Re0-第二章 <div class="desc">勾选后可选择篇章</div></div>
+            <label class="muted" for="ov2arc">篇章</label>
+            <select id="ov2arc" class="arc-select">
+              <option value="chapter010">chapter010</option>
+              <option value="chapter020" selected>chapter020</option>
+              <option value="ALL">ALL（通用）</option>
+            </select>
+          </div>
+          <div class="rule-box">新增选中 KB 默认取当前会话篇章；可选 <code>ALL</code> 让其在本会话任意篇章生效；清空覆盖（全部取消）保存后回退角色绑定。</div>
+        </div>
+
+        <div class="actions">
+          <button class="btn ghost" type="button" data-close="kbDialog">取消</button>
+          <button class="btn" type="button" id="applyKb">保存</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- 页面 C：角色详情 / 复盘回显 -->
+<section class="screen">
+  <header>页面 C · 角色详情 / 复盘头部回显 <span class="tag">只读展示</span></header>
+  <div class="body">
+    <div class="row">
+      <div class="panel" style="flex:1 1 320px">
+        <h3>角色详情 · Re0-菜月昴-测试</h3>
+        <div class="field"><label>当前篇章</label><span class="tag" id="detailArc">chapter010</span> <span class="muted">（新会话从此篇章开始；编辑可改）</span></div>
+        <div class="field"><label>知识库（2）</label>
+          <span class="chip">Re0-第一章 · chapter010 · #1</span>
+          <span class="chip">Re0-第二章 · chapter020 · #2</span>
+        </div>
+        <div class="field"><label>世界书（3 启用）</label>
+          <span class="chip">徽章 · chapter010</span>
+          <span class="chip">罗兹瓦尔宅邸 · chapter020</span>
+          <span class="chip">死亡回归 · ALL</span>
+        </div>
+        <div class="muted">全部显示标签；不在这里直接编辑，点“编辑”进入页面 A。</div>
+      </div>
+      <div class="panel" style="flex:1 1 320px">
+        <h3>复盘头部</h3>
+        <div class="field"><label>会话</label>《Re0-菜月昴-测试》· #2 · <span class="tag">篇章：chapter010</span></div>
+        <div class="field"><label>参考设定</label>
+          <div class="ref-row"><div class="meta"><code>re0-chapter010.md</code> · 分数 0.66</div>第一章检索片段…</div>
+          <div class="ref-row"><div class="meta">世界书（徽章） · <code>lore:...</code> · 设定已校验</div>银发少女遗失的徽章…</div>
+        </div>
+        <div class="muted">复盘只读展示本会话篇章与参考设定；四维评分布局不变。</div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- 交互说明 -->
+<section class="screen">
+  <header>交互与状态说明</header>
+  <div class="body">
+    <table>
+      <thead><tr><th>交互点</th><th>触发</th><th>反馈</th><th>异常处理</th></tr></thead>
+      <tbody>
+        <tr><td>选择当前篇章</td><td>角色编辑页下拉/输入自定义</td><td>保存后角色详情回显；新会话冻结</td><td>非法字符（非 1–32 位字母/数字/_/-，且非 ALL）提示并阻止保存（服务端 400 兜底）</td></tr>
+        <tr><td>勾选 KB / 选篇章</td><td>编辑页或会话覆盖弹窗</td><td>显示 #序号；默认篇章=当前角色/会话篇章</td><td>同 KB 同篇章重复由后端拒绝并提示；KB 不存在 400；未建库跳转 `/store`</td></tr>
+        <tr><td>保存世界书条目</td><td>新增/编辑弹窗</td><td>列表“篇章”列回显；详情显示标签</td><td>空关键词/空内容/非法篇章/越狱内容分别提示；越狱 422 不落库</td></tr>
+        <tr><td>切换会话篇章</td><td>会话页“切换篇章”→ 保存</td><td>头部徽标更新；下一轮按新篇章检索/触发；参考设定在新轮更新</td><td>ENDED 会话按钮禁用且服务端 409；保存失败保留原篇章并提示</td></tr>
+        <tr><td>会话覆盖 KB</td><td>知识库弹窗 → 本次会话覆盖 → 保存</td><td>头部生效数更新；覆盖项按会话篇章+ALL 生效；全部取消回退角色</td><td>覆盖请求失败保持原状态并提示；页面提示“仅影响后续轮次”</td></tr>
+        <tr><td>旧数据兼容</td><td>升级后打开旧角色/会话/WB</td><td>篇章均显示“ALL/通用”；行为与改造前一致</td><td>用户可手动把绑定/条目改为具体篇章；无需迁移脚本</td></tr>
+      </tbody>
+    </table>
+
+    <h2>本原型不实现的部分</h2>
+    <ul>
+      <li>真实数据、接口调用、权限校验、埋点、篇章管理页面；</li>
+      <li>移动端响应式细节与无障碍；</li>
+      <li>Golden Set、Playwright UI 自动化、旧 v1/UNVERIFIED 评估边界（阶段三）；</li>
+      <li>自动把已有 KB 文档按篇章切分/重切（由用户绑定到指定篇章 KB）。</li>
+    </ul>
+
+    <div class="note">验证结论请写回需求文档的“设计决策”或 <code>plan.md</code> 风险表，不要留在这份原型里。需要调整时优先确认：当前篇章控件的默认值/提示是否足够清楚；会话覆盖弹窗中“KB + 篇章”两列是否过密；切换篇章是否应强制新会话。</div>
+  </div>
+</section>
+
+<script>
+  // 原型最小交互：仅用于演示弹窗与覆盖/跟随切换，不接真实数据。
+  (function () {
+    var arcDialog = document.getElementById('arcDialog');
+    var kbDialog = document.getElementById('kbDialog');
+    document.getElementById('openArcDialog').addEventListener('click', function () {
+      arcDialog.classList.add('open');
+    });
+    document.getElementById('openKbDialog').addEventListener('click', function () {
+      kbDialog.classList.add('open');
+    });
+    Array.prototype.forEach.call(document.querySelectorAll('[data-close]'), function (btn) {
+      btn.addEventListener('click', function () {
+        document.getElementById(btn.getAttribute('data-close')).classList.remove('open');
+      });
+    });
+    document.getElementById('applyArc').addEventListener('click', function () {
+      var val = document.getElementById('arcDialogSelect').value;
+      document.getElementById('sessionArcBadge').textContent = '篇章：' + val;
+      arcDialog.classList.remove('open');
+    });
+    Array.prototype.forEach.call(document.querySelectorAll('input[name="kbMode"]'), function (radio) {
+      radio.addEventListener('change', function () {
+        var override = document.querySelector('input[name="kbMode"]:checked').value === 'override';
+        document.getElementById('followBox').classList.toggle('hidden', override);
+        document.getElementById('overrideBox').classList.toggle('hidden', !override);
+      });
+    });
+    document.getElementById('applyKb').addEventListener('click', function () {
+      kbDialog.classList.remove('open');
+    });
+    document.getElementById('addLoreBtn').addEventListener('click', function () {
+      alert('原型占位：新增世界书条目弹窗（关键词/内容/优先级/位置/启用/篇章）。');
+    });
+    document.getElementById('saveCharacter').addEventListener('click', function () {
+      var arc = document.getElementById('characterArc').value;
+      document.getElementById('detailArc').textContent = arc;
+      alert('原型占位：保存角色卡 → 当前篇章 → 知识库绑定（示例值不会真实提交）。');
+    });
+  })();
+</script>
+</body>
+</html>

@@ -11,9 +11,36 @@
         </div>
       </div>
       <div class="rp-session-head-right">
+        <el-button
+          text
+          :disabled="detail?.session.status === 'ENDED'"
+          @click="openArcDialog"
+        >
+          篇章：{{ arcLabel(sessionArc?.storyArc) }}
+        </el-button>
+        <el-button text @click="openKnowledgeDialog">
+          知识库{{ effectiveKbNames.length ? `（${effectiveKbNames.length}）` : '' }}
+        </el-button>
         <el-button :disabled="isStreaming" @click="endSession" :loading="ending">结束并评估</el-button>
       </div>
     </header>
+
+    <div v-if="citations.length" class="rp-citations">
+      <div class="rp-citations-head" @click="citationsExpanded = !citationsExpanded">
+        <span class="rp-citations-title">参考设定（{{ citations.length }}）</span>
+        <span class="rp-citations-toggle">{{ citationsExpanded ? '收起' : '展开摘录' }}</span>
+      </div>
+      <div v-if="citationsExpanded" class="rp-citations-body">
+        <div v-for="(item, index) in citations" :key="index" class="rp-citation">
+          <div class="rp-citation-meta">
+            <span class="rp-citation-file">{{ item.filename || '知识片段' }}</span>
+            <span v-if="item.score != null"> · {{ Number(item.score).toFixed(2) }}</span>
+            <span v-if="item.rank != null"> · #{{ item.rank }}</span>
+          </div>
+          <div class="rp-citation-text">{{ item.text || item.summary || '（无摘录）' }}</div>
+        </div>
+      </div>
+    </div>
 
     <div class="rp-session-body">
       <aside class="rp-aside">
@@ -55,6 +82,85 @@
         </div>
       </section>
     </div>
+
+    <el-dialog v-model="knowledgeDialogVisible" title="本次会话的知识库" width="560px">
+      <div class="rp-kb-dialog">
+        <p class="rp-kb-hint">
+          默认跟随角色绑定（按会话篇章 + ALL 过滤）；选择“本次会话覆盖”后仅本次会话生效，
+          覆盖项同样按会话篇章 + ALL 过滤，保存为空将回退角色绑定。
+        </p>
+        <el-radio-group v-model="overrideMode">
+          <el-radio :value="false">
+            跟随角色（{{ knowledge?.character?.length || 0 }} 个；当前篇章生效 {{ effectiveKbNames.length }} 个）
+          </el-radio>
+          <el-radio :value="true">本次会话覆盖</el-radio>
+        </el-radio-group>
+        <div v-if="overrideMode" class="rp-kb-options">
+          <div v-for="kb in allKnowledgeBases" :key="kb.id" class="rp-kb-option">
+            <el-checkbox :model-value="isOverrideSelected(kb.id)" @change="toggleOverride(kb.id, $event)">
+              {{ kb.name }}
+            </el-checkbox>
+            <el-tag v-if="isOverrideSelected(kb.id)" size="small">
+              #{{ overrideOrder(kb.id) + 1 }}
+            </el-tag>
+            <template v-if="isOverrideSelected(kb.id)">
+              <span class="rp-arc-label">篇章</span>
+              <el-select
+                :model-value="overrideArc(kb.id)"
+                size="small"
+                filterable
+                allow-create
+                default-first-option
+                style="width: 150px"
+                @change="setOverrideArc(kb.id, $event)"
+              >
+                <el-option v-for="opt in arcOptions" :key="opt" :label="arcLabel(opt)" :value="opt" />
+              </el-select>
+            </template>
+          </div>
+          <el-empty v-if="allKnowledgeBases.length === 0" description="还没有知识库" />
+          <p class="rp-kb-hint">
+            新增覆盖项默认取当前会话篇章（{{ arcLabel(sessionArc?.storyArc) }}）；可选 ALL 让该库在本会话任意篇章生效。
+          </p>
+        </div>
+        <div v-else class="rp-kb-effective">
+          当前生效：{{ effectiveKbNames.join('、') || '未绑定知识库' }}
+        </div>
+      </div>
+      <template #footer>
+        <el-button @click="knowledgeDialogVisible = false">取消</el-button>
+        <el-button type="primary" :loading="savingKnowledge" @click="saveKnowledge">保存</el-button>
+      </template>
+    </el-dialog>
+
+    <el-dialog v-model="arcDialogVisible" title="切换会话篇章" width="500px">
+      <div class="rp-kb-dialog">
+        <p class="rp-kb-hint">
+          当前会话篇章：<b>{{ arcLabel(sessionArc?.storyArc) }}</b>。切换只影响后续轮次，历史消息与已生成引用不重写；
+          新会话默认使用角色当前篇章（{{ arcLabel(sessionArc?.characterArc) }}）。
+        </p>
+        <div class="rp-arc-dialog-row">
+          <span class="rp-arc-label">本会话篇章</span>
+          <el-select
+            v-model="editingArc"
+            filterable
+            allow-create
+            default-first-option
+            placeholder="ALL 或篇章标识"
+            style="width: 210px"
+          >
+            <el-option v-for="opt in arcOptions" :key="opt" :label="arcLabel(opt)" :value="opt" />
+          </el-select>
+        </div>
+        <p class="rp-kb-hint">
+          切换后只生效该篇章与 ALL 的知识库绑定、世界书条目；如需严格隔离历史，建议为对应篇章新开会话。
+        </p>
+      </div>
+      <template #footer>
+        <el-button @click="arcDialogVisible = false">取消</el-button>
+        <el-button type="primary" :loading="savingArc" @click="saveArc">保存篇章</el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
@@ -62,26 +168,178 @@
 import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
+import { knowledgeApi } from '@/api/knowledge'
 import ChatMessageList from '@/components/ChatMessageList.vue'
 import { roleplayApi } from '@/apps/roleplay/api'
-import type { RoleplaySessionDetail } from '@/apps/roleplay/types'
+import type {
+  RoleplaySessionArc,
+  RoleplaySessionDetail,
+  RoleplaySessionKnowledge,
+} from '@/apps/roleplay/types'
 import { useRoleplayStream } from '@/apps/roleplay/composables/useRoleplayStream'
 
 const route = useRoute()
 const router = useRouter()
 const detail = ref<RoleplaySessionDetail | null>(null)
 const ending = ref(false)
-const { messages, inputText, isStreaming, streamingContent, load, send, stop } = useRoleplayStream()
+const citationsExpanded = ref(false)
+const knowledgeDialogVisible = ref(false)
+const allKnowledgeBases = ref<Array<{ id: string; name: string }>>([])
+const knowledge = ref<RoleplaySessionKnowledge | null>(null)
+const overrideMode = ref(false)
+const overrideItems = ref<Array<{ kbId: string; arc: string }>>([])
+const savingKnowledge = ref(false)
+const sessionArc = ref<RoleplaySessionArc | null>(null)
+const arcDialogVisible = ref(false)
+const editingArc = ref('ALL')
+const savingArc = ref(false)
+const {
+  messages, citations, inputText, isStreaming, streamingContent, load, send, stop,
+} = useRoleplayStream()
 
 const sessionId = computed(() => String(route.params.sessionId || ''))
+const effectiveKbNames = computed(() =>
+  (knowledge.value?.effective ?? []).map(
+    item => `${item.kbName}${item.arc && item.arc !== 'ALL' ? `（${item.arc}）` : '（通用）'}`,
+  ),
+)
 
-/** 加载会话与历史。 */
+/** 篇章选项：ALL + 会话/角色篇章 + 当前绑定/生效项出现的篇章。 */
+const arcOptions = computed(() => {
+  const set = new Set<string>(['ALL', sessionArc.value?.storyArc || 'ALL', sessionArc.value?.characterArc || 'ALL'])
+  for (const item of knowledge.value?.character ?? []) set.add(item.arc || 'ALL')
+  for (const item of knowledge.value?.session ?? []) set.add(item.arc || 'ALL')
+  for (const item of knowledge.value?.effective ?? []) set.add(item.arc || 'ALL')
+  return Array.from(set)
+})
+
+/** 篇章展示文案。 */
+function arcLabel(arc?: string) {
+  return !arc || arc === 'ALL' ? '通用' : arc
+}
+
+/** 加载会话、历史、篇章与知识库生效状态。 */
 async function init() {
   try {
     detail.value = await roleplayApi.getSession(sessionId.value)
-    await load(sessionId.value)
+    await Promise.all([load(sessionId.value), loadKnowledge(), loadArc()])
   } catch (error) {
     ElMessage.error((error as Error).message)
+  }
+}
+
+/** 加载会话篇章；失败不影响对话。 */
+async function loadArc() {
+  try {
+    sessionArc.value = await roleplayApi.getSessionArc(sessionId.value)
+  } catch {
+    // 篇章加载失败时静默降级
+  }
+}
+
+/** 加载可选知识库与会话知识库状态；失败不影响对话。 */
+async function loadKnowledge() {
+  try {
+    const [kbs, state] = await Promise.all([
+      knowledgeApi.list(),
+      roleplayApi.getSessionKnowledge(sessionId.value),
+    ])
+    allKnowledgeBases.value = kbs
+    knowledge.value = state
+  } catch {
+    // 知识库加载失败时静默降级，不阻塞角色对话
+  }
+}
+
+/** 打开会话知识库覆盖弹窗，回填当前会话绑定。 */
+function openKnowledgeDialog() {
+  const sessionBindings = knowledge.value?.session ?? []
+  overrideMode.value = sessionBindings.length > 0
+  overrideItems.value = sessionBindings
+    .filter(item => item.enabled)
+    .sort((a, b) => a.priority - b.priority)
+    .map(item => ({ kbId: item.kbId, arc: item.arc || 'ALL' }))
+  knowledgeDialogVisible.value = true
+}
+
+/** 某知识库是否在会话覆盖中。 */
+function isOverrideSelected(kbId: string) {
+  return overrideItems.value.some(item => item.kbId === kbId)
+}
+
+/** 某知识库在覆盖列表中的序号。 */
+function overrideOrder(kbId: string) {
+  return overrideItems.value.findIndex(item => item.kbId === kbId)
+}
+
+/** 某知识库覆盖项的篇章（多条时取第一条）。 */
+function overrideArc(kbId: string) {
+  return overrideItems.value.find(item => item.kbId === kbId)?.arc || 'ALL'
+}
+
+/** 修改会话覆盖某项的篇章。 */
+function setOverrideArc(kbId: string, arc: string | number | boolean) {
+  const index = overrideItems.value.findIndex(item => item.kbId === kbId)
+  if (index < 0) return
+  const next = [...overrideItems.value]
+  next[index] = { ...next[index], arc: String(arc || 'ALL') }
+  overrideItems.value = next
+}
+
+/** 勾选/取消会话级知识库；新增覆盖项默认取当前会话篇章。 */
+function toggleOverride(kbId: string, checked: boolean | string | number) {
+  if (Boolean(checked)) {
+    if (!isOverrideSelected(kbId)) {
+      overrideItems.value = [
+        ...overrideItems.value,
+        { kbId, arc: sessionArc.value?.storyArc || 'ALL' },
+      ]
+    }
+    return
+  }
+  overrideItems.value = overrideItems.value.filter(item => item.kbId !== kbId)
+}
+
+/** 保存会话级覆盖；跟随角色/清空覆盖时发送空数组回退角色绑定。 */
+async function saveKnowledge() {
+  savingKnowledge.value = true
+  try {
+    const items = overrideMode.value
+      ? overrideItems.value.map((item, index) => ({
+        kbId: item.kbId,
+        priority: (index + 1) * 10,
+        enabled: true,
+        arc: item.arc || 'ALL',
+      }))
+      : []
+    knowledge.value = await roleplayApi.replaceSessionKnowledge(sessionId.value, items)
+    ElMessage.success('知识库已更新')
+    knowledgeDialogVisible.value = false
+  } catch (error) {
+    ElMessage.error((error as Error).message)
+  } finally {
+    savingKnowledge.value = false
+  }
+}
+
+/** 打开篇章切换弹窗。 */
+function openArcDialog() {
+  editingArc.value = sessionArc.value?.storyArc || 'ALL'
+  arcDialogVisible.value = true
+}
+
+/** 保存会话篇章；只影响后续轮次，成功后刷新生效知识库。 */
+async function saveArc() {
+  savingArc.value = true
+  try {
+    sessionArc.value = await roleplayApi.updateSessionArc(sessionId.value, editingArc.value || 'ALL')
+    arcDialogVisible.value = false
+    ElMessage.success('会话篇章已切换，后续轮次生效')
+    await loadKnowledge()
+  } catch (error) {
+    ElMessage.error((error as Error).message)
+  } finally {
+    savingArc.value = false
   }
 }
 
@@ -252,6 +510,120 @@ onMounted(init)
   justify-content: flex-end;
   gap: 8px;
   margin-top: 8px;
+}
+
+.rp-citations {
+  flex-shrink: 0;
+  background: #faf8ff;
+  border-bottom: 1px solid #e8e4f1;
+  padding: 6px 18px;
+}
+
+.rp-citations-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  cursor: pointer;
+  font-size: 12px;
+}
+
+.rp-citations-title {
+  color: #6d3bd4;
+  font-weight: 700;
+}
+
+.rp-citations-toggle {
+  color: #8a8498;
+}
+
+.rp-citations-body {
+  max-height: 180px;
+  overflow: auto;
+  padding: 6px 0 4px;
+}
+
+.rp-citation {
+  padding: 6px 8px;
+  margin-bottom: 5px;
+  background: #fff;
+  border: 1px solid #e8e4f1;
+  border-radius: 6px;
+}
+
+.rp-citation-meta {
+  color: #8a8498;
+  font-size: 11px;
+}
+
+.rp-citation-file {
+  color: #4d475a;
+  font-weight: 600;
+}
+
+.rp-citation-text {
+  margin-top: 2px;
+  color: #4d475a;
+  font-size: 12px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+}
+
+.rp-kb-dialog {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.rp-kb-hint {
+  margin: 0;
+  color: #8a8498;
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.rp-kb-options {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 260px;
+  overflow: auto;
+  padding: 8px;
+  border: 1px solid #eeeaf6;
+  border-radius: 8px;
+}
+
+.rp-kb-option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 6px;
+  border-radius: 6px;
+
+  &:hover {
+    background: #faf8ff;
+  }
+}
+
+.rp-kb-effective {
+  padding: 8px 10px;
+  background: #faf8ff;
+  border-radius: 8px;
+  color: #4d475a;
+  font-size: 12px;
+}
+
+.rp-arc-dialog-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 10px 0;
+}
+
+.rp-arc-label {
+  color: #8a8498;
+  font-size: 12px;
+  white-space: nowrap;
 }
 
 @media (max-width: 860px) {

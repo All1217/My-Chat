@@ -22,11 +22,18 @@ public record RoleplayEvaluationPayload(
             List<Evidence> evidence) {
     }
 
-    /** 原句证据；messageIndex 对应 transcript 的 #序号。 */
+    /** 原句证据；messageIndex 对应 transcript 的 #序号；chunkId/filename 仅知识接地引用。 */
     @JsonIgnoreProperties(ignoreUnknown = true)
     public record Evidence(
             Integer messageIndex,
             String role,
-            String quote) {
+            String quote,
+            String chunkId,
+            String filename) {
+
+        /** 兼容旧三维证据构造（无知识引用）。 */
+        public Evidence(Integer messageIndex, String role, String quote) {
+            this(messageIndex, role, quote, null, null);
+        }
     }
 }

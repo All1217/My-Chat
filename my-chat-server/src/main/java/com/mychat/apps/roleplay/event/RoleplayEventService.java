@@ -21,6 +21,10 @@ public class RoleplayEventService {
     public static final String GUARDRAIL_INPUT = "GUARDRAIL_INPUT";
     public static final String GUARDRAIL_OUTPUT = "GUARDRAIL_OUTPUT";
     public static final String EVALUATION_COMPLETED = "EVALUATION_COMPLETED";
+    public static final String KNOWLEDGE_RETRIEVED = "KNOWLEDGE_RETRIEVED";
+    public static final String KNOWLEDGE_RETRIEVAL_FAILED = "KNOWLEDGE_RETRIEVAL_FAILED";
+    public static final String KNOWLEDGE_FILTERED = "KNOWLEDGE_FILTERED";
+    public static final String LORE_TRIGGERED = "LORE_TRIGGERED";
 
     private final RoleplayEventMapper mapper;
     private final ObjectMapper objectMapper;

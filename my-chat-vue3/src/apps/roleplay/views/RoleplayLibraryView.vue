@@ -3,7 +3,7 @@
     <div class="rp-toolbar">
       <div>
         <h2>角色库</h2>
-        <p>内置模板可以直接复制；也可以创建自己的角色卡。</p>
+        <p>内置模板可以直接复制；也可以手写角色卡，或上传资料让 AI 抽取草稿。</p>
       </div>
       <div class="rp-toolbar-actions">
         <el-input
@@ -14,6 +14,7 @@
           @keyup.enter="load"
           @clear="load"
         />
+        <el-button @click="createFromMaterial">从资料创建</el-button>
         <el-button type="primary" @click="createNew">新建角色</el-button>
       </div>
     </div>
@@ -104,6 +105,11 @@ async function load() {
 /** 新建角色。 */
 function createNew() {
   router.push({ name: 'app-roleplay-new' })
+}
+
+/** 从资料创建角色（创作工作台）。 */
+function createFromMaterial() {
+  router.push({ name: 'app-roleplay-creation' })
 }
 
 /** 打开角色详情。 */

@@ -39,6 +39,33 @@ class RoleplayAnswerPolicyTest {
         assertThat(policy.answer(request, decision, List.of())).isEqualTo("兜底");
     }
 
+    /** roleplay 动作成功即终止本回合；其它动作不终止。 */
+    @Test
+    void shouldTerminateOnlyAfterRoleplayAction() {
+        RoleplayAnswerPolicy policy = new RoleplayAnswerPolicy();
+
+        assertThat(policy.terminatesAfterAction("roleplay")).isTrue();
+        assertThat(policy.terminatesAfterAction("finish")).isFalse();
+        assertThat(policy.terminatesAfterAction("read")).isFalse();
+        assertThat(policy.terminatesAfterAction(null)).isFalse();
+    }
+
+    /** 没有成功 roleplay 观察时不允许 finish（避免输出占位「已回复」）；有成功观察才允许。 */
+    @Test
+    void shouldRequireRoleplayObservationBeforeFinish() {
+        RoleplayAnswerPolicy policy = new RoleplayAnswerPolicy();
+        AgentDecision finish = new AgentDecision("finish", "", Map.of(), true, "已回复", "");
+        AgentStepResult ok = new AgentStepResult(1, "roleplay", AgentStepResult.Status.SUCCEEDED,
+                "（她抬头看了你一眼）你来了。", null, Map.of());
+        AgentStepResult failed = new AgentStepResult(1, "roleplay", AgentStepResult.Status.FAILED,
+                "", "simulated", Map.of());
+
+        assertThat(policy.allowsFinish(finish, List.of())).isFalse();
+        assertThat(policy.allowsFinish(finish, null)).isFalse();
+        assertThat(policy.allowsFinish(finish, List.of(failed))).isFalse();
+        assertThat(policy.allowsFinish(finish, List.of(ok))).isTrue();
+    }
+
     /** 最小运行上下文。 */
     private AgentRunContext context() {
         return new AgentRunContext("rp-test", AgentScenarioId.ROLEPLAY, "rps-test",

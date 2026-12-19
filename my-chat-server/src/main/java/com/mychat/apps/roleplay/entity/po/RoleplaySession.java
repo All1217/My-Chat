@@ -49,6 +49,10 @@ public class RoleplaySession {
     @TableField("evaluation_id")
     private String evaluationId;
 
+    /** 会话篇章：创建时取角色 current_arc，可在会话内覆盖；ALL 表示通用。 */
+    @TableField("story_arc")
+    private String storyArc;
+
     @TableField(value = "started_at", fill = FieldFill.INSERT)
     @JsonFormat(pattern = "yyyy-MM-dd HH:mm:ss", timezone = "GMT+8")
     private LocalDateTime startedAt;

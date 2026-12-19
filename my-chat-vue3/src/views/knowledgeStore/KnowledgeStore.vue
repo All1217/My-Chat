@@ -76,6 +76,17 @@
                   @click="retrieveShowHybridParams = !retrieveShowHybridParams">
                   {{ retrieveShowHybridParams ? '收起混合参数' : '混合参数' }}
                 </el-button>
+                <span class="rerank-inline">
+                  <span>精排</span>
+                  <el-switch v-model="retrieveRerankEnabled" size="small" />
+                  <template v-if="retrieveRerankEnabled">
+                    <span>候选池</span>
+                    <el-input-number v-model="retrieveRerankCandidateTopK" :min="1" :max="50" size="small" />
+                    <span>阈值</span>
+                    <el-input-number v-model="retrieveRerankScoreThreshold" :min="0" :max="1" :step="0.05"
+                      :precision="2" size="small" />
+                  </template>
+                </span>
                 <el-button type="primary" :loading="retrieveLoading" :disabled="!retrieveQuery.trim()"
                   @click="runRetrieveTest">
                   测试
@@ -108,6 +119,8 @@
               title="查询改写失败，已回退到原问题检索" class="retrieve-alert" />
             <el-alert v-if="retrieveRan && retrieveKeywordFallback" type="warning" :closable="false" show-icon
               title="关键词检索失败，已回退纯向量检索" class="retrieve-alert" />
+            <el-alert v-if="retrieveRan && retrieveRerankFallback" type="warning" :closable="false" show-icon
+              title="精排调用失败，已回退融合顺序" class="retrieve-alert" />
             <div v-if="retrieveRan" class="retrieve-hybrid-summary">
               <el-tag size="small" :type="retrieveHybridEnabled ? 'success' : 'info'">
                 {{ retrieveHybridEnabled ? '混合检索' : '纯向量' }}
@@ -120,6 +133,9 @@
                   {{ channelLabel(ch) }}
                 </el-tag>
               </template>
+              <el-tag v-if="retrieveRerankEnabled" size="small" type="warning">
+                精排(候选 {{ retrieveRerankCandidateTopK }}/阈值 {{ retrieveRerankScoreThreshold }})
+              </el-tag>
             </div>
             <div v-if="retrieveRan && retrieveEffectiveQueries.length > 0" class="retrieve-queries">
               <span class="queries-label">实际检索查询（{{ retrieveEffectiveQueries.length }}）</span>
@@ -145,6 +161,9 @@
                   </el-tag>
                   <el-tag v-if="hit.fusionScore != null" size="small" type="warning">
                     融合 {{ formatScore(hit.fusionScore) }}
+                  </el-tag>
+                  <el-tag v-if="hit.rerankScore != null" size="small" type="warning">
+                    精排 {{ formatScore(hit.rerankScore) }}
                   </el-tag>
                   <span class="hit-file">{{ hit.filename || '未知文件' }}</span>
                 </div>
@@ -319,6 +338,22 @@
           <p class="settings-hint">标准 RRF 两路等权，忽略权重；权重各 0–1 且不能同时为 0。关闭时参数保留但不生效。</p>
         </template>
         <p v-else class="settings-hint">混合检索已关闭：仅执行向量检索，混合参数保留但不生效。</p>
+        <el-divider content-position="left">精排（Rerank）</el-divider>
+        <el-form-item label="启用精排">
+          <el-switch v-model="settingsForm.rerankEnabled" />
+          <span class="settings-hint inline-hint">由服务端配置的百炼 qwen3-rerank 处理</span>
+        </el-form-item>
+        <template v-if="settingsForm.rerankEnabled">
+          <el-form-item label="精排候选池">
+            <el-input-number v-model="settingsForm.rerankCandidateTopK" :min="1" :max="50" />
+            <span class="settings-hint inline-hint">融合后先取候选池再精排，最后截断 topK</span>
+          </el-form-item>
+          <el-form-item label="精排分数阈值">
+            <el-input-number v-model="settingsForm.rerankScoreThreshold" :min="0" :max="1" :step="0.05"
+              :precision="2" />
+            <span class="settings-hint inline-hint">0 表示不过滤；分数为单次请求内相对分</span>
+          </el-form-item>
+        </template>
       </el-form>
       <template #footer>
         <el-button @click="showSettingsDialog = false">取消</el-button>
@@ -385,6 +420,9 @@ const settingsForm = ref({
   hybridVectorTopK: 10,
   hybridKeywordTopK: 10,
   hybridKeywordMinMatch: 0.2,
+  rerankEnabled: false,
+  rerankCandidateTopK: 20,
+  rerankScoreThreshold: 0,
 })
 const settingsSnapshot = ref({ chunkSize: 800, chunkOverlap: 0 })
 const mainView = ref<'docs' | 'retrieve' | 'eval'>('docs')
@@ -403,6 +441,10 @@ const retrieveHybridKeywordTopK = ref(10)
 const retrieveHybridKeywordMinMatch = ref(0.2)
 const retrieveShowHybridParams = ref(false)
 const retrieveKeywordFallback = ref(false)
+const retrieveRerankEnabled = ref(false)
+const retrieveRerankCandidateTopK = ref(20)
+const retrieveRerankScoreThreshold = ref(0)
+const retrieveRerankFallback = ref(false)
 const retrieveChannels = ref<string[]>([])
 const retrieveEffectiveQueries = ref<string[]>([])
 const retrieveFallback = ref(false)
@@ -463,6 +505,7 @@ function resetRetrievePanel() {
   retrieveEffectiveQueries.value = []
   retrieveFallback.value = false
   retrieveKeywordFallback.value = false
+  retrieveRerankFallback.value = false
   retrieveChannels.value = []
   retrieveShowHybridParams.value = false
   expandedHits.value = new Set()
@@ -480,6 +523,9 @@ function toggleRetrieveTest() {
   retrieveQueryMode.value = currentKb.value.queryMode ?? 'rewrite'
   retrieveMultiQueryCount.value = currentKb.value.multiQueryCount ?? 3
   syncRetrieveHybridDefaults(currentKb.value)
+  retrieveRerankEnabled.value = currentKb.value.rerankEnabled ?? false
+  retrieveRerankCandidateTopK.value = currentKb.value.rerankCandidateTopK ?? 20
+  retrieveRerankScoreThreshold.value = currentKb.value.rerankScoreThreshold ?? 0
   mainView.value = 'retrieve'
 }
 
@@ -591,11 +637,15 @@ async function runRetrieveTest() {
       hybridVectorTopK: retrieveHybridVectorTopK.value,
       hybridKeywordTopK: retrieveHybridKeywordTopK.value,
       hybridKeywordMinMatch: retrieveHybridKeywordMinMatch.value,
+      rerankEnabled: retrieveRerankEnabled.value,
+      rerankCandidateTopK: retrieveRerankCandidateTopK.value,
+      rerankScoreThreshold: retrieveRerankScoreThreshold.value,
     })
     retrieveHits.value = result.hits ?? []
     retrieveEffectiveQueries.value = result.effectiveQueries ?? [query]
     retrieveFallback.value = !!result.rewriteFallback
     retrieveKeywordFallback.value = !!result.keywordFallback
+    retrieveRerankFallback.value = !!result.rerankFallback
     retrieveChannels.value = result.retrievalChannels
       ?? (retrieveHybridEnabled.value ? ['vector', 'keyword'] : ['vector'])
     retrieveRan.value = true
@@ -625,6 +675,9 @@ function openSettings() {
     hybridVectorTopK: kb.hybridVectorTopK ?? 10,
     hybridKeywordTopK: kb.hybridKeywordTopK ?? 10,
     hybridKeywordMinMatch: kb.hybridKeywordMinMatch ?? 0.2,
+    rerankEnabled: kb.rerankEnabled ?? false,
+    rerankCandidateTopK: kb.rerankCandidateTopK ?? 20,
+    rerankScoreThreshold: kb.rerankScoreThreshold ?? 0,
   }
   settingsSnapshot.value = {
     chunkSize: settingsForm.value.chunkSize,
@@ -668,6 +721,9 @@ async function handleSaveSettings() {
       hybridVectorTopK: settingsForm.value.hybridVectorTopK,
       hybridKeywordTopK: settingsForm.value.hybridKeywordTopK,
       hybridKeywordMinMatch: settingsForm.value.hybridKeywordMinMatch,
+      rerankEnabled: settingsForm.value.rerankEnabled,
+      rerankCandidateTopK: settingsForm.value.rerankCandidateTopK,
+      rerankScoreThreshold: settingsForm.value.rerankScoreThreshold,
     })
     const idx = kbList.value.findIndex(k => k.id === updated.id)
     if (idx >= 0) kbList.value[idx] = updated
@@ -676,6 +732,9 @@ async function handleSaveSettings() {
     retrieveQueryMode.value = updated.queryMode ?? retrieveQueryMode.value
     retrieveMultiQueryCount.value = updated.multiQueryCount ?? retrieveMultiQueryCount.value
     syncRetrieveHybridDefaults(updated)
+    retrieveRerankEnabled.value = updated.rerankEnabled ?? false
+    retrieveRerankCandidateTopK.value = updated.rerankCandidateTopK ?? 20
+    retrieveRerankScoreThreshold.value = updated.rerankScoreThreshold ?? 0
     showSettingsDialog.value = false
     ElMessage.success('已保存')
   } catch { /* 已 toast */ }
@@ -979,6 +1038,13 @@ onUnmounted(() => {
 .inline-hint {
   display: inline;
   margin: 0 8px;
+}
+
+.rerank-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: nowrap;
 }
 
 .retrieve-queries {

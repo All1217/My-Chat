@@ -9,6 +9,7 @@ import com.mychat.service.knowledge.api.RagContext;
 import com.mychat.service.knowledge.api.RetrievalHit;
 import com.mychat.service.knowledge.api.RetrievalRequest;
 import com.mychat.service.knowledge.api.RetrievalResult;
+import com.mychat.service.knowledge.api.RerankResult;
 import com.mychat.service.knowledge.api.RetrieveTestCommand;
 import com.mychat.service.knowledge.api.RetrieveTestResponse;
 import com.mychat.service.knowledge.api.spi.RetrievalPipeline;
@@ -222,6 +223,58 @@ class KnowledgeRetrievalServiceTest {
                 assertThrows(IllegalArgumentException.class, () -> service.retrieveTest(badTopK)).getMessage());
     }
 
+    /** 召回测试读取知识库精排配置、支持单次覆盖并校验范围。 */
+    @Test
+    void retrieveTestUsesKbRerankOptionsAndAllowsOverride() {
+        KnowledgeBase kb = new KnowledgeBase();
+        kb.setId("kb-1");
+        kb.setTopK(5);
+        kb.setSimilarityThreshold(0.5);
+        kb.setHybridEnabled(false);
+        kb.setRerankEnabled(true);
+        kb.setRerankCandidateTopK(25);
+        kb.setRerankScoreThreshold(0.3);
+        when(knowledgeBaseMapper.selectById("kb-1")).thenReturn(kb);
+        RetrieveTestCommand req = new RetrieveTestCommand();
+        req.setKbId("kb-1");
+        req.setQuery("SLA 响应时间");
+
+        RetrieveTestResponse resp = service.retrieveTest(req);
+
+        assertTrue(resp.isRerankEnabled());
+        assertEquals(25, resp.getRerankCandidateTopK());
+        assertEquals(0.3, resp.getRerankScoreThreshold(), 1e-9);
+        assertFalse(resp.isRerankFallback());
+        assertEquals(25, captureSearch().getTopK());
+
+        req.setRerankEnabled(false);
+        req.setRerankCandidateTopK(10);
+        RetrieveTestResponse disabled = service.retrieveTest(req);
+        assertFalse(disabled.isRerankEnabled());
+        assertEquals(10, disabled.getRerankCandidateTopK());
+        ArgumentCaptor<SearchRequest> captor = ArgumentCaptor.forClass(SearchRequest.class);
+        verify(vectorStore, times(2)).similaritySearch(captor.capture());
+        assertEquals(25, captor.getAllValues().get(0).getTopK());
+        assertEquals(5, captor.getAllValues().get(1).getTopK());
+    }
+
+    @Test
+    void retrieveTestRejectsInvalidRerankOptions() {
+        RetrieveTestCommand badPool = new RetrieveTestCommand();
+        badPool.setKbId("kb-1");
+        badPool.setQuery("SLA");
+        badPool.setRerankCandidateTopK(51);
+        assertEquals("rerankCandidateTopK 须在 1–50 之间",
+                assertThrows(IllegalArgumentException.class, () -> service.retrieveTest(badPool)).getMessage());
+
+        RetrieveTestCommand badThreshold = new RetrieveTestCommand();
+        badThreshold.setKbId("kb-1");
+        badThreshold.setQuery("SLA");
+        badThreshold.setRerankScoreThreshold(1.2);
+        assertEquals("rerankScoreThreshold 须在 0–1 之间",
+                assertThrows(IllegalArgumentException.class, () -> service.retrieveTest(badThreshold)).getMessage());
+    }
+
     /** 聊天上下文装配读取知识库混合配置并传给检索流水线。 */
     @Test
     void buildRagContextPassesKbHybridOptionsToPipeline() {
@@ -410,7 +463,8 @@ class KnowledgeRetrievalServiceTest {
     @Test
     void retrievalPipelineRejectsBlankKbAndQuery() {
         DefaultRetrievalPipeline pipeline = new DefaultRetrievalPipeline(
-                req -> List.of(), (req, candidates) -> candidates);
+                req -> List.of(),
+                (req, candidates) -> new RerankResult(candidates, false, null, null));
         RetrievalRequest noKb = new RetrievalRequest();
         noKb.setQuery("封装");
         IllegalArgumentException kbEx = assertThrows(

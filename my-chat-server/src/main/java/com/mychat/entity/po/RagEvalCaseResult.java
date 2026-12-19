@@ -60,6 +60,9 @@ public class RagEvalCaseResult {
     @TableField("keyword_fallback")
     private Boolean keywordFallback;
 
+    @TableField("rerank_fallback")
+    private Boolean rerankFallback;
+
     @TableField(value = "effective_queries", typeHandler = JsonbListTypeHandler.class)
     private List<Object> effectiveQueries;
 

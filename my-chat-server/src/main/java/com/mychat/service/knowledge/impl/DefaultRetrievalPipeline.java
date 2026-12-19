@@ -4,6 +4,7 @@ import com.mychat.entity.po.KnowledgeBaseSettings;
 import com.mychat.service.knowledge.api.KbScope;
 import com.mychat.service.knowledge.api.QueryRewriteMode;
 import com.mychat.service.knowledge.api.QueryRewriteResult;
+import com.mychat.service.knowledge.api.RerankResult;
 import com.mychat.service.knowledge.api.RetrievalHit;
 import com.mychat.service.knowledge.api.RetrievalRequest;
 import com.mychat.service.knowledge.api.RetrievalResult;
@@ -114,9 +115,16 @@ public class DefaultRetrievalPipeline implements RetrievalPipeline {
                 request.getHybridKeywordMinMatch());
         fusion = KnowledgeBaseSettings.validateHybridOptions(
                 fusion, vectorWeight, keywordWeight, rrfK, vectorTopK, keywordTopK, keywordMinMatch);
+        boolean rerankEnabled = Boolean.TRUE.equals(request.getRerankEnabled());
+        int rerankCandidateTopK = KnowledgeBaseSettings.rerankCandidateTopKOrDefault(
+                request.getRerankCandidateTopK());
+        double rerankScoreThreshold = KnowledgeBaseSettings.rerankScoreThresholdOrDefault(
+                request.getRerankScoreThreshold());
+        KnowledgeBaseSettings.validateRerankOptions(rerankCandidateTopK, rerankScoreThreshold);
 
         QueryRewriteResult expansion = expand(request, mode, count, hybridEnabled, fusion,
-                vectorWeight, keywordWeight, rrfK, vectorTopK, keywordTopK, keywordMinMatch);
+                vectorWeight, keywordWeight, rrfK, vectorTopK, keywordTopK, keywordMinMatch,
+                rerankEnabled, rerankCandidateTopK, rerankScoreThreshold);
         boolean fallback = expansion.fallback() || expansion.queries() == null || expansion.queries().isEmpty();
         List<String> effectiveQueries = normalizeQueries(expansion.queries(), request.getQuery(), mode, count);
         if (effectiveQueries.isEmpty()) {
@@ -131,7 +139,8 @@ public class DefaultRetrievalPipeline implements RetrievalPipeline {
         for (int queryIndex = 0; queryIndex < effectiveQueries.size(); queryIndex++) {
             String query = effectiveQueries.get(queryIndex);
             RetrievalRequest subRequest = copyRequest(request, query, mode, count, hybridEnabled, fusion,
-                    vectorWeight, keywordWeight, rrfK, vectorTopK, keywordTopK, keywordMinMatch);
+                    vectorWeight, keywordWeight, rrfK, vectorTopK, keywordTopK, keywordMinMatch,
+                    rerankEnabled, rerankCandidateTopK, rerankScoreThreshold);
             List<RetrievalHit> vectorHits = candidateRetriever.retrieve(subRequest);
             vectorLists.add(normalizeChannelHits(vectorHits, CHANNEL_VECTOR));
             if (hybridEnabled && !keywordFallback) {
@@ -148,19 +157,57 @@ public class DefaultRetrievalPipeline implements RetrievalPipeline {
         }
 
         int topK = KnowledgeBaseSettings.topKOrDefault(request.getTopK());
+        int candidateLimit = rerankEnabled ? Math.max(topK, rerankCandidateTopK) : topK;
         List<RetrievalHit> candidates;
         if (!hybridEnabled) {
             if (effectiveQueries.size() == 1) {
                 candidates = copyHits(vectorLists.get(0));
+                if (candidates.size() > candidateLimit) {
+                    candidates = new ArrayList<>(candidates.subList(0, candidateLimit));
+                }
             } else {
-                candidates = fuse(vectorLists, topK);
+                candidates = fuse(vectorLists, candidateLimit);
             }
         } else {
             candidates = fuseHybrid(vectorLists, keywordFallback ? List.of() : keywordLists,
-                    fusion, vectorWeight, keywordWeight, rrfK, topK);
+                    fusion, vectorWeight, keywordWeight, rrfK, candidateLimit);
         }
-        List<RetrievalHit> reranked = reranker.rerank(request, candidates);
-        List<RetrievalHit> finalHits = finalizeHits(reranked, topK);
+        List<RetrievalHit> finalHits;
+        String rerankModel = null;
+        boolean rerankFallback = false;
+        if (rerankEnabled && candidates.size() >= 2) {
+            RerankResult outcome;
+            try {
+                outcome = reranker.rerank(request, candidates);
+            } catch (Exception exception) {
+                log.warn("精排调用异常，回退融合顺序 kbId={} candidates={} error={}",
+                        request.getKbId(), candidates.size(), exception.getClass().getSimpleName());
+                outcome = new RerankResult(copyHits(candidates), true, null, exception.getMessage());
+            }
+            if (outcome == null || outcome.hits() == null) {
+                outcome = new RerankResult(copyHits(candidates), true, null, "精排结果为空");
+            }
+            rerankModel = outcome.model();
+            if (outcome.fallback()) {
+                rerankFallback = true;
+                finalHits = finalizeHits(copyHits(candidates), topK);
+            } else {
+                List<RetrievalHit> reranked = new ArrayList<>();
+                for (RetrievalHit hit : outcome.hits()) {
+                    if (hit == null) {
+                        continue;
+                    }
+                    if (rerankScoreThreshold > 0
+                            && (hit.getRerankScore() == null || hit.getRerankScore() < rerankScoreThreshold)) {
+                        continue;
+                    }
+                    reranked.add(hit);
+                }
+                finalHits = finalizeHits(reranked, topK);
+            }
+        } else {
+            finalHits = finalizeHits(copyHits(candidates), topK);
+        }
 
         RetrievalResult result = new RetrievalResult();
         result.setKbId(request.getKbId());
@@ -182,6 +229,11 @@ public class DefaultRetrievalPipeline implements RetrievalPipeline {
         result.setKeywordFallback(keywordFallback);
         result.setRetrievalChannels(hybridEnabled && !keywordFallback
                 ? List.of(CHANNEL_VECTOR, CHANNEL_KEYWORD) : List.of(CHANNEL_VECTOR));
+        result.setRerankEnabled(rerankEnabled);
+        result.setRerankCandidateTopK(rerankCandidateTopK);
+        result.setRerankScoreThreshold(rerankScoreThreshold);
+        result.setRerankModel(rerankModel);
+        result.setRerankFallback(rerankFallback);
         return result;
     }
 
@@ -189,13 +241,15 @@ public class DefaultRetrievalPipeline implements RetrievalPipeline {
     private QueryRewriteResult expand(RetrievalRequest request, QueryRewriteMode mode, int count,
                                       boolean hybridEnabled, String fusion, double vectorWeight,
                                       double keywordWeight, int rrfK, int vectorTopK,
-                                      int keywordTopK, double keywordMinMatch) {
+                                      int keywordTopK, double keywordMinMatch,
+                                      boolean rerankEnabled, int rerankCandidateTopK,
+                                      double rerankScoreThreshold) {
         if (mode == QueryRewriteMode.OFF) {
             return new QueryRewriteResult(mode.wireValue(), List.of(request.getQuery().trim()), false, null);
         }
         RetrievalRequest normalized = copyRequest(request, request.getQuery().trim(), mode, count,
                 hybridEnabled, fusion, vectorWeight, keywordWeight, rrfK, vectorTopK,
-                keywordTopK, keywordMinMatch);
+                keywordTopK, keywordMinMatch, rerankEnabled, rerankCandidateTopK, rerankScoreThreshold);
         try {
             QueryRewriteResult result = queryRewriter.rewrite(normalized);
             if (result != null) {
@@ -245,7 +299,9 @@ public class DefaultRetrievalPipeline implements RetrievalPipeline {
                                          QueryRewriteMode mode, int count,
                                          boolean hybridEnabled, String fusion,
                                          double vectorWeight, double keywordWeight, int rrfK,
-                                         int vectorTopK, int keywordTopK, double keywordMinMatch) {
+                                         int vectorTopK, int keywordTopK, double keywordMinMatch,
+                                         boolean rerankEnabled, int rerankCandidateTopK,
+                                         double rerankScoreThreshold) {
         RetrievalRequest request = new RetrievalRequest();
         request.setKbId(source.getKbId());
         request.setQuery(query);
@@ -264,6 +320,9 @@ public class DefaultRetrievalPipeline implements RetrievalPipeline {
         request.setHybridVectorTopK(vectorTopK);
         request.setHybridKeywordTopK(keywordTopK);
         request.setHybridKeywordMinMatch(keywordMinMatch);
+        request.setRerankEnabled(rerankEnabled);
+        request.setRerankCandidateTopK(rerankCandidateTopK);
+        request.setRerankScoreThreshold(rerankScoreThreshold);
         return request;
     }
 
@@ -522,6 +581,7 @@ public class DefaultRetrievalPipeline implements RetrievalPipeline {
         hit.setKeywordScore(source.getKeywordScore());
         hit.setRetrievalSources(source.getRetrievalSources() == null
                 ? null : new ArrayList<>(source.getRetrievalSources()));
+        hit.setRerankScore(source.getRerankScore());
         return hit;
     }
 

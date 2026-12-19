@@ -29,6 +29,17 @@
           @click="runShowHybridParams = !runShowHybridParams">
           {{ runShowHybridParams ? '收起混合参数' : '混合参数' }}
         </el-button>
+        <span class="rerank-inline">
+          <span class="control-label">精排</span>
+          <el-switch v-model="runRerankEnabled" size="small" />
+          <template v-if="runRerankEnabled">
+            <span class="control-label">候选池</span>
+            <el-input-number v-model="runRerankCandidateTopK" :min="1" :max="50" size="small" />
+            <span class="control-label">阈值</span>
+            <el-input-number v-model="runRerankScoreThreshold" :min="0" :max="1" :step="0.05"
+              :precision="2" size="small" />
+          </template>
+        </span>
         <el-button type="primary" :loading="starting" :disabled="isRunning || cases.length === 0"
           @click="startRun">
           运行评估
@@ -186,6 +197,10 @@
             <div v-if="(row.keywordFallbackCount ?? 0) > 0" class="param-fallback">
               关键词回退 {{ row.keywordFallbackCount }} 题
             </div>
+            <div class="param-mode">{{ rerankSummary(row) }}</div>
+            <div v-if="(row.rerankFallbackCount ?? 0) > 0" class="param-fallback">
+              精排回退 {{ row.rerankFallbackCount }} 题
+            </div>
           </template>
         </el-table-column>
         <el-table-column prop="caseCount" label="用例数" width="68" />
@@ -296,6 +311,14 @@
                 · 最低匹配 {{ currentRun.run.hybridKeywordMinMatch ?? 0.2 }}
               </template>
             </div>
+            <div><span>精排（Rerank）</span>{{ rerankSummary(currentRun.run) }}
+              <template v-if="currentRun.run.rerankEnabled">
+                · 模型 {{ currentRun.run.rerankModel || 'qwen3-rerank' }}
+                · 阈值 {{ currentRun.run.rerankScoreThreshold ?? 0 }}
+              </template>
+              <el-tag v-if="(currentRun.run.rerankFallbackCount ?? 0) > 0" type="warning" size="small"
+                class="fallback-tag">精排回退 {{ currentRun.run.rerankFallbackCount }} 题</el-tag>
+            </div>
             <div><span>策略</span>{{ currentRun.run.strategyId || 'vector' }} · scope={{ currentRun.configSnapshot.scope || 'vector' }}</div>
             <div><span>指标版本</span>{{ currentRun.run.metricVersion || 'rag-eval-v1' }} · 用例 {{ currentRun.run.caseCount }}</div>
           </div>
@@ -322,6 +345,7 @@
                     <span class="control-label">实际检索查询：</span>
                     <el-tag v-if="row.rewriteFallback" size="small" type="warning">改写失败已回退</el-tag>
                     <el-tag v-if="row.keywordFallback" size="small" type="warning">关键词失败已回退</el-tag>
+                    <el-tag v-if="row.rerankFallback" size="small" type="warning">精排失败已回退</el-tag>
                     <el-tag v-for="(q, qIdx) in (row.effectiveQueries ?? [])" :key="qIdx" size="small" type="info">
                       {{ q }}
                     </el-tag>
@@ -339,6 +363,7 @@
                       <span v-if="hit.vectorScore != null" class="hit-score">向量 {{ formatMetric(hit.vectorScore) }}</span>
                       <span v-if="hit.keywordScore != null" class="hit-score">关键词 {{ formatMetric(hit.keywordScore) }}</span>
                       <span v-if="hit.fusionScore != null" class="hit-score">融合 {{ formatMetric(hit.fusionScore) }}</span>
+                      <span v-if="hit.rerankScore != null" class="hit-score">精排 {{ formatMetric(hit.rerankScore) }}</span>
                       <el-button v-if="(hit.text || '').length > 120" link type="primary" size="small"
                         @click="toggleResultHit(row.id, idx)">
                         {{ isResultHitExpanded(row.id, idx) ? '收起' : '展开' }}
@@ -416,6 +441,9 @@ const runHybridVectorTopK = ref(10)
 const runHybridKeywordTopK = ref(10)
 const runHybridKeywordMinMatch = ref(0.2)
 const runShowHybridParams = ref(false)
+const runRerankEnabled = ref(false)
+const runRerankCandidateTopK = ref(20)
+const runRerankScoreThreshold = ref(0)
 const starting = ref(false)
 const exporting = ref(false)
 const importing = ref(false)
@@ -507,7 +535,14 @@ function runLabel(run: RagEvalRunSummary) {
   const fallback = (run.queryFallbackCount ?? 0) > 0 ? ` · 回退 ${run.queryFallbackCount}` : ''
   const keywordFallback = (run.keywordFallbackCount ?? 0) > 0
     ? ` · 关键词回退 ${run.keywordFallbackCount}` : ''
-  return `${formatTime(run.createdAt)} · topK ${run.topK} / 阈值 ${run.similarityThreshold} · ${mode}${count} · ${hybridSummary(run)}${fallback}${keywordFallback}`
+  const rerank = (run.rerankFallbackCount ?? 0) > 0 ? ` · 精排回退 ${run.rerankFallbackCount}` : ''
+  return `${formatTime(run.createdAt)} · topK ${run.topK} / 阈值 ${run.similarityThreshold} · ${mode}${count} · ${hybridSummary(run)} · ${rerankSummary(run)}${fallback}${keywordFallback}${rerank}`
+}
+
+/** 精排配置摘要。 */
+function rerankSummary(run: RagEvalRunSummary) {
+  if (!run.rerankEnabled) return '无精排'
+  return `Rerank(候选 ${run.rerankCandidateTopK ?? 20}/阈值 ${run.rerankScoreThreshold ?? 0})`
 }
 
 /** 混合检索配置摘要。 */
@@ -561,6 +596,9 @@ function syncRunDefaults() {
   runHybridVectorTopK.value = props.kb.hybridVectorTopK ?? 10
   runHybridKeywordTopK.value = props.kb.hybridKeywordTopK ?? 10
   runHybridKeywordMinMatch.value = props.kb.hybridKeywordMinMatch ?? 0.2
+  runRerankEnabled.value = props.kb.rerankEnabled ?? false
+  runRerankCandidateTopK.value = props.kb.rerankCandidateTopK ?? 20
+  runRerankScoreThreshold.value = props.kb.rerankScoreThreshold ?? 0
   runShowHybridParams.value = false
 }
 
@@ -691,6 +729,9 @@ async function startRun() {
       hybridVectorTopK: runHybridVectorTopK.value,
       hybridKeywordTopK: runHybridKeywordTopK.value,
       hybridKeywordMinMatch: runHybridKeywordMinMatch.value,
+      rerankEnabled: runRerankEnabled.value,
+      rerankCandidateTopK: runRerankCandidateTopK.value,
+      rerankScoreThreshold: runRerankScoreThreshold.value,
     })
     currentRun.value = null
     viewingRunId.value = ''
@@ -992,6 +1033,7 @@ watch(() => [
   props.kb.hybridEnabled, props.kb.hybridFusion, props.kb.hybridVectorWeight,
   props.kb.hybridKeywordWeight, props.kb.hybridRrfK, props.kb.hybridVectorTopK,
   props.kb.hybridKeywordTopK, props.kb.hybridKeywordMinMatch,
+  props.kb.rerankEnabled, props.kb.rerankCandidateTopK, props.kb.rerankScoreThreshold,
 ], () => { syncRunDefaults() })
 unsubscribeJob = notifyStore.onJobTerminal(onJobTerminal)
 
@@ -1042,6 +1084,13 @@ onUnmounted(() => {
 .control-label {
   font-size: 13px;
   color: #606266;
+}
+
+.rerank-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: nowrap;
 }
 
 .hybrid-params {

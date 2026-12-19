@@ -90,6 +90,21 @@ public class RagEvalRun {
     @TableField("hybrid_keyword_min_match")
     private Double hybridKeywordMinMatch;
 
+    @TableField("rerank_enabled")
+    private Boolean rerankEnabled;
+
+    @TableField("rerank_candidate_top_k")
+    private Integer rerankCandidateTopK;
+
+    @TableField("rerank_score_threshold")
+    private Double rerankScoreThreshold;
+
+    @TableField("rerank_model")
+    private String rerankModel;
+
+    @TableField("rerank_fallback_count")
+    private Integer rerankFallbackCount;
+
     @TableField("recall_at_k")
     private Double recallAtK;
 

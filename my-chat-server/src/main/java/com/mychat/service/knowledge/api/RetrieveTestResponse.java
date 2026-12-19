@@ -50,4 +50,11 @@ public class RetrieveTestResponse {
 
     /** 实际执行成功的检索通道（vector / keyword）。 */
     private List<String> retrievalChannels = new ArrayList<>();
+
+    /** 本次生效的精排配置、模型与回退标记。 */
+    private boolean rerankEnabled;
+    private int rerankCandidateTopK;
+    private double rerankScoreThreshold;
+    private String rerankModel;
+    private boolean rerankFallback;
 }

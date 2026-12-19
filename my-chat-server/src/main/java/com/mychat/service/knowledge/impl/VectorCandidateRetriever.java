@@ -36,6 +36,12 @@ public class VectorCandidateRetriever implements CandidateRetriever {
                 && request.getHybridVectorTopK() != null
                 ? request.getHybridVectorTopK()
                 : KnowledgeBaseSettings.topKOrDefault(request.getTopK());
+        if (Boolean.TRUE.equals(request.getRerankEnabled()) && request.getRerankCandidateTopK() != null) {
+            int pool = Math.max(KnowledgeBaseSettings.MIN_RERANK_CANDIDATE_TOP_K,
+                    Math.min(KnowledgeBaseSettings.MAX_RERANK_CANDIDATE_TOP_K,
+                            request.getRerankCandidateTopK()));
+            topK = Math.max(topK, pool);
+        }
         double threshold = KnowledgeBaseSettings.thresholdOrDefault(request.getSimilarityThreshold());
         SearchRequest searchRequest = KbSearchRequests.filtered(request.getKbId(), topK, threshold)
                 .query(request.getQuery())

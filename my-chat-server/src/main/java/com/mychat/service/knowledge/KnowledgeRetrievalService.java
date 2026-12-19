@@ -110,6 +110,9 @@ public class KnowledgeRetrievalService {
                 request.getHybridEnabled(), request.getHybridFusion(), request.getHybridVectorWeight(),
                 request.getHybridKeywordWeight(), request.getHybridRrfK(), request.getHybridVectorTopK(),
                 request.getHybridKeywordTopK(), request.getHybridKeywordMinMatch(), kb);
+        ResolvedRerank rerank = resolveRerankOptions(
+                request.getRerankEnabled(), request.getRerankCandidateTopK(),
+                request.getRerankScoreThreshold(), kb);
 
         // 召回测试仍走向量，便于对照分数
         RetrievalRequest retrievalRequest = new RetrievalRequest();
@@ -121,6 +124,7 @@ public class KnowledgeRetrievalService {
         retrievalRequest.setQueryMode(mode.wireValue());
         retrievalRequest.setMultiQueryCount(queryCount);
         applyHybrid(retrievalRequest, hybrid);
+        applyRerank(retrievalRequest, rerank);
         RetrievalResult result = retrievalPipeline.retrieve(retrievalRequest);
         List<RetrievalHit> hits = result.getHits() != null ? result.getHits() : List.of();
         log.info("召回测试 kbId={} topK={} threshold={} mode={} count={} queries={} hybrid={} channels={} rewriteFallback={} keywordFallback={} hits={}",
@@ -141,6 +145,7 @@ public class KnowledgeRetrievalService {
                 ? new ArrayList<>(result.getEffectiveQueries()) : new ArrayList<>(List.of(query)));
         response.setRewriteFallback(result.isRewriteFallback());
         applyHybridResponse(response, hybrid);
+        applyRerankResponse(response, rerank, result);
         response.setKeywordFallback(result.isKeywordFallback());
         response.setRetrievalChannels(result.getRetrievalChannels() == null
                 || result.getRetrievalChannels().isEmpty()
@@ -187,6 +192,9 @@ public class KnowledgeRetrievalService {
                 request.getHybridEnabled(), request.getHybridFusion(), request.getHybridVectorWeight(),
                 request.getHybridKeywordWeight(), request.getHybridRrfK(), request.getHybridVectorTopK(),
                 request.getHybridKeywordTopK(), request.getHybridKeywordMinMatch(), kb);
+        ResolvedRerank rerank = resolveRerankOptions(
+                request.getRerankEnabled(), request.getRerankCandidateTopK(),
+                request.getRerankScoreThreshold(), kb);
         // 解析缺省参数后交给可替换检索流水线
         RetrievalRequest normalized = new RetrievalRequest();
         normalized.setKbId(kbId);
@@ -201,6 +209,7 @@ public class KnowledgeRetrievalService {
         normalized.setQueryMode(mode.wireValue());
         normalized.setMultiQueryCount(queryCount);
         applyHybrid(normalized, hybrid);
+        applyRerank(normalized, rerank);
         RetrievalResult result = retrievalPipeline.retrieve(normalized);
         // 回填知识库与命中数，保证结果自描述
         result.setKbId(kbId);
@@ -218,6 +227,7 @@ public class KnowledgeRetrievalService {
             result.setEffectiveQueries(new ArrayList<>(List.of(query)));
         }
         applyHybridResult(result, hybrid);
+        applyRerankResult(result, rerank);
         return result;
     }
 
@@ -251,6 +261,7 @@ public class KnowledgeRetrievalService {
         int queryCount = resolveQueryCount(null, kb);
         KnowledgeBaseSettings.validateQueryOptions(mode.wireValue(), queryCount);
         ResolvedHybrid hybrid = resolveHybridOptions(null, null, null, null, null, null, null, null, kb);
+        ResolvedRerank rerank = resolveRerankOptions(null, null, null, kb);
         List<RetrievalHit> hits = List.of();
         if (StringUtils.hasText(q)) {
             RetrievalRequest request = new RetrievalRequest();
@@ -262,6 +273,7 @@ public class KnowledgeRetrievalService {
             request.setQueryMode(mode.wireValue());
             request.setMultiQueryCount(queryCount);
             applyHybrid(request, hybrid);
+            applyRerank(request, rerank);
             RetrievalResult result = retrievalPipeline.retrieve(request);
             hits = result.getHits() == null ? List.of() : result.getHits();
             log.info("检索 kbId={} mode={} count={} queries={} hybrid={} channels={} rewriteFallback={} keywordFallback={} hits={}",
@@ -399,9 +411,55 @@ public class KnowledgeRetrievalService {
         }
     }
 
+    /** 解析精排配置：单次覆盖优先，否则取知识库默认并统一校验。 */
+    private ResolvedRerank resolveRerankOptions(Boolean enabledOverride, Integer candidateTopKOverride,
+                                                Double scoreThresholdOverride, KnowledgeBase kb) {
+        boolean enabled = enabledOverride != null
+                ? enabledOverride
+                : KnowledgeBaseSettings.rerankEnabledOrDefault(kb != null ? kb.getRerankEnabled() : null);
+        int candidateTopK = candidateTopKOverride != null
+                ? candidateTopKOverride
+                : KnowledgeBaseSettings.rerankCandidateTopKOrDefault(
+                        kb != null ? kb.getRerankCandidateTopK() : null);
+        double scoreThreshold = scoreThresholdOverride != null
+                ? scoreThresholdOverride
+                : KnowledgeBaseSettings.rerankScoreThresholdOrDefault(
+                        kb != null ? kb.getRerankScoreThreshold() : null);
+        KnowledgeBaseSettings.validateRerankOptions(candidateTopK, scoreThreshold);
+        return new ResolvedRerank(enabled, candidateTopK, scoreThreshold);
+    }
+
+    /** 把解析后的精排配置写入检索请求。 */
+    private static void applyRerank(RetrievalRequest request, ResolvedRerank rerank) {
+        request.setRerankEnabled(rerank.enabled());
+        request.setRerankCandidateTopK(rerank.candidateTopK());
+        request.setRerankScoreThreshold(rerank.scoreThreshold());
+    }
+
+    /** 把精排配置、模型与回退标记回填召回测试响应。 */
+    private static void applyRerankResponse(RetrieveTestResponse response, ResolvedRerank rerank,
+                                            RetrievalResult result) {
+        response.setRerankEnabled(rerank.enabled());
+        response.setRerankCandidateTopK(rerank.candidateTopK());
+        response.setRerankScoreThreshold(rerank.scoreThreshold());
+        response.setRerankModel(result.getRerankModel());
+        response.setRerankFallback(result.isRerankFallback());
+    }
+
+    /** 回填检索结果精排配置（失败回退与模型来自流水线）。 */
+    private static void applyRerankResult(RetrievalResult result, ResolvedRerank rerank) {
+        result.setRerankEnabled(rerank.enabled());
+        result.setRerankCandidateTopK(rerank.candidateTopK());
+        result.setRerankScoreThreshold(rerank.scoreThreshold());
+    }
+
     /** 已解析并校验的混合检索配置。 */
     private record ResolvedHybrid(boolean enabled, String fusion, double vectorWeight,
                                   double keywordWeight, int rrfK, int vectorTopK,
                                   int keywordTopK, double keywordMinMatch) {
+    }
+
+    /** 已解析并校验的精排配置。 */
+    private record ResolvedRerank(boolean enabled, int candidateTopK, double scoreThreshold) {
     }
 }

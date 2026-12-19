@@ -1,6 +1,7 @@
 package com.mychat.service.knowledge.impl;
 
 import com.mychat.service.knowledge.api.QueryRewriteResult;
+import com.mychat.service.knowledge.api.RerankResult;
 import com.mychat.service.knowledge.api.RetrievalHit;
 import com.mychat.service.knowledge.api.RetrievalRequest;
 import com.mychat.service.knowledge.api.RetrievalResult;
@@ -17,6 +18,7 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -44,7 +46,8 @@ class DefaultRetrievalPipelineTest {
         reranker = mock(Reranker.class);
         queryRewriter = mock(QueryRewriter.class);
         pipeline = new DefaultRetrievalPipeline(candidateRetriever, keywordRetriever, reranker, queryRewriter);
-        when(reranker.rerank(any(), any())).thenAnswer(invocation -> invocation.getArgument(1));
+        when(reranker.rerank(any(), any())).thenAnswer(invocation ->
+                new RerankResult(invocation.getArgument(1), false, null, null));
         when(keywordRetriever.retrieve(any())).thenReturn(List.of());
     }
 
@@ -59,6 +62,7 @@ class DefaultRetrievalPipelineTest {
         verify(candidateRetriever).retrieve(captor.capture());
         assertEquals("原问题", captor.getValue().getQuery());
         verify(queryRewriter, never()).rewrite(any());
+        verify(reranker, never()).rerank(any(), any());
         assertEquals("off", result.getQueryMode());
         assertEquals(List.of("原问题"), result.getEffectiveQueries());
         assertFalse(result.isRewriteFallback());
@@ -132,9 +136,11 @@ class DefaultRetrievalPipelineTest {
     @Test
     void rerankerReordersAndRanksAreReassigned() {
         when(candidateRetriever.retrieve(any())).thenReturn(List.of(hit("c1", 0.9), hit("c2", 0.8)));
-        when(reranker.rerank(any(), any())).thenReturn(
-                new ArrayList<>(List.of(hit("c2", 0.8), hit("c1", 0.9))));
+        when(reranker.rerank(any(), any())).thenReturn(new RerankResult(
+                new ArrayList<>(List.of(hit("c2", 0.8), hit("c1", 0.9))), false, "test-model", null));
         RetrievalRequest request = request("q", "off", null, 2);
+        request.setRerankEnabled(true);
+        request.setRerankCandidateTopK(2);
 
         RetrievalResult result = pipeline.retrieve(request);
 
@@ -343,6 +349,111 @@ class DefaultRetrievalPipelineTest {
         assertEquals(13, captor.getValue().getHybridKeywordTopK());
         assertEquals(0.35, captor.getValue().getHybridKeywordMinMatch(), 1e-9);
         assertTrue(captor.getValue().getHybridEnabled());
+    }
+
+    @Test
+    void rerankEnabledExpandsCandidatePoolAndAppliesThresholdAndTopK() {
+        when(candidateRetriever.retrieve(any())).thenReturn(
+                List.of(hit("c1", 0.9), hit("c2", 0.8), hit("c3", 0.7)));
+        RetrievalHit rerankThird = hit("c3", 0.7);
+        rerankThird.setRerankScore(0.9);
+        RetrievalHit rerankSecond = hit("c2", 0.8);
+        rerankSecond.setRerankScore(0.5);
+        RetrievalHit rerankFirst = hit("c1", 0.9);
+        rerankFirst.setRerankScore(0.1);
+        when(reranker.rerank(any(), any())).thenReturn(new RerankResult(
+                List.of(rerankThird, rerankSecond, rerankFirst), false, "test-rerank", null));
+        RetrievalRequest request = request("q", "off", null, 1);
+        request.setRerankEnabled(true);
+        request.setRerankCandidateTopK(3);
+        request.setRerankScoreThreshold(0.4);
+
+        RetrievalResult result = pipeline.retrieve(request);
+
+        ArgumentCaptor<List<RetrievalHit>> candidatesCaptor = ArgumentCaptor.forClass(List.class);
+        verify(reranker).rerank(any(), candidatesCaptor.capture());
+        assertEquals(3, candidatesCaptor.getValue().size());
+        assertTrue(result.isRerankEnabled());
+        assertEquals(3, result.getRerankCandidateTopK());
+        assertEquals(0.4, result.getRerankScoreThreshold(), 1e-9);
+        assertFalse(result.isRerankFallback());
+        assertEquals("test-rerank", result.getRerankModel());
+        assertEquals(1, result.getHits().size());
+        assertEquals("c3", result.getHits().get(0).getChunkId());
+        assertEquals(0.9, result.getHits().get(0).getRerankScore(), 1e-9);
+        assertEquals(1, result.getHits().get(0).getRank());
+    }
+
+    @Test
+    void rerankFallbackUsesPreRerankOrder() {
+        when(candidateRetriever.retrieve(any())).thenReturn(
+                List.of(hit("c1", 0.9), hit("c2", 0.8), hit("c3", 0.7)));
+        when(reranker.rerank(any(), any())).thenReturn(new RerankResult(
+                List.of(hit("c3", 0.7)), true, "test-rerank", "timeout"));
+        RetrievalRequest request = request("q", "off", null, 2);
+        request.setRerankEnabled(true);
+        request.setRerankCandidateTopK(3);
+
+        RetrievalResult result = pipeline.retrieve(request);
+
+        assertTrue(result.isRerankFallback());
+        assertEquals("test-rerank", result.getRerankModel());
+        assertEquals(2, result.getHits().size());
+        assertEquals(List.of("c1", "c2"),
+                result.getHits().stream().map(RetrievalHit::getChunkId).toList());
+        assertNull(result.getHits().get(0).getRerankScore());
+    }
+
+    @Test
+    void rerankSkippedWhenSingleCandidate() {
+        when(candidateRetriever.retrieve(any())).thenReturn(List.of(hit("c1", 0.9)));
+        RetrievalRequest request = request("q", "off", null, 5);
+        request.setRerankEnabled(true);
+        request.setRerankCandidateTopK(20);
+
+        RetrievalResult result = pipeline.retrieve(request);
+
+        verify(reranker, never()).rerank(any(), any());
+        assertFalse(result.isRerankFallback());
+        assertTrue(result.isRerankEnabled());
+        assertEquals(1, result.getHits().size());
+    }
+
+    @Test
+    void rerankOptionsPassedToRetrieversAndDisabledSkipsReranker() {
+        when(candidateRetriever.retrieve(any())).thenReturn(
+                List.of(hit("c1", 0.9), hit("c2", 0.8)));
+        RetrievalRequest request = request("q", "off", null, 5);
+        request.setRerankEnabled(true);
+        request.setRerankCandidateTopK(17);
+        request.setRerankScoreThreshold(0.3);
+
+        pipeline.retrieve(request);
+
+        ArgumentCaptor<RetrievalRequest> captor = ArgumentCaptor.forClass(RetrievalRequest.class);
+        verify(candidateRetriever).retrieve(captor.capture());
+        assertTrue(captor.getValue().getRerankEnabled());
+        assertEquals(17, captor.getValue().getRerankCandidateTopK());
+        assertEquals(0.3, captor.getValue().getRerankScoreThreshold(), 1e-9);
+
+        RetrievalRequest disabled = request("q", "off", null, 5);
+        disabled.setRerankEnabled(false);
+        pipeline.retrieve(disabled);
+        verify(reranker, times(1)).rerank(any(), any());
+    }
+
+    @Test
+    void rerankValidationRejectsInvalidRange() {
+        RetrievalRequest badPool = request("q", "off", null, 5);
+        badPool.setRerankEnabled(true);
+        badPool.setRerankCandidateTopK(51);
+        assertEquals("rerankCandidateTopK 须在 1–50 之间",
+                assertThrows(IllegalArgumentException.class, () -> pipeline.retrieve(badPool)).getMessage());
+        RetrievalRequest badThreshold = request("q", "off", null, 5);
+        badThreshold.setRerankEnabled(true);
+        badThreshold.setRerankScoreThreshold(1.1);
+        assertEquals("rerankScoreThreshold 须在 0–1 之间",
+                assertThrows(IllegalArgumentException.class, () -> pipeline.retrieve(badThreshold)).getMessage());
     }
 
     private static RetrievalRequest request(String query, String mode, Integer count, int topK) {

@@ -2,6 +2,7 @@ package com.mychat.service.knowledge.api.spi;
 
 import com.mychat.service.knowledge.api.RetrievalHit;
 import com.mychat.service.knowledge.api.RetrievalRequest;
+import com.mychat.service.knowledge.api.RerankResult;
 
 import java.util.List;
 
@@ -10,6 +11,6 @@ import java.util.List;
  */
 public interface Reranker {
 
-    /** 对候选片段重排并返回最终顺序。 */
-    List<RetrievalHit> rerank(RetrievalRequest request, List<RetrievalHit> candidates);
+    /** 对候选片段重排并返回最终顺序与回退元数据。 */
+    RerankResult rerank(RetrievalRequest request, List<RetrievalHit> candidates);
 }

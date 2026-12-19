@@ -105,6 +105,15 @@ public class KnowledgeBaseServiceImpl extends ServiceImpl<KnowledgeBaseMapper, K
         if (request.getHybridKeywordMinMatch() != null) {
             kb.setHybridKeywordMinMatch(request.getHybridKeywordMinMatch());
         }
+        if (request.getRerankEnabled() != null) {
+            kb.setRerankEnabled(request.getRerankEnabled());
+        }
+        if (request.getRerankCandidateTopK() != null) {
+            kb.setRerankCandidateTopK(request.getRerankCandidateTopK());
+        }
+        if (request.getRerankScoreThreshold() != null) {
+            kb.setRerankScoreThreshold(request.getRerankScoreThreshold());
+        }
         KnowledgeBaseSettings.validate(kb);
         knowledgeBaseMapper.updateById(kb);
         log.info("Updated knowledge base {} chunkSize={} overlap={} topK={} threshold={}",

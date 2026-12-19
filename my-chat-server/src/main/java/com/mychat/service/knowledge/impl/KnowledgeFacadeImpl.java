@@ -181,6 +181,9 @@ public class KnowledgeFacadeImpl implements KnowledgeFacade {
         view.setHybridVectorTopK(kb.getHybridVectorTopK());
         view.setHybridKeywordTopK(kb.getHybridKeywordTopK());
         view.setHybridKeywordMinMatch(kb.getHybridKeywordMinMatch());
+        view.setRerankEnabled(kb.getRerankEnabled());
+        view.setRerankCandidateTopK(kb.getRerankCandidateTopK());
+        view.setRerankScoreThreshold(kb.getRerankScoreThreshold());
         view.setCreatedAt(kb.getCreatedAt());
         view.setUpdatedAt(kb.getUpdatedAt());
         return view;

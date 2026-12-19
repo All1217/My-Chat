@@ -30,6 +30,9 @@ public class KnowledgeBaseView {
     private Integer hybridVectorTopK;
     private Integer hybridKeywordTopK;
     private Double hybridKeywordMinMatch;
+    private Boolean rerankEnabled;
+    private Integer rerankCandidateTopK;
+    private Double rerankScoreThreshold;
 
     @JsonFormat(pattern = "yyyy-MM-dd HH:mm:ss", timezone = "GMT+8")
     private LocalDateTime createdAt;

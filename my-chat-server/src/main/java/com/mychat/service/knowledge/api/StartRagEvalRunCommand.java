@@ -21,4 +21,7 @@ public class StartRagEvalRunCommand {
     private Integer hybridVectorTopK;
     private Integer hybridKeywordTopK;
     private Double hybridKeywordMinMatch;
+    private Boolean rerankEnabled;
+    private Integer rerankCandidateTopK;
+    private Double rerankScoreThreshold;
 }

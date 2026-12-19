@@ -68,6 +68,9 @@ export interface StartRagEvalRunPayload {
   hybridVectorTopK?: number
   hybridKeywordTopK?: number
   hybridKeywordMinMatch?: number
+  rerankEnabled?: boolean
+  rerankCandidateTopK?: number
+  rerankScoreThreshold?: number
 }
 
 export type RagEvalRunStatus = 'PENDING' | 'RUNNING' | 'SUCCEEDED' | 'FAILED'
@@ -93,6 +96,11 @@ export interface RagEvalRunSummary {
   hybridVectorTopK?: number | null
   hybridKeywordTopK?: number | null
   hybridKeywordMinMatch?: number | null
+  rerankEnabled?: boolean | null
+  rerankCandidateTopK?: number | null
+  rerankScoreThreshold?: number | null
+  rerankModel?: string | null
+  rerankFallbackCount?: number | null
   metricVersion?: string | null
   caseCount: number
   recallAtK?: number | null
@@ -121,6 +129,7 @@ export interface RagEvalHit {
   vectorScore?: number | null
   keywordScore?: number | null
   retrievalSources?: string[]
+  rerankScore?: number | null
 }
 
 /** 单题评估结果 */
@@ -138,6 +147,7 @@ export interface RagEvalCaseResult {
   missedChunkIds: string[]
   rewriteFallback?: boolean
   keywordFallback?: boolean
+  rerankFallback?: boolean
   effectiveQueries?: string[]
   recallAtK: number
   precisionAtK: number

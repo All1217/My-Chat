@@ -131,4 +131,28 @@ class KnowledgeBaseServiceImplTest {
         assertEquals("hybridVectorWeight 与 hybridKeywordWeight 不能同时为 0",
                 assertThrows(IllegalArgumentException.class, () -> service.updateKb(zeroWeights)).getMessage());
     }
+
+    @Test
+    void updatePersistsRerankOptionsAndRejectsInvalid() {
+        UpdateKnowledgeBaseCommand command = new UpdateKnowledgeBaseCommand();
+        command.setId("kb-1");
+        command.setRerankEnabled(true);
+        command.setRerankCandidateTopK(25);
+        command.setRerankScoreThreshold(0.45);
+
+        service.updateKb(command);
+
+        ArgumentCaptor<KnowledgeBase> captor = ArgumentCaptor.forClass(KnowledgeBase.class);
+        verify(knowledgeBaseMapper).updateById(captor.capture());
+        assertEquals(true, captor.getValue().getRerankEnabled());
+        assertEquals(25, captor.getValue().getRerankCandidateTopK());
+        assertEquals(0.45, captor.getValue().getRerankScoreThreshold());
+
+        UpdateKnowledgeBaseCommand bad = new UpdateKnowledgeBaseCommand();
+        bad.setId("kb-1");
+        bad.setRerankCandidateTopK(51);
+        assertEquals("rerankCandidateTopK 须在 1–50 之间",
+                assertThrows(IllegalArgumentException.class, () -> service.updateKb(bad)).getMessage());
+        verify(knowledgeBaseMapper, org.mockito.Mockito.times(1)).updateById(any(KnowledgeBase.class));
+    }
 }

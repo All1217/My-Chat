@@ -226,6 +226,14 @@ app:
     tavily:
       api-key: ${TAVILY_API_KEY:}
       base-url: https://api.tavily.com
+  rag:
+    rerank:
+      # 精排模型全局配置：默认复用百炼 qwen3-rerank；密钥只从环境读取，不落库/不返回前端
+      base-url: ${RERANK_BASE_URL:}
+      api-key: ${RERANK_API_KEY:${DASHSCOPE_API_KEY:}}
+      model: ${RERANK_MODEL:qwen3-rerank}
+      timeout-ms: 8000
+      max-doc-chars: 2000
 agent:
   budget:
     # Run 级预算；与 llm_model.max_tokens（单次模型输出上限）语义不同

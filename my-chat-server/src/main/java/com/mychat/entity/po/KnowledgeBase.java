@@ -79,6 +79,18 @@ public class KnowledgeBase {
     @TableField(value = "hybrid_keyword_min_match")
     private Double hybridKeywordMinMatch = KnowledgeBaseSettings.DEFAULT_HYBRID_KEYWORD_MIN_MATCH;
 
+    @Schema(description = "是否启用精排（Rerank）")
+    @TableField(value = "rerank_enabled")
+    private Boolean rerankEnabled = KnowledgeBaseSettings.DEFAULT_RERANK_ENABLED;
+
+    @Schema(description = "精排候选池 topK")
+    @TableField(value = "rerank_candidate_top_k")
+    private Integer rerankCandidateTopK = KnowledgeBaseSettings.DEFAULT_RERANK_CANDIDATE_TOP_K;
+
+    @Schema(description = "精排分数阈值 0~1（0 表示不过滤）")
+    @TableField(value = "rerank_score_threshold")
+    private Double rerankScoreThreshold = KnowledgeBaseSettings.DEFAULT_RERANK_SCORE_THRESHOLD;
+
     @Schema(description = "创建时间")
     @TableField(value = "created_at", fill = FieldFill.INSERT)
     @JsonFormat(pattern = "yyyy-MM-dd HH:mm:ss", timezone = "GMT+8")

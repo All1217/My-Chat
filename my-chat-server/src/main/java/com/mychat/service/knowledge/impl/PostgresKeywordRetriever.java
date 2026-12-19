@@ -44,7 +44,14 @@ public class PostgresKeywordRetriever implements KeywordRetriever {
         if (terms.isEmpty()) {
             return List.of();
         }
-        int topK = KnowledgeBaseSettings.hybridKeywordTopKOrDefault(request.getHybridKeywordTopK());
+        int candidateTopK = KnowledgeBaseSettings.hybridKeywordTopKOrDefault(request.getHybridKeywordTopK());
+        if (Boolean.TRUE.equals(request.getRerankEnabled()) && request.getRerankCandidateTopK() != null) {
+            int pool = Math.max(KnowledgeBaseSettings.MIN_RERANK_CANDIDATE_TOP_K,
+                    Math.min(KnowledgeBaseSettings.MAX_RERANK_CANDIDATE_TOP_K,
+                            request.getRerankCandidateTopK()));
+            candidateTopK = Math.max(candidateTopK, pool);
+        }
+        final int topK = candidateTopK;
         double minMatch = KnowledgeBaseSettings.hybridKeywordMinMatchOrDefault(
                 request.getHybridKeywordMinMatch());
         int requiredMatches = Math.max(1, (int) Math.ceil(terms.size() * minMatch));

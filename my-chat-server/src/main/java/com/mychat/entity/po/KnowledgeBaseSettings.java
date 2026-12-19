@@ -21,6 +21,9 @@ public final class KnowledgeBaseSettings {
     public static final int DEFAULT_HYBRID_VECTOR_TOP_K = 10;
     public static final int DEFAULT_HYBRID_KEYWORD_TOP_K = 10;
     public static final double DEFAULT_HYBRID_KEYWORD_MIN_MATCH = 0.2;
+    public static final boolean DEFAULT_RERANK_ENABLED = false;
+    public static final int DEFAULT_RERANK_CANDIDATE_TOP_K = 20;
+    public static final double DEFAULT_RERANK_SCORE_THRESHOLD = 0.0;
 
     public static final int MIN_CHUNK_SIZE = 64;
     public static final int MAX_CHUNK_SIZE = 4000;
@@ -32,6 +35,8 @@ public final class KnowledgeBaseSettings {
     public static final int MAX_HYBRID_RRF_K = 100;
     public static final int MIN_HYBRID_CANDIDATE_TOP_K = 1;
     public static final int MAX_HYBRID_CANDIDATE_TOP_K = 50;
+    public static final int MIN_RERANK_CANDIDATE_TOP_K = 1;
+    public static final int MAX_RERANK_CANDIDATE_TOP_K = 50;
 
     private KnowledgeBaseSettings() {
     }
@@ -79,6 +84,15 @@ public final class KnowledgeBaseSettings {
         }
         if (kb.getHybridKeywordMinMatch() == null) {
             kb.setHybridKeywordMinMatch(DEFAULT_HYBRID_KEYWORD_MIN_MATCH);
+        }
+        if (kb.getRerankEnabled() == null) {
+            kb.setRerankEnabled(DEFAULT_RERANK_ENABLED);
+        }
+        if (kb.getRerankCandidateTopK() == null) {
+            kb.setRerankCandidateTopK(DEFAULT_RERANK_CANDIDATE_TOP_K);
+        }
+        if (kb.getRerankScoreThreshold() == null) {
+            kb.setRerankScoreThreshold(DEFAULT_RERANK_SCORE_THRESHOLD);
         }
     }
 
@@ -143,6 +157,30 @@ public final class KnowledgeBaseSettings {
 
     public static double hybridKeywordMinMatchOrDefault(Double value) {
         return value == null ? DEFAULT_HYBRID_KEYWORD_MIN_MATCH : value;
+    }
+
+    public static boolean rerankEnabledOrDefault(Boolean value) {
+        return value == null ? DEFAULT_RERANK_ENABLED : value;
+    }
+
+    public static int rerankCandidateTopKOrDefault(Integer value) {
+        return value == null ? DEFAULT_RERANK_CANDIDATE_TOP_K : value;
+    }
+
+    public static double rerankScoreThresholdOrDefault(Double value) {
+        return value == null ? DEFAULT_RERANK_SCORE_THRESHOLD : value;
+    }
+
+    /** 校验精排参数：候选池 1–50，分数阈值 0–1。 */
+    public static void validateRerankOptions(int candidateTopK, double scoreThreshold) {
+        if (candidateTopK < MIN_RERANK_CANDIDATE_TOP_K || candidateTopK > MAX_RERANK_CANDIDATE_TOP_K) {
+            throw new IllegalArgumentException(
+                    "rerankCandidateTopK 须在 " + MIN_RERANK_CANDIDATE_TOP_K
+                            + "–" + MAX_RERANK_CANDIDATE_TOP_K + " 之间");
+        }
+        if (scoreThreshold < 0 || scoreThreshold > 1) {
+            throw new IllegalArgumentException("rerankScoreThreshold 须在 0–1 之间");
+        }
     }
 
     /** 校验混合检索参数并返回规范化融合方式。 */
@@ -218,5 +256,6 @@ public final class KnowledgeBaseSettings {
                 kb.getHybridFusion(), kb.getHybridVectorWeight(), kb.getHybridKeywordWeight(),
                 kb.getHybridRrfK(), kb.getHybridVectorTopK(), kb.getHybridKeywordTopK(),
                 kb.getHybridKeywordMinMatch()));
+        validateRerankOptions(kb.getRerankCandidateTopK(), kb.getRerankScoreThreshold());
     }
 }

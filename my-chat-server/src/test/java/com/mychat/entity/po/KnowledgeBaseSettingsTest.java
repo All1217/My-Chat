@@ -47,6 +47,9 @@ class KnowledgeBaseSettingsTest {
         assertEquals(10, kb.getHybridVectorTopK());
         assertEquals(10, kb.getHybridKeywordTopK());
         assertEquals(0.2, kb.getHybridKeywordMinMatch());
+        assertEquals(false, kb.getRerankEnabled());
+        assertEquals(20, kb.getRerankCandidateTopK());
+        assertEquals(0.0, kb.getRerankScoreThreshold());
     }
 
     /** 查询优化参数校验：非法模式与变体数被拒绝。 */
@@ -86,5 +89,21 @@ class KnowledgeBaseSettingsTest {
                 () -> KnowledgeBaseSettings.validateHybridOptions("weighted_rrf", 0.6, 0.4, 60, 10, 0, 0.2));
         assertThrows(IllegalArgumentException.class,
                 () -> KnowledgeBaseSettings.validateHybridOptions("weighted_rrf", 0.6, 0.4, 60, 10, 10, 1.1));
+    }
+
+    /** 精排参数：候选池 1–50，分数阈值 0–1。 */
+    @Test
+    void rerankOptionsValidation() {
+        assertDoesNotThrow(() -> KnowledgeBaseSettings.validateRerankOptions(1, 0));
+        assertDoesNotThrow(() -> KnowledgeBaseSettings.validateRerankOptions(50, 1));
+        assertEquals("rerankCandidateTopK 须在 1–50 之间",
+                assertThrows(IllegalArgumentException.class,
+                        () -> KnowledgeBaseSettings.validateRerankOptions(0, 0)).getMessage());
+        assertEquals("rerankCandidateTopK 须在 1–50 之间",
+                assertThrows(IllegalArgumentException.class,
+                        () -> KnowledgeBaseSettings.validateRerankOptions(51, 0)).getMessage());
+        assertEquals("rerankScoreThreshold 须在 0–1 之间",
+                assertThrows(IllegalArgumentException.class,
+                        () -> KnowledgeBaseSettings.validateRerankOptions(20, 1.1)).getMessage());
     }
 }

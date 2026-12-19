@@ -59,4 +59,7 @@ public class RetrievalHit {
 
     /** 命中来源通道（vector / keyword），按向量在前顺序去重合并。 */
     private List<String> retrievalSources;
+
+    /** 精排模型相关性分数（百炼 relevance_score，单次请求内相对分）；仅成功精排时填充。 */
+    private Double rerankScore;
 }

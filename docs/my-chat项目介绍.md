@@ -134,7 +134,7 @@ flowchart LR
   subgraph HOST["阿里云 CentOS 7.9 · 2C4G · /data/my-chat"]
     NG["nginx<br/>静态资源 + /rag 反代"]
     APP["my-chat-app<br/>Spring Boot 4 / JDK 25"]
-    PG[("PostgreSQL<br/>pgvector · Flyway V1–V32")]
+    PG[("PostgreSQL<br/>pgvector · Flyway V1–V33")]
     CR["mcp-crawler<br/>Python FastMCP :8103"]
     JEN["Jenkins<br/>Build Now"]
     OPS["Dozzle :8888<br/>Adminer :8889"]
@@ -165,7 +165,7 @@ flowchart LR
 - **一套 Runtime 多场景**：主聊天、股市分析、角色扮演、模拟炒股都通过 `AgentScenarioProfile` 注册动作 / 工具 / 预算，差异不进 Runtime 的 `switch`。
 - **RAG 与工作区并列**：`retrieve_kb` 走知识库（PGVector），`file` / `shell` 走会话工作目录；两者可在同一轮同时使用。
 - **异步任务独立成线**：知识库入库、paper 五条工作流都经 `AsyncJobService` 落库并后台执行，`JobEventHub` 用 SSE 把状态推给浏览器；任务表只管调度，`agent_run` 管语义执行。
-- **存储边界**：业务会话 / 知识库 / 任务 / Runtime / 模拟炒股 / RAG 评估分属不同表组，统一由 Flyway V1–V32 管理；向量在 `vector_store` / `document_chunk`。
+- **存储边界**：业务会话 / 知识库 / 任务 / Runtime / 模拟炒股 / RAG 评估分属不同表组，统一由 Flyway V1–V33 管理；向量在 `vector_store` / `document_chunk`。
 - **外部依赖可降级**：MCP 惰性握手、单连接失败只跳过；搜索按 Exa → Bocha → Tavily → DuckDuckGo 兜底；评估邮件未配 SMTP 时返回 `SKIPPED`。
 - **部署**：云上 nginx 暴露 80，app 只走内网 8100，crawler 只内网 8103；Jenkins 串行 build 后 `docker compose up -d`；Dozzle / Adminer 仅本机端口，经 SSH 隧道访问。
 
@@ -1701,6 +1701,19 @@ flowchart LR
 
 ---
 
+## RAG 精排（Rerank）
+
+精排优化（**2026-12 新增**，Flyway `V33__rag_rerank.sql`）：在召回/混合融合之后使用 Cross-Encoder 精排候选池，再保留最终 topK；按知识库可开关、可调候选池与分数阈值，默认关闭。
+
+- **Provider**：复用阿里云百炼 `qwen3-rerank` 的 OpenAI 兼容 `POST .../compatible-api/v1/reranks` 接口；全局配置在 `app.rag.rerank`（`base-url` 可显式配置或由 embedding `base-url` 派生，`api-key` 只从 `RERANK_API_KEY`/`DASHSCOPE_API_KEY` 读取，不落库、不返回前端），默认模型 `qwen3-rerank`、超时 8s、单文档截断 2000 字。`gte-rerank` 已公告下线，不作为默认。
+- **候选池与融合**：`rerank_candidate_top_k` 默认 20（1–50），开启时 `candidateLimit = max(topK, rerankCandidateTopK)`；向量/关键词候选数至少取 `candidateLimit`，融合后取候选池再精排，最后截断最终 `topK`。`v1` 阶段精排作用于查询改写/Multi-Query 后的统一候选池一次。
+- **结果语义**：新增 `rerankScore`（百炼 `relevance_score`，单次请求内相对分）；`score`/`fusionScore`/`vectorScore`/`keywordScore` 保留原语义；`rerank_score_threshold` 默认 0（不过滤），大于 0 时仅保留 `rerankScore >= threshold`；候选 0/1 跳过模型调用。
+- **失败回退**：未配置 key/端点、超时、非 2xx、非法 JSON、无有效索引等一律回退融合顺序并记录 `rerankFallback=true`，不中断检索；不重试以控制成本。
+- **评估与 UI**：`knowledge_base`/`rag_eval_run` 保存 rerank 开关、候选池、阈值与模型；单题 / 运行级记录 `rerank_fallback`/`rerank_fallback_count`；设置弹窗、召回测试、评估看板均可开关与调参（召回/评估支持单次覆盖），命中展示精排分与回退提示，历史/详情/对比展示精排配置。
+- **相关代码**：`RerankProperties`、`RerankClientConfiguration`、`DashScopeReranker`、`Reranker` SPI、`DefaultRetrievalPipeline`、`KnowledgeRetrievalService`、`RagEvaluationService`；前端 `KnowledgeStore.vue`、`RagEvaluationPanel.vue`。
+
+---
+
 ## RAG 检索评估
 
 离线检索侧评估机制（**2026-12 新增**，Flyway `V27__rag_evaluation.sql` + `V28__rag_eval_run_active_index.sql`）：为知识库维护 Golden Set，异步运行当前结构化向量检索，落库汇总/单题指标与配置快照，并在知识库管理页内查看与对比。生成侧 RAGAS 四维本期只预留表字段，不计算。
@@ -1710,12 +1723,12 @@ flowchart LR
 | 表 | 作用 | 关键点 |
 | --- | --- | --- |
 | `rag_eval_case` | 评估用例 | `kb_id`、`query`、`ground_truth_answer`、`expected_chunks JSONB`（chunkId/documentId/filename/position 快照） |
-| `rag_eval_run` | 评估运行 | `job_id`、`status`、`strategy_id`、`top_k`、`similarity_threshold`、`query_mode`、`multi_query_count`、`query_fallback_count`、`keyword_fallback_count`、`hybrid_enabled`/`hybrid_fusion`/权重/k/候选 topK/最低匹配、`config_snapshot JSONB`、`recall_at_k/precision_at_k/mrr/ndcg_at_k`、生成侧预留可空字段 |
-| `rag_eval_case_result` | 单题结果 | 题目/期望 chunk/hits 快照、`matched_chunk_ids`/`missed_chunk_ids`、`rewrite_fallback`、`keyword_fallback`、`effective_queries JSONB`、单题指标、`generation_scores` 预留 |
+| `rag_eval_run` | 评估运行 | `job_id`、`status`、`strategy_id`、`top_k`、`similarity_threshold`、`query_mode`、`multi_query_count`、`query_fallback_count`、`keyword_fallback_count`、`hybrid_enabled`/`hybrid_fusion`/权重/k/候选 topK/最低匹配、`rerank_enabled`/`rerank_candidate_top_k`/`rerank_score_threshold`/`rerank_model`/`rerank_fallback_count`、`config_snapshot JSONB`、`recall_at_k/precision_at_k/mrr/ndcg_at_k`、生成侧预留可空字段 |
+| `rag_eval_case_result` | 单题结果 | 题目/期望 chunk/hits 快照、`matched_chunk_ids`/`missed_chunk_ids`、`rewrite_fallback`、`keyword_fallback`、`rerank_fallback`、`effective_queries JSONB`、单题指标、`generation_scores` 预留 |
 
 ### 指标口径（`rag-eval-v1`）
 
-- 评估调用 `KnowledgeFacade.retrieve()` 的结构化检索（`scope=VECTOR`、`strategyId=vector`，不走向量 0 hit 的目录兜底）；按运行的 `query_mode`/`multi_query_count` 执行 Query 侧优化，并按运行的混合配置执行关键词+向量融合。
+- 评估调用 `KnowledgeFacade.retrieve()` 的结构化检索（`scope=VECTOR`、`strategyId=vector`，不走向量 0 hit 的目录兜底）；按运行的 `query_mode`/`multi_query_count` 执行 Query 侧优化，按混合配置执行关键词+向量融合，并按 rerank 配置执行候选池精排。
 - `Recall@K = 命中期望 chunk 数 / 期望 chunk 总数`；`Precision@K = 命中期望 chunk 数 / K`；`MRR` 取首个期望 chunk 排名的倒数；`NDCG@K` 使用二值相关度，IDCG 取 `min(|期望|, K)` 个理想位置。
 - K 为本次运行实际使用的 `topK`，默认取知识库设置并允许页面临时覆盖；`config_snapshot` 记录实际参数，保证复现；汇总指标为各题算术平均。
 
@@ -1726,7 +1739,7 @@ flowchart LR
 | GET | `/cases?kbId=` | 列出评估用例 |
 | POST / PUT / DELETE | `/cases`、`/cases/{id}` | 新增/编辑/删除用例；校验期望 chunk 属于当前知识库 |
 | GET / POST | `/cases/export?kbId=`、`/cases/import` | JSON 导出/导入；导入任一条非法整体失败 |
-| POST | `/runs` | 提交异步评估（body：`kbId`、可选 `topK`/`similarityThreshold`/`queryMode`/`multiQueryCount` 及 8 项混合配置覆盖；不传则取知识库设置）；任务类型 `rag_eval_run`，同库有 PENDING/RUNNING 运行则拒绝 |
+| POST | `/runs` | 提交异步评估（body：`kbId`、可选 `topK`/`similarityThreshold`/`queryMode`/`multiQueryCount`、8 项混合配置及 3 项精排配置覆盖；不传则取知识库设置）；任务类型 `rag_eval_run`，同库有 PENDING/RUNNING 运行则拒绝 |
 | GET | `/runs?kbId=`、`/runs/{runId}` | 运行历史与详情（配置快照 + 单题结果/命中） |
 | GET | `/runs/compare?baseRunId=&targetRunId=` | 同库两次已完成运行的指标基准/目标/差值 |
 
@@ -1739,7 +1752,7 @@ flowchart LR
 ### 前端（知识库管理页内）
 
 - `KnowledgeStore.vue` 顶栏新增「评估」按钮，与「召回测试」并列；未选知识库禁用；`mainView` 增加 `eval`，切库回到文档表。
-- `views/knowledgeStore/components/RagEvaluationPanel.vue`：评估集表与新增/编辑弹窗（按文档加载分段勾选期望 chunk）、JSON 导入导出、运行参数 topK/阈值/查询优化模式与变体数、四项 KPI 卡片、运行历史与两次对比、运行详情抽屉（配置快照、单题命中/遗漏与命中片段）。
+- `views/knowledgeStore/components/RagEvaluationPanel.vue`：评估集表与新增/编辑弹窗（按文档加载分段勾选期望 chunk）、JSON 导入导出、运行参数 topK/阈值/查询优化模式与变体数/混合配置/精排配置、四项 KPI 卡片、运行历史与两次对比、运行详情抽屉（配置快照、单题命中/遗漏与命中片段、精排分与回退标记）。
 - 分段接口 `GET /documents/chunks` 的条目新增 `chunkId` 字段（向后兼容），供选择期望 chunk 与指标匹配。
 
 ---

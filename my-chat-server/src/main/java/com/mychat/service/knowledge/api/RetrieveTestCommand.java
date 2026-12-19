@@ -35,4 +35,9 @@ public class RetrieveTestCommand {
     private Integer hybridVectorTopK;
     private Integer hybridKeywordTopK;
     private Double hybridKeywordMinMatch;
+
+    /** 本次精排覆盖字段；不传则用知识库设置。 */
+    private Boolean rerankEnabled;
+    private Integer rerankCandidateTopK;
+    private Double rerankScoreThreshold;
 }

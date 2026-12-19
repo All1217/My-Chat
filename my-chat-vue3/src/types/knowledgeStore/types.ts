@@ -16,6 +16,9 @@ export interface KnowledgeBase {
   hybridVectorTopK: number
   hybridKeywordTopK: number
   hybridKeywordMinMatch: number
+  rerankEnabled: boolean
+  rerankCandidateTopK: number
+  rerankScoreThreshold: number
   createdAt: string
   updatedAt?: string
 }
@@ -39,6 +42,9 @@ export interface KnowledgeBaseUpdate {
   hybridVectorTopK: number
   hybridKeywordTopK: number
   hybridKeywordMinMatch: number
+  rerankEnabled: boolean
+  rerankCandidateTopK: number
+  rerankScoreThreshold: number
 }
 
 export interface DocumentMeta {
@@ -69,6 +75,9 @@ export interface KnowledgeRetrieveTestRequest {
   hybridVectorTopK?: number
   hybridKeywordTopK?: number
   hybridKeywordMinMatch?: number
+  rerankEnabled?: boolean
+  rerankCandidateTopK?: number
+  rerankScoreThreshold?: number
 }
 
 export interface KnowledgeRetrieveHit {
@@ -86,6 +95,7 @@ export interface KnowledgeRetrieveHit {
   vectorScore?: number | null
   keywordScore?: number | null
   retrievalSources?: string[]
+  rerankScore?: number | null
 }
 
 export interface KnowledgeRetrieveTestResponse {
@@ -106,6 +116,11 @@ export interface KnowledgeRetrieveTestResponse {
   hybridKeywordMinMatch?: number
   keywordFallback?: boolean
   retrievalChannels?: string[]
+  rerankEnabled?: boolean
+  rerankCandidateTopK?: number
+  rerankScoreThreshold?: number
+  rerankModel?: string | null
+  rerankFallback?: boolean
   hits: KnowledgeRetrieveHit[]
 }
 

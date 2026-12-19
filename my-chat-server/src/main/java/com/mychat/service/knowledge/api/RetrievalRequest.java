@@ -63,4 +63,13 @@ public class RetrievalRequest {
 
     /** 关键词最低匹配度 0~1。 */
     private Double hybridKeywordMinMatch;
+
+    /** 是否启用精排；为空时由服务层按知识库配置填充，流水线直调视为 false。 */
+    private Boolean rerankEnabled;
+
+    /** 精排候选池 topK 1~50；为空时使用默认 20。 */
+    private Integer rerankCandidateTopK;
+
+    /** 精排分数阈值 0~1（0 表示不过滤）；为空时使用默认 0。 */
+    private Double rerankScoreThreshold;
 }

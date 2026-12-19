@@ -32,6 +32,11 @@ public class RagEvalRunSummaryView {
     private int hybridVectorTopK;
     private int hybridKeywordTopK;
     private double hybridKeywordMinMatch;
+    private Boolean rerankEnabled;
+    private int rerankCandidateTopK;
+    private double rerankScoreThreshold;
+    private String rerankModel;
+    private int rerankFallbackCount;
     private Double recallAtK;
     private Double precisionAtK;
     private Double mrr;

@@ -11,4 +11,17 @@ public class StartRagEvalRunCommand {
     private String kbId;
     private Integer topK;
     private Double similarityThreshold;
+    private String queryMode;
+    private Integer multiQueryCount;
+    private Boolean hybridEnabled;
+    private String hybridFusion;
+    private Double hybridVectorWeight;
+    private Double hybridKeywordWeight;
+    private Integer hybridRrfK;
+    private Integer hybridVectorTopK;
+    private Integer hybridKeywordTopK;
+    private Double hybridKeywordMinMatch;
+    private Boolean rerankEnabled;
+    private Integer rerankCandidateTopK;
+    private Double rerankScoreThreshold;
 }

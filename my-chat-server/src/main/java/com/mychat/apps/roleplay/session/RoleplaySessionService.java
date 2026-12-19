@@ -3,6 +3,7 @@ package com.mychat.apps.roleplay.session;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.mychat.apps.roleplay.arc.RoleplayArcRules;
 import com.mychat.apps.roleplay.character.RoleplayCharacterService;
 import com.mychat.apps.roleplay.entity.po.RoleplayCharacter;
 import com.mychat.apps.roleplay.entity.po.RoleplaySession;
@@ -65,6 +66,8 @@ public class RoleplaySessionService {
         session.setTurnCount(0);
         session.setCardSnapshot(character.getCardJson());
         session.setSchemaVersion(SCHEMA_VERSION);
+        // 会话创建时冻结角色当前篇章；之后角色变更不回溯，会话内可覆盖
+        session.setStoryArc(RoleplayArcRules.normalize(character.getCurrentArc()));
         session.setOpeningMessage(firstMessage(character.getCardJson()));
         session.setStartedAt(LocalDateTime.now());
         mapper.insert(session);
@@ -80,8 +83,23 @@ public class RoleplaySessionService {
             }
         }
         eventService.record(session.getId(), RoleplayEventService.SESSION_STARTED, 0,
-                Map.of("characterId", character.getId(), "characterName", character.getName()));
+                Map.of("characterId", character.getId(), "characterName", character.getName(),
+                        "storyArc", session.getStoryArc()));
         return detail(session.getId());
+    }
+
+    /** 会话生效篇章；旧会话空值归一为 ALL。 */
+    public String storyArc(String sessionId) {
+        return RoleplayArcRules.normalize(require(sessionId).getStoryArc());
+    }
+
+    /** 覆盖会话篇章；仅 ACTIVE 会话可改（ENDED 抛 IllegalStateException → 409），只影响后续轮次。 */
+    public String updateStoryArc(String sessionId, String arc) {
+        RoleplaySession session = requireActive(sessionId);
+        String normalized = RoleplayArcRules.validate(arc);
+        session.setStoryArc(normalized);
+        mapper.updateById(session);
+        return normalized;
     }
 
     /** 角色下的会话列表（新→旧）。 */

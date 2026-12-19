@@ -24,6 +24,10 @@ public class RagEvalCaseResultView {
     private int hitCount;
     private List<String> matchedChunkIds = new ArrayList<>();
     private List<String> missedChunkIds = new ArrayList<>();
+    private boolean rewriteFallback;
+    private boolean keywordFallback;
+    private boolean rerankFallback;
+    private List<String> effectiveQueries = new ArrayList<>();
     private double recallAtK;
     private double precisionAtK;
     private double reciprocalRank;

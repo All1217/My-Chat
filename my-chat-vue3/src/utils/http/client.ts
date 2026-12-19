@@ -36,9 +36,13 @@ class HttpClient {
       },
       (error) => {
         const opts = error.config as Config | undefined
-        const msg = opts?.errorMsg ?? error.message ?? '网络请求失败'
+        // 非 2xx 也优先展示服务端 Result.message（如 400 上传校验、422 guard），
+        // 避免只显示 "Request failed with status code 4xx"。
+        const data = error.response?.data as Partial<ResultData> | undefined
+        const msg = opts?.errorMsg ?? data?.message ?? error.message ?? '网络请求失败'
         if (!opts?.silent) ElMessage.error(msg)
-        return Promise.reject(error)
+        const code = typeof data?.code === 'number' ? data.code : (error.response?.status ?? 0)
+        return Promise.reject(new ApiError(code, msg, !!opts?.silent))
       },
     )
   }

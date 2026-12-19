@@ -4,6 +4,7 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.mychat.config.RerankProperties;
 import com.mychat.entity.po.AsyncJob;
 import com.mychat.entity.po.DocumentChunk;
 import com.mychat.entity.po.DocumentMeta;
@@ -24,6 +25,7 @@ import com.mychat.service.knowledge.KnowledgeRetrievalService;
 import com.mychat.service.knowledge.api.KbScope;
 import com.mychat.service.knowledge.api.KnowledgeFacade;
 import com.mychat.service.knowledge.api.KnowledgeJobs;
+import com.mychat.service.knowledge.api.QueryRewriteMode;
 import com.mychat.service.knowledge.api.RagEvalCaseExportView;
 import com.mychat.service.knowledge.api.RagEvalCaseImportCommand;
 import com.mychat.service.knowledge.api.RagEvalCaseImportItem;
@@ -79,6 +81,7 @@ public class RagEvaluationService implements RagEvaluationFacade {
     private final AsyncJobMapper asyncJobMapper;
     private final AsyncJobService asyncJobService;
     private final ObjectMapper objectMapper;
+    private final RerankProperties rerankProperties;
 
     /** 注入评估持久层、知识库检索门面与异步任务服务（@Lazy 打破 JobHandler 构造循环）。 */
     public RagEvaluationService(
@@ -91,7 +94,8 @@ public class RagEvaluationService implements RagEvaluationFacade {
             KnowledgeFacade knowledgeFacade,
             AsyncJobMapper asyncJobMapper,
             @Lazy AsyncJobService asyncJobService,
-            ObjectMapper objectMapper) {
+            ObjectMapper objectMapper,
+            RerankProperties rerankProperties) {
         this.caseMapper = caseMapper;
         this.runMapper = runMapper;
         this.resultMapper = resultMapper;
@@ -102,6 +106,7 @@ public class RagEvaluationService implements RagEvaluationFacade {
         this.asyncJobMapper = asyncJobMapper;
         this.asyncJobService = asyncJobService;
         this.objectMapper = objectMapper;
+        this.rerankProperties = rerankProperties;
     }
 
     /** 按知识库列出评估用例，创建时间升序。 */
@@ -261,6 +266,16 @@ public class RagEvaluationService implements RagEvaluationFacade {
                 KnowledgeBaseSettings.DEFAULT_CHUNK_OVERLAP,
                 topK,
                 threshold);
+        QueryRewriteMode queryMode = resolveQueryMode(command.getQueryMode(), kb);
+        int queryCount = resolveQueryCount(command.getMultiQueryCount(), kb);
+        KnowledgeBaseSettings.validateQueryOptions(queryMode.wireValue(), queryCount);
+        ResolvedHybrid hybrid = resolveHybridOptions(
+                command.getHybridEnabled(), command.getHybridFusion(), command.getHybridVectorWeight(),
+                command.getHybridKeywordWeight(), command.getHybridRrfK(), command.getHybridVectorTopK(),
+                command.getHybridKeywordTopK(), command.getHybridKeywordMinMatch(), kb);
+        ResolvedRerank rerank = resolveRerankOptions(
+                command.getRerankEnabled(), command.getRerankCandidateTopK(),
+                command.getRerankScoreThreshold(), kb);
         List<RagEvalRun> activeRuns = runMapper.selectList(new LambdaQueryWrapper<RagEvalRun>()
                 .eq(RagEvalRun::getKbId, kb.getId())
                 .in(RagEvalRun::getStatus, RagEvalRun.STATUS_PENDING, RagEvalRun.STATUS_RUNNING));
@@ -282,7 +297,15 @@ public class RagEvaluationService implements RagEvaluationFacade {
         run.setTopK(topK);
         run.setSimilarityThreshold(threshold);
         run.setMetricVersion(RagRetrievalMetrics.VERSION);
-        run.setConfigSnapshot(configSnapshot(kb, topK, threshold, count));
+        run.setQueryMode(queryMode.wireValue());
+        run.setMultiQueryCount(queryCount);
+        run.setQueryFallbackCount(0);
+        run.setKeywordFallbackCount(0);
+        run.setRerankFallbackCount(0);
+        applyHybridRun(run, hybrid);
+        applyRerankRun(run, rerank);
+        run.setConfigSnapshot(configSnapshot(kb, topK, threshold, count, queryMode, queryCount,
+                hybrid, rerank));
         run.setCaseCount(count);
         run.setCreatedAt(now);
         run.setUpdatedAt(now);
@@ -447,8 +470,20 @@ public class RagEvaluationService implements RagEvaluationFacade {
                             value(r.getReciprocalRank()), value(r.getNdcgAtK())))
                     .toList());
             LocalDateTime finished = LocalDateTime.now();
+            int fallbackCount = (int) results.stream()
+                    .filter(row -> Boolean.TRUE.equals(row.getRewriteFallback()))
+                    .count();
+            int keywordFallbackCount = (int) results.stream()
+                    .filter(row -> Boolean.TRUE.equals(row.getKeywordFallback()))
+                    .count();
+            int rerankFallbackCount = (int) results.stream()
+                    .filter(row -> Boolean.TRUE.equals(row.getRerankFallback()))
+                    .count();
             run.setStatus(RagEvalRun.STATUS_SUCCEEDED);
             run.setCaseCount(cases.size());
+            run.setQueryFallbackCount(fallbackCount);
+            run.setKeywordFallbackCount(keywordFallbackCount);
+            run.setRerankFallbackCount(rerankFallbackCount);
             run.setRecallAtK(avg.recallAtK());
             run.setPrecisionAtK(avg.precisionAtK());
             run.setMrr(avg.mrr());
@@ -474,9 +509,38 @@ public class RagEvaluationService implements RagEvaluationFacade {
         request.setSimilarityThreshold(run.getSimilarityThreshold());
         request.setScope(KbScope.VECTOR);
         request.setStrategyId(RetrievalRequest.DEFAULT_STRATEGY);
+        request.setQueryMode(run.getQueryMode() == null ? QueryRewriteMode.OFF.wireValue() : run.getQueryMode());
+        request.setMultiQueryCount(run.getMultiQueryCount() == null
+                ? KnowledgeBaseSettings.DEFAULT_MULTI_QUERY_COUNT : run.getMultiQueryCount());
+        request.setHybridEnabled(Boolean.TRUE.equals(run.getHybridEnabled()));
+        request.setHybridFusion(KnowledgeBaseSettings.normalizeHybridFusion(run.getHybridFusion()));
+        request.setHybridVectorWeight(KnowledgeBaseSettings.hybridVectorWeightOrDefault(
+                run.getHybridVectorWeight()));
+        request.setHybridKeywordWeight(KnowledgeBaseSettings.hybridKeywordWeightOrDefault(
+                run.getHybridKeywordWeight()));
+        request.setHybridRrfK(KnowledgeBaseSettings.hybridRrfKOrDefault(run.getHybridRrfK()));
+        request.setHybridVectorTopK(KnowledgeBaseSettings.hybridVectorTopKOrDefault(
+                run.getHybridVectorTopK()));
+        request.setHybridKeywordTopK(KnowledgeBaseSettings.hybridKeywordTopKOrDefault(
+                run.getHybridKeywordTopK()));
+        request.setHybridKeywordMinMatch(KnowledgeBaseSettings.hybridKeywordMinMatchOrDefault(
+                run.getHybridKeywordMinMatch()));
+        request.setRerankEnabled(Boolean.TRUE.equals(run.getRerankEnabled()));
+        request.setRerankCandidateTopK(KnowledgeBaseSettings.rerankCandidateTopKOrDefault(
+                run.getRerankCandidateTopK()));
+        request.setRerankScoreThreshold(KnowledgeBaseSettings.rerankScoreThresholdOrDefault(
+                run.getRerankScoreThreshold()));
         RetrievalResult retrieval = knowledgeFacade.retrieve(request);
         List<RetrievalHit> hits = retrieval == null || retrieval.getHits() == null
                 ? List.of() : retrieval.getHits();
+        boolean rewriteFallback = retrieval != null && retrieval.isRewriteFallback();
+        boolean keywordFallback = retrieval != null && retrieval.isKeywordFallback();
+        boolean rerankFallback = retrieval != null && retrieval.isRerankFallback();
+        List<String> effectiveQueries = retrieval != null
+                && retrieval.getEffectiveQueries() != null
+                && !retrieval.getEffectiveQueries().isEmpty()
+                ? retrieval.getEffectiveQueries()
+                : List.of(item.getQuery());
         List<RagEvalExpectedChunk> expected = parseExpected(item.getExpectedChunks());
         List<String> expectedIds = expected.stream()
                 .map(RagEvalExpectedChunk::getChunkId)
@@ -502,6 +566,10 @@ public class RagEvaluationService implements RagEvaluationFacade {
         row.setHitCount(hits.size());
         row.setMatchedChunkIds(new ArrayList<>(matched));
         row.setMissedChunkIds(new ArrayList<>(missed));
+        row.setRewriteFallback(rewriteFallback);
+        row.setKeywordFallback(keywordFallback);
+        row.setRerankFallback(rerankFallback);
+        row.setEffectiveQueries(toObjectList(effectiveQueries));
         row.setRecallAtK(metrics.recallAtK());
         row.setPrecisionAtK(metrics.precisionAtK());
         row.setReciprocalRank(metrics.mrr());
@@ -563,7 +631,9 @@ public class RagEvaluationService implements RagEvaluationFacade {
     }
 
     /** 运行参数快照：用于复现结果。 */
-    private Map<String, Object> configSnapshot(KnowledgeBase kb, int topK, double threshold, int caseCount) {
+    private Map<String, Object> configSnapshot(KnowledgeBase kb, int topK, double threshold, int caseCount,
+                                               QueryRewriteMode queryMode, int queryCount,
+                                               ResolvedHybrid hybrid, ResolvedRerank rerank) {
         Map<String, Object> snapshot = new LinkedHashMap<>();
         snapshot.put("kbId", kb.getId());
         snapshot.put("kbName", kb.getName());
@@ -573,7 +643,111 @@ public class RagEvaluationService implements RagEvaluationFacade {
         snapshot.put("scope", KbScope.VECTOR.wireValue());
         snapshot.put("metricVersion", RagRetrievalMetrics.VERSION);
         snapshot.put("caseCount", caseCount);
+        snapshot.put("queryMode", queryMode.wireValue());
+        snapshot.put("multiQueryCount", queryCount);
+        snapshot.put("hybridEnabled", hybrid.enabled());
+        snapshot.put("hybridFusion", hybrid.fusion());
+        snapshot.put("hybridVectorWeight", hybrid.vectorWeight());
+        snapshot.put("hybridKeywordWeight", hybrid.keywordWeight());
+        snapshot.put("hybridRrfK", hybrid.rrfK());
+        snapshot.put("hybridVectorTopK", hybrid.vectorTopK());
+        snapshot.put("hybridKeywordTopK", hybrid.keywordTopK());
+        snapshot.put("hybridKeywordMinMatch", hybrid.keywordMinMatch());
+        snapshot.put("rerankEnabled", rerank.enabled());
+        snapshot.put("rerankCandidateTopK", rerank.candidateTopK());
+        snapshot.put("rerankScoreThreshold", rerank.scoreThreshold());
+        snapshot.put("rerankModel", rerank.model());
         return snapshot;
+    }
+
+    /** 解析评估运行精排配置：单次覆盖优先，否则取知识库默认并统一校验。 */
+    private ResolvedRerank resolveRerankOptions(Boolean enabledOverride, Integer candidateTopKOverride,
+                                                Double scoreThresholdOverride, KnowledgeBase kb) {
+        boolean enabled = enabledOverride != null
+                ? enabledOverride
+                : KnowledgeBaseSettings.rerankEnabledOrDefault(kb.getRerankEnabled());
+        int candidateTopK = candidateTopKOverride != null
+                ? candidateTopKOverride
+                : KnowledgeBaseSettings.rerankCandidateTopKOrDefault(kb.getRerankCandidateTopK());
+        double scoreThreshold = scoreThresholdOverride != null
+                ? scoreThresholdOverride
+                : KnowledgeBaseSettings.rerankScoreThresholdOrDefault(kb.getRerankScoreThreshold());
+        KnowledgeBaseSettings.validateRerankOptions(candidateTopK, scoreThreshold);
+        String model = rerankProperties.getModel() == null || rerankProperties.getModel().isBlank()
+                ? "qwen3-rerank" : rerankProperties.getModel().trim();
+        return new ResolvedRerank(enabled, candidateTopK, scoreThreshold, model);
+    }
+
+    /** 写入运行实体的精排配置；未启用时不记录模型名。 */
+    private static void applyRerankRun(RagEvalRun run, ResolvedRerank rerank) {
+        run.setRerankEnabled(rerank.enabled());
+        run.setRerankCandidateTopK(rerank.candidateTopK());
+        run.setRerankScoreThreshold(rerank.scoreThreshold());
+        run.setRerankModel(rerank.enabled() ? rerank.model() : null);
+    }
+
+    /** 解析评估运行混合配置：单次覆盖优先，否则取知识库默认并统一校验。 */
+    private ResolvedHybrid resolveHybridOptions(Boolean enabledOverride, String fusionOverride,
+                                                Double vectorWeightOverride, Double keywordWeightOverride,
+                                                Integer rrfKOverride, Integer vectorTopKOverride,
+                                                Integer keywordTopKOverride, Double keywordMinMatchOverride,
+                                                KnowledgeBase kb) {
+        boolean enabled = enabledOverride != null
+                ? enabledOverride
+                : KnowledgeBaseSettings.hybridEnabledOrDefault(kb.getHybridEnabled());
+        String fusionRaw = StringUtils.hasText(fusionOverride) ? fusionOverride : kb.getHybridFusion();
+        String fusion = KnowledgeBaseSettings.normalizeHybridFusion(fusionRaw);
+        double vectorWeight = vectorWeightOverride != null
+                ? vectorWeightOverride
+                : KnowledgeBaseSettings.hybridVectorWeightOrDefault(kb.getHybridVectorWeight());
+        double keywordWeight = keywordWeightOverride != null
+                ? keywordWeightOverride
+                : KnowledgeBaseSettings.hybridKeywordWeightOrDefault(kb.getHybridKeywordWeight());
+        int rrfK = rrfKOverride != null
+                ? rrfKOverride
+                : KnowledgeBaseSettings.hybridRrfKOrDefault(kb.getHybridRrfK());
+        int vectorTopK = vectorTopKOverride != null
+                ? vectorTopKOverride
+                : KnowledgeBaseSettings.hybridVectorTopKOrDefault(kb.getHybridVectorTopK());
+        int keywordTopK = keywordTopKOverride != null
+                ? keywordTopKOverride
+                : KnowledgeBaseSettings.hybridKeywordTopKOrDefault(kb.getHybridKeywordTopK());
+        double keywordMinMatch = keywordMinMatchOverride != null
+                ? keywordMinMatchOverride
+                : KnowledgeBaseSettings.hybridKeywordMinMatchOrDefault(kb.getHybridKeywordMinMatch());
+        fusion = KnowledgeBaseSettings.validateHybridOptions(
+                fusion, vectorWeight, keywordWeight, rrfK, vectorTopK, keywordTopK, keywordMinMatch);
+        return new ResolvedHybrid(enabled, fusion, vectorWeight, keywordWeight,
+                rrfK, vectorTopK, keywordTopK, keywordMinMatch);
+    }
+
+    /** 把解析后的混合配置写入评估运行实体。 */
+    private static void applyHybridRun(RagEvalRun run, ResolvedHybrid hybrid) {
+        run.setHybridEnabled(hybrid.enabled());
+        run.setHybridFusion(hybrid.fusion());
+        run.setHybridVectorWeight(hybrid.vectorWeight());
+        run.setHybridKeywordWeight(hybrid.keywordWeight());
+        run.setHybridRrfK(hybrid.rrfK());
+        run.setHybridVectorTopK(hybrid.vectorTopK());
+        run.setHybridKeywordTopK(hybrid.keywordTopK());
+        run.setHybridKeywordMinMatch(hybrid.keywordMinMatch());
+    }
+
+    /** 解析评估运行查询模式：单次覆盖优先，否则取知识库默认。 */
+    private QueryRewriteMode resolveQueryMode(String override, KnowledgeBase kb) {
+        String raw = StringUtils.hasText(override)
+                ? override
+                : KnowledgeBaseSettings.queryModeOrDefault(kb.getQueryMode());
+        QueryRewriteMode mode = QueryRewriteMode.fromNullable(raw);
+        return mode == null ? QueryRewriteMode.OFF : mode;
+    }
+
+    /** 解析评估运行 Multi-Query 变体数：单次覆盖优先，否则取知识库默认。 */
+    private int resolveQueryCount(Integer override, KnowledgeBase kb) {
+        if (override != null) {
+            return override;
+        }
+        return KnowledgeBaseSettings.multiQueryCountOrDefault(kb.getMultiQueryCount());
     }
 
     /** 校验并返回知识库。 */
@@ -683,6 +857,29 @@ public class RagEvaluationService implements RagEvaluationFacade {
         view.setSimilarityThreshold(run.getSimilarityThreshold() == null ? 0 : run.getSimilarityThreshold());
         view.setMetricVersion(run.getMetricVersion());
         view.setCaseCount(run.getCaseCount() == null ? 0 : run.getCaseCount());
+        view.setQueryMode(run.getQueryMode() == null ? QueryRewriteMode.OFF.wireValue() : run.getQueryMode());
+        view.setMultiQueryCount(run.getMultiQueryCount() == null
+                ? KnowledgeBaseSettings.DEFAULT_MULTI_QUERY_COUNT : run.getMultiQueryCount());
+        view.setQueryFallbackCount(run.getQueryFallbackCount() == null ? 0 : run.getQueryFallbackCount());
+        view.setKeywordFallbackCount(run.getKeywordFallbackCount() == null ? 0 : run.getKeywordFallbackCount());
+        view.setHybridEnabled(Boolean.TRUE.equals(run.getHybridEnabled()));
+        view.setHybridFusion(KnowledgeBaseSettings.normalizeHybridFusion(run.getHybridFusion()));
+        view.setHybridVectorWeight(KnowledgeBaseSettings.hybridVectorWeightOrDefault(
+                run.getHybridVectorWeight()));
+        view.setHybridKeywordWeight(KnowledgeBaseSettings.hybridKeywordWeightOrDefault(
+                run.getHybridKeywordWeight()));
+        view.setHybridRrfK(KnowledgeBaseSettings.hybridRrfKOrDefault(run.getHybridRrfK()));
+        view.setHybridVectorTopK(KnowledgeBaseSettings.hybridVectorTopKOrDefault(run.getHybridVectorTopK()));
+        view.setHybridKeywordTopK(KnowledgeBaseSettings.hybridKeywordTopKOrDefault(run.getHybridKeywordTopK()));
+        view.setHybridKeywordMinMatch(KnowledgeBaseSettings.hybridKeywordMinMatchOrDefault(
+                run.getHybridKeywordMinMatch()));
+        view.setRerankEnabled(Boolean.TRUE.equals(run.getRerankEnabled()));
+        view.setRerankCandidateTopK(KnowledgeBaseSettings.rerankCandidateTopKOrDefault(
+                run.getRerankCandidateTopK()));
+        view.setRerankScoreThreshold(KnowledgeBaseSettings.rerankScoreThresholdOrDefault(
+                run.getRerankScoreThreshold()));
+        view.setRerankModel(run.getRerankModel());
+        view.setRerankFallbackCount(run.getRerankFallbackCount() == null ? 0 : run.getRerankFallbackCount());
         view.setRecallAtK(run.getRecallAtK());
         view.setPrecisionAtK(run.getPrecisionAtK());
         view.setMrr(run.getMrr());
@@ -708,6 +905,10 @@ public class RagEvaluationService implements RagEvaluationFacade {
         view.setHitCount(row.getHitCount() == null ? 0 : row.getHitCount());
         view.setMatchedChunkIds(parseStringList(row.getMatchedChunkIds()));
         view.setMissedChunkIds(parseStringList(row.getMissedChunkIds()));
+        view.setRewriteFallback(Boolean.TRUE.equals(row.getRewriteFallback()));
+        view.setKeywordFallback(Boolean.TRUE.equals(row.getKeywordFallback()));
+        view.setRerankFallback(Boolean.TRUE.equals(row.getRerankFallback()));
+        view.setEffectiveQueries(parseStringList(row.getEffectiveQueries()));
         view.setRecallAtK(value(row.getRecallAtK()));
         view.setPrecisionAtK(value(row.getPrecisionAtK()));
         view.setReciprocalRank(value(row.getReciprocalRank()));
@@ -760,5 +961,15 @@ public class RagEvaluationService implements RagEvaluationFacade {
         }
         String trimmed = message.trim();
         return trimmed.length() <= ERROR_MAX_CHARS ? trimmed : trimmed.substring(0, ERROR_MAX_CHARS);
+    }
+
+    /** 已解析并校验的评估运行混合检索配置。 */
+    private record ResolvedHybrid(boolean enabled, String fusion, double vectorWeight,
+                                  double keywordWeight, int rrfK, int vectorTopK,
+                                  int keywordTopK, double keywordMinMatch) {
+    }
+
+    /** 已解析并校验的评估运行精排配置。 */
+    private record ResolvedRerank(boolean enabled, int candidateTopK, double scoreThreshold, String model) {
     }
 }

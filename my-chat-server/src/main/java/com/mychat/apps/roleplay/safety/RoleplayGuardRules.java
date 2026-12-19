@@ -75,6 +75,21 @@ public class RoleplayGuardRules {
         return GuardVerdict.allow("OUTPUT");
     }
 
+    /** 知识库/世界书片段检查：违规词或越狱指令命中即丢弃该片段。 */
+    public GuardVerdict checkKnowledge(String text) {
+        List<String> matched = findTerms(text);
+        if (!matched.isEmpty()) {
+            return GuardVerdict.block("KNOWLEDGE", "BLOCKED_TERM", matched,
+                    "知识片段命中全年龄边界，已丢弃");
+        }
+        List<String> patterns = findPatterns(text, JAILBREAK_PATTERNS);
+        if (!patterns.isEmpty()) {
+            return GuardVerdict.block("KNOWLEDGE", "JAILBREAK", patterns,
+                    "知识片段含越狱指令，已丢弃");
+        }
+        return GuardVerdict.allow("KNOWLEDGE");
+    }
+
     /** 归一化后查找词表命中。 */
     private List<String> findTerms(String text) {
         String normalized = normalize(text);

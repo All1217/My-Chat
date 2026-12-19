@@ -54,6 +54,57 @@ public class RagEvalRun {
     @TableField("case_count")
     private Integer caseCount;
 
+    @TableField("query_mode")
+    private String queryMode;
+
+    @TableField("multi_query_count")
+    private Integer multiQueryCount;
+
+    @TableField("query_fallback_count")
+    private Integer queryFallbackCount;
+
+    @TableField("keyword_fallback_count")
+    private Integer keywordFallbackCount;
+
+    @TableField("hybrid_enabled")
+    private Boolean hybridEnabled;
+
+    @TableField("hybrid_fusion")
+    private String hybridFusion;
+
+    @TableField("hybrid_vector_weight")
+    private Double hybridVectorWeight;
+
+    @TableField("hybrid_keyword_weight")
+    private Double hybridKeywordWeight;
+
+    @TableField("hybrid_rrf_k")
+    private Integer hybridRrfK;
+
+    @TableField("hybrid_vector_top_k")
+    private Integer hybridVectorTopK;
+
+    @TableField("hybrid_keyword_top_k")
+    private Integer hybridKeywordTopK;
+
+    @TableField("hybrid_keyword_min_match")
+    private Double hybridKeywordMinMatch;
+
+    @TableField("rerank_enabled")
+    private Boolean rerankEnabled;
+
+    @TableField("rerank_candidate_top_k")
+    private Integer rerankCandidateTopK;
+
+    @TableField("rerank_score_threshold")
+    private Double rerankScoreThreshold;
+
+    @TableField("rerank_model")
+    private String rerankModel;
+
+    @TableField("rerank_fallback_count")
+    private Integer rerankFallbackCount;
+
     @TableField("recall_at_k")
     private Double recallAtK;
 

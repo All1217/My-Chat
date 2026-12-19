@@ -1,0 +1,323 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>原型 · RAG 知识库混合检索</title>
+<style>
+  :root { --fg:#1f2328; --muted:#59636e; --line:#d1d9e0; --soft:#f6f8fa; --accent:#0969da; --warn:#9a6700; --warn-bg:#fff8c5; --ok:#1a7f37; --ok-bg:#dafbe1; }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 24px; background: var(--soft); color: var(--fg);
+    font: 14px/1.6 -apple-system, "Segoe UI", "Microsoft YaHei", "PingFang SC", sans-serif;
+  }
+  .banner {
+    max-width: 1080px; margin: 0 auto 20px; padding: 10px 16px; border-radius: 8px;
+    background: var(--warn-bg); color: var(--warn); border: 1px solid #d4a72c;
+    font-weight: 600;
+  }
+  .meta { max-width: 1080px; margin: 0 auto 24px; color: var(--muted); font-size: 13px; }
+  .meta strong { color: var(--fg); }
+  h1 { font-size: 22px; margin: 0 0 6px; }
+  h2 { font-size: 16px; margin: 0 0 10px; }
+  h4 { font-size: 13px; margin: 14px 0 6px; color: var(--muted); }
+  .screen {
+    max-width: 1080px; margin: 0 auto 24px; background: #fff;
+    border: 1px solid var(--line); border-radius: 10px; overflow: hidden;
+  }
+  .screen > header {
+    padding: 10px 16px; background: var(--soft); border-bottom: 1px solid var(--line);
+    font-size: 12px; color: var(--muted);
+  }
+  .screen > .body { padding: 20px; }
+  .ph {
+    border: 1px dashed #b6c2cf; border-radius: 6px; padding: 14px;
+    color: var(--muted); background: #fbfcfd; margin: 8px 0; font-size: 13px;
+  }
+  .row { display: flex; gap: 12px; flex-wrap: wrap; }
+  .row > * { flex: 1 1 0; min-width: 180px; }
+  .inline { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 8px 0; font-size: 13px; }
+  .inline label { color: var(--muted); }
+  .btn {
+    display: inline-block; padding: 7px 14px; border-radius: 6px; background: var(--accent);
+    color: #fff; font-size: 13px; cursor: pointer; border: 0; font: inherit;
+  }
+  .btn.ghost { background: #fff; color: var(--fg); border: 1px solid var(--line); }
+  .tag { display: inline-block; padding: 1px 7px; border-radius: 999px; background: #ddf4ff; color: var(--accent); font-size: 12px; }
+  .tag.ok { background: var(--ok-bg); color: var(--ok); }
+  .tag.warn { background: var(--warn-bg); color: var(--warn); }
+  .tag.muted { background: #eef1f4; color: var(--muted); }
+  table { width: 100%; border-collapse: collapse; margin: 10px 0; font-size: 13px; }
+  th, td { border: 1px solid var(--line); padding: 7px 9px; text-align: left; vertical-align: top; }
+  th { background: var(--soft); }
+  ul { margin: 8px 0; padding-left: 22px; }
+  code { background: var(--soft); padding: 1px 5px; border-radius: 4px; }
+  .note { border-left: 3px solid var(--accent); padding: 8px 12px; background: #ddf4ff; border-radius: 0 6px 6px 0; margin: 12px 0; }
+  .panel { border: 1px solid var(--line); border-radius: 8px; padding: 12px; margin: 10px 0; }
+  .field { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 6px 0; font-size: 13px; }
+  .field label { width: 120px; color: var(--muted); }
+  input[type="text"], input[type="number"], select {
+    border: 1px solid var(--line); border-radius: 4px; padding: 4px 8px; font: inherit; background: #fff;
+  }
+  .hit { border: 1px solid #ebeef5; border-radius: 8px; padding: 10px 12px; margin: 8px 0; background: #fafafa; }
+  .hit-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 6px; }
+  .muted { color: var(--muted); font-size: 12px; }
+  .kpis { display: grid; grid-template-columns: repeat(4, minmax(120px, 1fr)); gap: 10px; margin: 12px 0; }
+  .kpi { border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; }
+  .kpi b { display: block; font-size: 18px; margin: 4px 0; }
+  .hidden { display: none; }
+  @media print { body { background: #fff; } .banner { border-width: 2px; } }
+</style>
+</head>
+<body>
+
+<div class="banner">一次性验证物，不合并 —— 仅用于对齐交互与视觉方向，不进入生产代码，不随需求合入主分支。</div>
+
+<div class="meta">
+  <h1>RAG 知识库可开关、可调配置的混合检索 · 页面原型</h1>
+  <div>
+    <strong>要验证的问题：</strong>知识库设置、召回测试、评估看板三处增加混合检索开关与 7 项参数后，1280 宽度下是否仍清晰可用；命中来源/双路分/融合分与回退提示是否可读。<br>
+    <strong>关联需求文档：</strong>requirements.html ｜ <strong>关联计划：</strong>plan.md ｜ <strong>日期：</strong>2026-12-19
+  </div>
+</div>
+
+<!-- 页面清单 -->
+<section class="screen">
+  <header>页面清单</header>
+  <div class="body">
+    <table>
+      <thead><tr><th>页面 / 区域</th><th>入口</th><th>要验证的交互</th></tr></thead>
+      <tbody>
+        <tr><td>知识库设置弹窗 · 混合检索区</td><td>知识库管理页顶栏「设置」</td><td>默认开启混合；开关关闭时隐藏/禁用参数；保存/取消与校验</td></tr>
+        <tr><td>召回测试面板</td><td>顶栏「召回测试」</td><td>本次覆盖混合开关与参数；展示实际查询、关键词回退、来源徽标与三路分数</td></tr>
+        <tr><td>评估看板</td><td>顶栏「评估」</td><td>运行参数覆盖；历史/对比显示混合配置摘要；详情展示配置快照与单题命中来源</td></tr>
+      </tbody>
+    </table>
+    <div class="note">只画关键页面。控件采用「开关 + 混合参数弹层/内联行」；设置弹窗内分组完整展示，避免顶栏再加按钮。</div>
+  </div>
+</section>
+
+<!-- 页面 A：设置弹窗 -->
+<section class="screen">
+  <header>页面 A · 知识库设置弹窗 <span class="tag">表单 / 弹窗</span></header>
+  <div class="body">
+    <h2>知识库设置</h2>
+    <div class="ph">名称 / 描述 / 入库切分（切分大小、重叠大小）/ 检索（返回条数 topK、相似度阈值、查询优化模式、Multi-Query 变体数）</div>
+
+    <div class="panel">
+      <h4>混合检索（新）</h4>
+      <div class="field">
+        <label>启用混合检索</label>
+        <input id="set-hybrid" type="checkbox" checked onchange="toggleSetHybrid()">
+        <span class="muted">关闭时保持纯向量检索，与旧行为一致</span>
+      </div>
+      <div id="set-hybrid-body">
+        <div class="field">
+          <label>融合方式</label>
+          <select>
+            <option selected>加权 RRF（weighted_rrf）</option>
+            <option>标准 RRF（rrf）</option>
+          </select>
+          <span class="muted">标准 RRF 两路等权，忽略下方权重</span>
+        </div>
+        <div class="field">
+          <label>向量权重</label>
+          <input type="number" min="0" max="1" step="0.05" value="0.5" style="width:90px">
+          <label style="width:auto">关键词权重</label>
+          <input type="number" min="0" max="1" step="0.05" value="0.5" style="width:90px">
+          <span class="muted">各 0–1，且不能同时为 0</span>
+        </div>
+        <div class="field">
+          <label>RRF k</label>
+          <input type="number" min="1" max="100" value="60" style="width:90px">
+          <label style="width:auto">向量候选 topK</label>
+          <input type="number" min="1" max="50" value="10" style="width:90px">
+          <label style="width:auto">关键词候选 topK</label>
+          <input type="number" min="1" max="50" value="10" style="width:90px">
+        </div>
+        <div class="field">
+          <label>关键词最低匹配</label>
+          <input type="number" min="0" max="1" step="0.05" value="0.2" style="width:90px">
+          <span class="muted">命中词数 / 总词数 的下限</span>
+        </div>
+      </div>
+      <div class="ph" id="set-hybrid-off-tip" style="display:none">混合检索已关闭：仅执行向量检索，以下参数保留但不生效。</div>
+    </div>
+
+    <p style="margin-top:16px">
+      <button class="btn" type="button">保存</button>
+      <button class="btn ghost" type="button">取消</button>
+    </p>
+    <div class="note">校验失败（如权重都为 0、k 越界、非法融合值）在保存时提示；后端同时校验，错误信息返回 400。</div>
+  </div>
+</section>
+
+<!-- 页面 B：召回测试 -->
+<section class="screen">
+  <header>页面 B · 召回测试 <span class="tag">表单 / 结果列表</span></header>
+  <div class="body">
+    <h2>召回测试</h2>
+    <div class="ph">模拟用户提问，只看检索命中的片段和分数，不调用回答模型。topK / 阈值 / 查询优化 / 混合检索仅本次有效；默认读取知识库设置。</div>
+    <div class="ph">textarea：输入要检索的问题，例如：SLA 故障响应时间是多久？</div>
+
+    <div class="inline">
+      <span>topK</span><input type="number" value="5" style="width:70px">
+      <span>相似度阈值</span><input type="number" value="0.50" step="0.05" style="width:70px">
+      <span>查询优化</span>
+      <select><option>Query 改写</option><option>关闭</option><option>Multi-Query</option></select>
+      <span>混合检索</span>
+      <input id="ret-hybrid" type="checkbox" checked onchange="toggleRetHybrid()">
+      <button class="btn ghost" type="button" onclick="toggleRetParams()">混合参数 ▾</button>
+      <button class="btn" type="button">测试</button>
+    </div>
+
+    <div id="ret-hybrid-body" class="panel">
+      <div class="inline">
+        <span>融合方式</span>
+        <select><option>加权 RRF</option><option>标准 RRF</option></select>
+        <span>向量权重</span><input type="number" value="0.50" step="0.05" style="width:70px">
+        <span>关键词权重</span><input type="number" value="0.50" step="0.05" style="width:70px">
+        <span>RRF k</span><input type="number" value="60" style="width:70px">
+        <span>向量候选</span><input type="number" value="10" style="width:70px">
+        <span>关键词候选</span><input type="number" value="10" style="width:70px">
+        <span>最低匹配</span><input type="number" value="0.20" step="0.05" style="width:70px">
+      </div>
+      <div class="muted">默认取知识库设置；本次修改不写库。关闭混合开关后隐藏此区域，请求传 hybridEnabled=false。</div>
+    </div>
+
+    <div class="ph">实际检索查询（1）：<span class="tag">SLA 故障响应时间是多久？</span> <span class="tag muted">融合方式：加权 RRF · 向量 0.5 / 关键词 0.5</span></div>
+    <div class="ph" style="border-color:#d4a72c;background:var(--warn-bg);color:var(--warn)">异常态示例：关键词检索失败，已回退纯向量检索（keywordFallback=true）；仍展示向量命中。</div>
+
+    <div class="hit">
+      <div class="hit-head">
+        <span class="tag ok">0.6524</span>
+        <span class="tag">向量</span>
+        <span class="tag">关键词</span>
+        <span class="tag warn">融合 0.0328</span>
+        <strong>SLA 服务等级协议.md</strong>
+        <span class="muted">向量分 0.6524 · 关键词分 0.80 · 来源：向量+关键词</span>
+      </div>
+      <div>我们的服务等级协议 SLA 约定：故障响应时间为 30 分钟内，可用性承诺为 99.9%……</div>
+    </div>
+    <div class="hit">
+      <div class="hit-head">
+        <span class="tag ok">0.5000</span>
+        <span class="tag muted">关键词</span>
+        <span class="tag warn">融合 0.0159</span>
+        <strong>故障响应制度.md</strong>
+        <span class="muted">向量分 — · 关键词分 0.50 · 来源：关键词</span>
+      </div>
+      <div>故障响应时间自工单受理起算，30 分钟内首次响应……</div>
+    </div>
+    <div class="ph">空态：无命中片段，可降低相似度阈值、关键词最低匹配或切换纯向量后再试。</div>
+  </div>
+</section>
+
+<!-- 页面 C：评估看板 -->
+<section class="screen">
+  <header>页面 C · 评估看板 <span class="tag">列表 / 详情</span></header>
+  <div class="body">
+    <h2>评估看板</h2>
+    <div class="inline">
+      <span>topK</span><input type="number" value="5" style="width:70px">
+      <span>相似度阈值</span><input type="number" value="0.50" step="0.05" style="width:70px">
+      <span>查询优化</span><select><option>Query 改写</option></select>
+      <span>混合检索</span><input type="checkbox" checked>
+      <button class="btn ghost" type="button">混合参数 ▾</button>
+      <button class="btn" type="button">运行评估</button>
+    </div>
+    <div class="ph">混合参数弹层：融合方式 / 向量权重 / 关键词权重 / RRF k / 双路候选 topK / 关键词最低匹配（默认取知识库设置，支持本次覆盖）</div>
+
+    <div class="kpis">
+      <div class="kpi"><span class="muted">Recall@K</span><b>1.0000</b><span class="muted">平均召回率</span></div>
+      <div class="kpi"><span class="muted">Precision@K</span><b>0.2000</b><span class="muted">平均精准率</span></div>
+      <div class="kpi"><span class="muted">MRR</span><b>1.0000</b><span class="muted">首个相关命中排名</span></div>
+      <div class="kpi"><span class="muted">NDCG@K</span><b>1.0000</b><span class="muted">K=5 · 阈值 0.5</span></div>
+    </div>
+
+    <h4>运行历史与对比</h4>
+    <table>
+      <thead><tr><th>对比</th><th>时间</th><th>状态</th><th>参数</th><th>Recall@K</th><th>操作</th></tr></thead>
+      <tbody>
+        <tr>
+          <td>选择</td><td>2026-12-19 11:30</td><td><span class="tag ok">SUCCEEDED</span></td>
+          <td>topK 5 / 阈值 0.5<br>Query 改写 · 混合(加权 0.5/0.5)</td>
+          <td>1.0000</td><td>查看详情</td>
+        </tr>
+        <tr>
+          <td>选择</td><td>2026-12-19 11:28</td><td><span class="tag ok">SUCCEEDED</span></td>
+          <td>topK 5 / 阈值 0.5<br>Query 改写 · 纯向量</td>
+          <td>0.8000</td><td>查看详情</td>
+        </tr>
+        <tr>
+          <td>选择</td><td>2026-12-19 11:25</td><td><span class="tag ok">SUCCEEDED</span></td>
+          <td>topK 5 / 阈值 0.5<br>Multi-Query(4) · 混合(标准 RRF)<br><span class="tag warn">关键词回退 1 题</span></td>
+          <td>0.8000</td><td>查看详情</td>
+        </tr>
+      </tbody>
+    </table>
+
+    <div class="panel">
+      <h4>运行详情 · 配置快照与单题命中（节选）</h4>
+      <div class="muted">知识库：rag-hybrid-demo ｜ 参数：topK 5 / 阈值 0.5 ｜ 策略：vector · scope=vector ｜ 查询优化：Query 改写 · 混合检索：加权 RRF（向量 0.5 / 关键词 0.5，k=60，候选 10/10，最低匹配 0.2）</div>
+      <div class="hit">
+        <div class="hit-head">
+          <span class="tag">#1</span>
+          <span class="tag">向量</span>
+          <span class="tag">关键词</span>
+          <span class="tag warn">融合 0.0328</span>
+          <strong>SLA 服务等级协议.md</strong>
+          <span class="muted">chunkId: d1aca364-… ｜ 向量分 0.6524 · 关键词分 0.80</span>
+        </div>
+        <div>我们的服务等级协议 SLA 约定：故障响应时间为 30 分钟内，可用性承诺为 99.9%……</div>
+      </div>
+      <div class="muted">单题结果展开：期望 chunk 命中/遗漏、实际查询、命中来源与双路分/融合分；若有改写/关键词回退显示警告标签。</div>
+    </div>
+  </div>
+</section>
+
+<!-- 交互说明 -->
+<section class="screen">
+  <header>交互与状态说明</header>
+  <div class="body">
+    <table>
+      <thead><tr><th>交互点</th><th>触发</th><th>反馈</th><th>异常处理</th></tr></thead>
+      <tbody>
+        <tr><td>设置保存</td><td>点击「保存」</td><td>成功提示，重新打开回显；知识库列表/设置立即生效</td><td>前端范围校验 + 后端 400 文案；失败不关闭弹窗</td></tr>
+        <tr><td>关闭混合</td><td>设置/召回/评估取消勾选</td><td>隐藏参数区或禁用细节；请求传 <code>hybridEnabled=false</code></td><td>关闭后混合参数保留值但不参与检索；响应回显纯向量</td></tr>
+        <tr><td>混合参数弹层</td><td>点击「混合参数」</td><td>展示 7 项参数，默认值取自知识库设置</td><td>1280 宽度下自动换行，不遮挡主操作按钮</td></tr>
+        <tr><td>召回测试/评估运行</td><td>点击「测试」/「运行评估」</td><td>按钮 loading；结果显示来源/分数/回退警告；评估异步完成后刷新历史</td><td>关键词失败回退纯向量并标记；网络/参数错误 toast</td></tr>
+        <tr><td>历史对比</td><td>选择两次已完成运行</td><td>参数列显示纯向量或混合配置摘要；对比头部显示基准/目标配置</td><td>仅已完成运行可选；回退题数显示为警告标签</td></tr>
+      </tbody>
+    </table>
+
+    <h2>本原型不实现的部分</h2>
+    <ul>
+      <li>真实数据、接口调用、权限校验、埋点与真实持久化；</li>
+      <li>响应式断点、移动端与无障碍细节（原型按 1280 桌面宽度验证）；</li>
+      <li>Rerank、父子块、混合权重自动调参、关键词高亮等需求范围外能力；</li>
+      <li>真实样式变量复用（正式实现沿用 Element Plus 与 <code>src/styles</code> 现有主题变量）。</li>
+    </ul>
+
+    <div class="note">验证结论请写回需求文档的「未确认假设」或 plan.md 的风险表，不要留在这份原型里。</div>
+  </div>
+</section>
+
+<script>
+  function toggleSetHybrid() {
+    var on = document.getElementById('set-hybrid').checked;
+    document.getElementById('set-hybrid-body').style.display = on ? 'block' : 'none';
+    document.getElementById('set-hybrid-off-tip').style.display = on ? 'none' : 'block';
+  }
+  function toggleRetHybrid() {
+    var on = document.getElementById('ret-hybrid').checked;
+    document.getElementById('ret-hybrid-body').style.display = on ? 'block' : 'none';
+  }
+  function toggleRetParams() {
+    var el = document.getElementById('ret-hybrid-body');
+    el.classList.toggle('hidden');
+  }
+</script>
+
+</body>
+</html>

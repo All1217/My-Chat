@@ -40,6 +40,94 @@ class AgentLoopTest {
                 .containsExactly(AgentStepResult.Status.FAILED, AgentStepResult.Status.SUCCEEDED);
     }
 
+    /** 验证终止动作成功后不再请求 Planner，也不触发工具预算降级。 */
+    @Test
+    void shouldTerminateAfterSuccessfulTerminalAction() {
+        AgentLoop loop = new AgentLoop(
+                new ActionRegistry(List.of(handler("roleplay", false, false))),
+                new AnswerPolicyRegistry(List.of(new RoleplayAnswerPolicy())),
+                new LoopGuard(),
+                List.of(),
+                journal(),
+                runControl(),
+                new com.mychat.config.AgentApprovalProperties());
+        AgentScenarioProfile roleplayProfile = new AgentScenarioProfile(
+                AgentScenarioId.ROLEPLAY, "test", Set.of("roleplay"), Set.of(),
+                4, 1, "text", "roleplay");
+        int[] plannerCalls = {0};
+
+        AgentRunResult result = loop.run(request(Map.of()), roleplayProfile, context -> {
+            plannerCalls[0]++;
+            if (plannerCalls[0] == 1) {
+                return AgentDecision.action("roleplay", "reply", Map.of());
+            }
+            return AgentDecision.finish("should-not-be-used");
+        });
+
+        assertThat(plannerCalls[0]).isEqualTo(1);
+        assertThat(result.status()).isEqualTo(AgentRunResult.Status.SUCCEEDED);
+        assertThat(result.output()).isEqualTo("observation-1");
+        assertThat(result.steps()).hasSize(1);
+        assertThat(result.metrics()).containsEntry("failureCode", "DECISION_FINISH");
+    }
+
+    /** Planner 未调用 roleplay 直接 finish：驳回并重试，直到成功调用 roleplay 后正常收尾。 */
+    @Test
+    void shouldRejectFinishBeforeRoleplayAndRetry() {
+        AgentLoop loop = new AgentLoop(
+                new ActionRegistry(List.of(handler("roleplay", false, false))),
+                new AnswerPolicyRegistry(List.of(new RoleplayAnswerPolicy())),
+                new LoopGuard(),
+                List.of(),
+                journal(),
+                runControl(),
+                new com.mychat.config.AgentApprovalProperties());
+        AgentScenarioProfile roleplayProfile = new AgentScenarioProfile(
+                AgentScenarioId.ROLEPLAY, "test", Set.of("roleplay"), Set.of(),
+                4, 1, "text", "roleplay");
+        Queue<AgentDecision> decisions = new ArrayDeque<>(List.of(
+                AgentDecision.finish("已回复"),
+                AgentDecision.action("roleplay", "reply", Map.of())));
+        int[] plannerCalls = {0};
+
+        AgentRunResult result = loop.run(request(Map.of()), roleplayProfile, context -> {
+            plannerCalls[0]++;
+            return decisions.remove();
+        });
+
+        assertThat(plannerCalls[0]).isEqualTo(2);
+        assertThat(result.status()).isEqualTo(AgentRunResult.Status.SUCCEEDED);
+        assertThat(result.output()).isEqualTo("observation-1");
+        assertThat(result.steps()).hasSize(1);
+    }
+
+    /** Planner 连续空 finish 超过重试上限：失败而不是把「已回复」交付给用户。 */
+    @Test
+    void shouldFailWhenRoleplayFinishRepeatsWithoutAction() {
+        AgentLoop loop = new AgentLoop(
+                new ActionRegistry(List.of(handler("roleplay", false, false))),
+                new AnswerPolicyRegistry(List.of(new RoleplayAnswerPolicy())),
+                new LoopGuard(),
+                List.of(),
+                journal(),
+                runControl(),
+                new com.mychat.config.AgentApprovalProperties());
+        AgentScenarioProfile roleplayProfile = new AgentScenarioProfile(
+                AgentScenarioId.ROLEPLAY, "test", Set.of("roleplay"), Set.of(),
+                4, 1, "text", "roleplay");
+        int[] plannerCalls = {0};
+
+        AgentRunResult result = loop.run(request(Map.of()), roleplayProfile, context -> {
+            plannerCalls[0]++;
+            return AgentDecision.finish("已回复");
+        });
+
+        assertThat(plannerCalls[0]).isEqualTo(4);
+        assertThat(result.status()).isEqualTo(AgentRunResult.Status.FAILED);
+        assertThat(result.output()).isNotEqualTo("已回复");
+        assertThat(result.errorMessage()).contains("roleplay");
+    }
+
     /** 验证重复动作会暂停，防止循环空转。 */
     @Test
     void shouldPauseRepeatedDecision() {

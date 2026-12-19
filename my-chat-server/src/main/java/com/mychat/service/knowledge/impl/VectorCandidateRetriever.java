@@ -32,7 +32,16 @@ public class VectorCandidateRetriever implements CandidateRetriever {
     /** 执行向量检索并按返回顺序映射为结构化命中。 */
     @Override
     public List<RetrievalHit> retrieve(RetrievalRequest request) {
-        int topK = KnowledgeBaseSettings.topKOrDefault(request.getTopK());
+        int topK = Boolean.TRUE.equals(request.getHybridEnabled())
+                && request.getHybridVectorTopK() != null
+                ? request.getHybridVectorTopK()
+                : KnowledgeBaseSettings.topKOrDefault(request.getTopK());
+        if (Boolean.TRUE.equals(request.getRerankEnabled()) && request.getRerankCandidateTopK() != null) {
+            int pool = Math.max(KnowledgeBaseSettings.MIN_RERANK_CANDIDATE_TOP_K,
+                    Math.min(KnowledgeBaseSettings.MAX_RERANK_CANDIDATE_TOP_K,
+                            request.getRerankCandidateTopK()));
+            topK = Math.max(topK, pool);
+        }
         double threshold = KnowledgeBaseSettings.thresholdOrDefault(request.getSimilarityThreshold());
         SearchRequest searchRequest = KbSearchRequests.filtered(request.getKbId(), topK, threshold)
                 .query(request.getQuery())
@@ -54,7 +63,10 @@ public class VectorCandidateRetriever implements CandidateRetriever {
         Map<String, Object> meta = doc.getMetadata();
         String original = meta != null ? stringMeta(meta, KnowledgeMetadataKeys.ORIGINAL) : null;
         hit.setText(StringUtils.hasText(original) ? original : doc.getText());
-        hit.setScore(scoreOf(doc));
+        Double score = scoreOf(doc);
+        hit.setScore(score);
+        hit.setVectorScore(score);
+        hit.setRetrievalSources(new ArrayList<>(List.of("vector")));
         hit.setChunkId(doc.getId());
         hit.setRank(rank);
         if (meta != null) {

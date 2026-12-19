@@ -1,0 +1,349 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>需求文档 · RAG 知识库可开关、可调配置的混合检索</title>
+<style>
+  :root {
+    --fg: #1f2328; --muted: #59636e; --line: #d1d9e0; --bg: #ffffff;
+    --bg-soft: #f6f8fa; --accent: #0969da; --warn: #9a6700; --warn-bg: #fff8c5;
+    --ok: #1a7f37; --ok-bg: #dafbe1; --bad: #cf222e; --bad-bg: #ffebe9;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 40px 24px 80px; background: var(--bg); color: var(--fg);
+    font: 15px/1.7 -apple-system, "Segoe UI", "Microsoft YaHei", "PingFang SC", sans-serif;
+  }
+  main { max-width: 920px; margin: 0 auto; }
+  header { border-bottom: 2px solid var(--line); padding-bottom: 20px; margin-bottom: 32px; }
+  h1 { font-size: 28px; margin: 0 0 12px; line-height: 1.3; }
+  h2 { font-size: 20px; margin: 40px 0 12px; padding-bottom: 6px; border-bottom: 1px solid var(--line); }
+  h3 { font-size: 16px; margin: 24px 0 8px; }
+  p { margin: 8px 0; }
+  .meta { display: flex; flex-wrap: wrap; gap: 8px 20px; color: var(--muted); font-size: 13px; }
+  .badge { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 12px; font-weight: 600; }
+  .badge.bug { color: var(--bad); background: var(--bad-bg); }
+  .badge.change { color: var(--warn); background: var(--warn-bg); }
+  .badge.feature { color: var(--ok); background: var(--ok-bg); }
+  .badge.research { color: var(--accent); background: #ddf4ff; }
+  .badge.draft { color: var(--warn); background: var(--warn-bg); }
+  table { width: 100%; border-collapse: collapse; margin: 12px 0; font-size: 14px; }
+  th, td { border: 1px solid var(--line); padding: 8px 10px; text-align: left; vertical-align: top; }
+  th { background: var(--bg-soft); font-weight: 600; }
+  ul, ol { margin: 8px 0; padding-left: 24px; }
+  li { margin: 4px 0; }
+  code { background: var(--bg-soft); padding: 1px 5px; border-radius: 4px; font-size: 13px; }
+  pre { background: var(--bg-soft); border: 1px solid var(--line); border-radius: 6px; padding: 12px; overflow-x: auto; font-size: 13px; line-height: 1.55; }
+  a { color: var(--accent); }
+  .callout { border-left: 4px solid var(--accent); background: #ddf4ff; padding: 10px 14px; margin: 16px 0; border-radius: 0 6px 6px 0; }
+  .callout.warn { border-color: var(--warn); background: var(--warn-bg); }
+  .story { border: 1px solid var(--line); border-radius: 8px; padding: 14px 16px; margin: 12px 0; }
+  .story h3 { margin-top: 0; }
+  footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line); color: var(--muted); font-size: 12px; }
+  @media print {
+    body { padding: 0; font-size: 12px; }
+    h2 { page-break-after: avoid; }
+    table, .story { page-break-inside: avoid; }
+    .callout { break-inside: avoid; }
+  }
+</style>
+</head>
+<body>
+<main>
+
+<header>
+  <h1>RAG 知识库可开关、可调配置的混合检索</h1>
+  <div class="meta">
+    <span>分类：<span class="badge feature">新增功能</span></span>
+    <span>状态：<span class="badge feature">已确认</span></span>
+    <span>版本：v1.0</span>
+    <span>日期：2026-12-19</span>
+    <span>作者：AI 代理 + 确认人</span>
+  </div>
+</header>
+
+<!-- 一、背景与目标 -->
+<section>
+  <h2>一、背景与目标</h2>
+
+  <h3>问题陈述</h3>
+  <p>当前知识库检索只有 pgvector 向量召回（现已叠加 Query 改写 / Multi-Query，但候选召回仍只有向量一路）。用户输入缩写、产品型号、法规编号或中文短词时，语义向量可能漏掉包含精确关键词的片段；同时召回测试、评估看板和聊天共用同一条检索链路，缺少「关键词 + 向量」双路召回、可调融合参数和纯向量/混合效果对比能力。</p>
+
+  <h3>目标与成功判据</h3>
+  <table>
+    <thead><tr><th>目标</th><th>成功判据（可观察）</th></tr></thead>
+    <tbody>
+      <tr>
+        <td>引入可开关、可调的混合检索</td>
+        <td>知识库设置弹窗能保存并回读混合开关、融合方式、权重、RRF k、双路候选 topK、关键词最低匹配；关闭混合时结果与现纯向量路径一致。</td>
+      </tr>
+      <tr>
+        <td>召回测试与评估可对比纯向量与混合</td>
+        <td>召回测试/评估运行回显实际生效的混合配置、命中来源（向量/关键词/双路）、双路分与融合分；评估历史/对比/详情记录混合配置与关键词回退标记。</td>
+      </tr>
+      <tr>
+        <td>关键词路可用、可降级</td>
+        <td>含精确英文缩写/编号或中文短词的用例在混合开启后可被关键词路召回；关键词检索异常时自动回退纯向量并标记 <code>keywordFallback=true</code>，检索不失败。</td>
+      </tr>
+      <tr>
+        <td>兼容现有能力</td>
+        <td>既有 Query 改写/Multi-Query、纯向量检索、目录兜底、评估指标口径与旧 API 字段保持兼容；后端全量测试与前端构建通过。</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <div class="callout">
+    <strong>分类依据：</strong>Gate 3 命中「从未提供过」——当前系统没有关键词/全文召回与多路融合能力，把现有向量实现关掉后用户无法完成「关键词精确召回 + 混合排序」这件事，因此归类为新增功能。
+  </div>
+</section>
+
+<!-- 二、现状与变更 -->
+<section>
+  <h2>二、现状与变更</h2>
+
+  <h3>变更前 / 变更后</h3>
+  <table>
+    <thead><tr><th style="width:50%">变更前（现状）</th><th style="width:50%">变更后（目标）</th></tr></thead>
+    <tbody>
+      <tr>
+        <td>检索链路只有向量召回：<code>DefaultRetrievalPipeline</code> → <code>VectorCandidateRetriever</code> → Reranker → 截断；Query 改写/Multi-Query 只作用于向量查询。</td>
+        <td>每条有效查询同时执行向量路与关键词路（按库配置开启）；融合采用加权 RRF / 标准 RRF，再进入 Reranker 与截断；关闭混合时保留原向量行为。</td>
+      </tr>
+      <tr>
+        <td>知识库设置只有切分、topK、阈值、Query 改写模式与 Multi-Query 变体数。</td>
+        <td>知识库新增 8 个混合检索配置：开关、融合方式、向量/关键词权重、RRF k、双路候选 topK、关键词最低匹配；默认开启混合。</td>
+      </tr>
+      <tr>
+        <td>召回测试只显示向量命中与向量分；评估历史只显示 topK/阈值/Query 模式。</td>
+        <td>召回测试与评估支持单次混合参数覆盖；命中显示来源徽标、向量分/关键词分/融合分；评估运行保存混合配置快照并展示回退标记。</td>
+      </tr>
+      <tr>
+        <td>关键词数据仅存在 <code>document_chunk</code>/<code>document_meta</code>，没有关键词检索入口与索引。</td>
+        <td>新增 <code>KeywordRetriever</code> SPI 与 PostgreSQL 实现：应用侧中英文切词 + 参数化 <code>ILIKE</code> 词覆盖召回；V31 尝试启用 <code>pg_trgm</code> 并建 GIN 索引，缺失时不影响功能；V32 调整默认权重为 0.5/0.5 并补记关键词回退。</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <h3>方案设计</h3>
+
+  <h4>1）关键词路（PostgreSQL 内实现）</h4>
+  <ul>
+    <li><strong>切词</strong>：<code>KeywordTermExtractor</code> 归一化/小写后提取 ASCII 字母数字词（长度 ≥ 2）与 CJK 连续片段；CJK 长度 1 保留单字，长度 ≥ 2 生成重叠 bigram（如「服务等级」→「服务」「务等」「等级」）；过滤最小停用词表、去重保序、最多 16 个词；<code>escapeLike</code> 转义 <code>\</code>、<code>%</code>、<code>_</code>。</li>
+    <li><strong>匹配与打分</strong>：对 <code>document_chunk.content</code> 使用参数化 <code>ILIKE ? ESCAPE '\'</code>；统计命中词数，<code>keywordScore = matched / termCount</code>；要求 <code>matched ≥ max(1, ceil(termCount × keywordMinMatch))</code>；按命中词数降序、<code>position ASC</code>、<code>id ASC</code> 排序，取 <code>hybridKeywordTopK</code>。</li>
+    <li><strong>索引</strong>：V31 建 <code>idx_document_chunk_kb_id</code>；在 <code>pg_trgm</code> 可用时建 <code>GIN (content gin_trgm_ops)</code> 加速 <code>ILIKE</code>；扩展不可用时迁移只记录 notice，关键词查询仍正确但可能退化为 <code>kb_id</code> 范围扫描。</li>
+    <li><strong>边界</strong>：空查询/空词表直接返回空；SQL 参数化，不拼接用户输入；数据库异常向上抛出，由流水线统一回退纯向量。</li>
+  </ul>
+
+  <h4>2）混合融合与兼容</h4>
+  <ul>
+    <li>流水线顺序：Query 改写/Multi-Query → 每个有效查询执行向量路 + 关键词路 → 融合去重 → 截断 topK → Reranker → 重排 rank=1..n → 截断 topK。</li>
+    <li>去重键优先 <code>chunkId</code>，缺失用 <code>documentId + "#" + text</code>；合并字段：<code>vectorScore</code> 取最大、<code>keywordScore</code> 取最大、<code>retrievalSources</code> 按 vector→keyword 合并；<code>score = vectorScore != null ? vectorScore : keywordScore</code>；<code>fusionScore</code> 保存最终融合分。</li>
+    <li><code>weighted_rrf</code>：<code>fusion = hybridVectorWeight × Σ_q 1/(k+rank_vec(q)) + hybridKeywordWeight × Σ_q 1/(k+rank_kw(q))</code>；<code>rrf</code>：两通道等权 1.0、忽略权重；<code>k</code> 取 <code>hybridRrfK</code>；排序按融合分降序、同分按最高原始分降序、首次出现顺序。</li>
+    <li>混合关闭（<code>hybridEnabled=false</code>）：不调用关键词路，完整保留原纯向量与 Multi-Query RRF 行为。</li>
+    <li>关键词路异常：记录 warn、跳过关键词列表、<code>keywordFallback=true</code>、<code>retrievalChannels=["vector"]</code>，向量结果正常返回；关键词路空结果不算回退。</li>
+    <li><code>strategyId</code> 仍仅支持 <code>vector</code>；混合是独立于 Query 模式/检索策略的配置维度。</li>
+  </ul>
+
+  <h4>3）配置默认值与范围</h4>
+  <table>
+    <thead><tr><th>配置项</th><th>键/字段</th><th>默认</th><th>范围/取值</th></tr></thead>
+    <tbody>
+      <tr><td>混合检索开关</td><td><code>hybrid_enabled</code> / <code>hybridEnabled</code></td><td>知识库 <code>true</code>；历史评估运行 <code>false</code></td><td>布尔</td></tr>
+      <tr><td>融合方式</td><td><code>hybrid_fusion</code> / <code>hybridFusion</code></td><td><code>weighted_rrf</code></td><td><code>weighted_rrf</code> / <code>rrf</code></td></tr>
+      <tr><td>向量权重</td><td><code>hybrid_vector_weight</code> / <code>hybridVectorWeight</code></td><td>0.6</td><td>0–1，且与关键词权重之和 &gt; 0</td></tr>
+      <tr><td>关键词权重</td><td><code>hybrid_keyword_weight</code> / <code>hybridKeywordWeight</code></td><td>0.4</td><td>0–1，同上</td></tr>
+      <tr><td>RRF k</td><td><code>hybrid_rrf_k</code> / <code>hybridRrfK</code></td><td>60</td><td>1–100</td></tr>
+      <tr><td>向量候选 topK</td><td><code>hybrid_vector_top_k</code> / <code>hybridVectorTopK</code></td><td>10</td><td>1–50</td></tr>
+      <tr><td>关键词候选 topK</td><td><code>hybrid_keyword_top_k</code> / <code>hybridKeywordTopK</code></td><td>10</td><td>1–50</td></tr>
+      <tr><td>关键词最低匹配</td><td><code>hybrid_keyword_min_match</code> / <code>hybridKeywordMinMatch</code></td><td>0.2</td><td>0–1（命中词数占比下限）</td></tr>
+    </tbody>
+  </table>
+  <p>配置按知识库持久化；召回测试与评估页默认为知识库配置并支持单次临时覆盖（不写库）；聊天/<code>retrieve_kb</code> 自动读取知识库配置。保存时服务端规范化融合值并校验所有范围，非法值返回 400 且不写库。</p>
+
+  <h4>4）方案依据与本地调研证据</h4>
+  <ul>
+    <li><a href="https://supabase.com/docs/guides/ai/hybrid-search">Supabase Hybrid Search</a>：PostgreSQL 内并行执行全文/关键词与 pgvector 向量检索，使用 RRF 融合，避免异构分数直接相加。</li>
+    <li><a href="https://www.postgresql.org/docs/current/pgtrgm.html">PostgreSQL pg_trgm 文档</a>：trigram 相似度与 GIN/GiST 索引支持 <code>LIKE/ILIKE</code> 与相似度排序；<code>pg_trgm</code> 为 trusted extension。</li>
+    <li><a href="https://github.com/wubuku/spring-ai-rag/blob/6b546752622270b0e085655a3a0ef298859f722f/docs/hybrid-search-enhancement-plan.md">Spring AI RAG 混合检索规划</a>：按 zhparser/pg_jieba/pg_trgm 可用性分级，pg_trgm 作为中文无分词扩展时的兜底。</li>
+    <li><a href="https://www.tigerdata.com/blog/elasticsearchs-hybrid-search-now-in-postgres-bm25-vector-rrf">Tiger Data：BM25 + Vector + RRF in Postgres</a> 与本地 <code>E:\Program files\llm-master\docs\llm\app\rag_optimization.md</code>：混合检索常用 RRF 融合；同时 <a href="https://ieeexplore.ieee.org/abstract/document/11738423">The Fusion Tax</a> 提醒混合可能带来负收益，因此必须可开关、可调参、可评估对比。</li>
+    <li>本地环境实测：PostgreSQL 18.4 已装 <code>vector</code>、<code>uuid-ossp</code>；<code>pg_trgm</code> 1.6 可用但未安装；无 <code>zhparser</code>/<code>pg_jieba</code>/<code>pgroonga</code>。内置 <code>to_tsvector('simple', …)</code> 将连续中文切成整段短语；<code>word_similarity('SLA', 文档)=1.0</code>、<code>word_similarity('服务等级协议', 文档)=0.7143</code>，但 <code>word_similarity('封装', 'Java三大特性封装继承多态')=0.0</code>，故采用应用侧切词 + <code>ILIKE</code> 词覆盖。</li>
+  </ul>
+
+  <h3>触发条件与兼容</h3>
+  <ul>
+    <li><strong>新逻辑生效条件</strong>：知识库 <code>hybridEnabled=true</code>（默认），或召回测试/评估单次覆盖为 true；关闭时完全走现纯向量路径。</li>
+    <li><strong>旧行为保留</strong>：纯向量模式永久保留；Query 改写/Multi-Query、目录兜底、评估指标公式不变；历史评估运行 <code>hybridEnabled=false</code>。</li>
+    <li><strong>回滚方式</strong>：设置页关闭混合开关即可立即回退纯向量；代码层可回退 V31 之后版本（V31 仅新增列/可选索引，向后兼容）。</li>
+  </ul>
+</section>
+
+<!-- 三、范围 -->
+<section>
+  <h2>三、范围</h2>
+
+  <h3>包含</h3>
+  <ul>
+    <li>后端数据与配置：V31 迁移、<code>KnowledgeBase</code>/<code>KnowledgeBaseSettings</code>/DTO、<code>rag_eval_run</code> 混合配置列与评估快照。</li>
+    <li>关键词召回：<code>KeywordTermExtractor</code>、<code>KeywordRetriever</code> SPI、<code>PostgresKeywordRetriever</code>（<code>JdbcTemplate</code> 参数化 SQL）、<code>NoopKeywordRetriever</code>。</li>
+    <li>混合编排：<code>RetrievalRequest/Result/Hit</code> 扩展、<code>VectorCandidateRetriever</code> 候选 topK、<code>DefaultRetrievalPipeline</code> 混合融合/回退/与 Query 模式兼容。</li>
+    <li>服务与评估：<code>KnowledgeRetrievalService</code>、<code>RagEvaluationService</code>、相关命令/视图 DTO。</li>
+    <li>前端：<code>KnowledgeStore.vue</code> 设置弹窗与召回测试、<code>RagEvaluationPanel.vue</code> 运行/历史/对比/详情/命中展示、类型与 API。</li>
+    <li>文档与验证：<code>docs/my-chat项目介绍.md</code>、三件套、后端单测、前端构建与页面走查。</li>
+  </ul>
+
+  <h3>明确不包含</h3>
+  <ul>
+    <li>不引入 Elasticsearch / OpenSearch / Meilisearch / Lucene，不安装 zhparser / pg_jieba / pgroonga。</li>
+    <li>不实现严格 BM25/IDF/字段权重、线性分数融合、自动权重学习、同义词/停用词 UI 配置。</li>
+    <li>不做 Rerank 模型、父子块检索、HyDE、Context 压缩、关键词高亮。</li>
+    <li>不改文档上传/切分/入库流程，不新增路由或顶栏按钮，不改权限/多租户。</li>
+    <li>不修改 V1–V30 已发布迁移；不改既有 Query 改写/Multi-Query 默认行为与评估指标公式。</li>
+  </ul>
+
+  <h3>涉及模块</h3>
+  <table>
+    <thead><tr><th>模块 / 文件</th><th>改动性质</th><th>说明</th></tr></thead>
+    <tbody>
+      <tr><td><code>my-chat-server/src/main/resources/db/migration/V31__rag_hybrid_search.sql</code>、<code>V32__rag_hybrid_eval_fallback.sql</code></td><td>新增</td><td>配置列、约束、可选 pg_trgm/kb_id 索引；默认权重 0.5/0.5 与评估关键词回退字段</td></tr>
+      <tr><td><code>my-chat-server/src/main/java/com/mychat/entity/po/KnowledgeBase.java</code>、<code>KnowledgeBaseSettings.java</code>、<code>RagEvalRun.java</code></td><td>修改</td><td>混合字段、默认值/校验/规范化</td></tr>
+      <tr><td><code>my-chat-server/src/main/java/com/mychat/service/knowledge/api/</code>（RetrievalRequest/Result/Hit、RetrieveTestCommand/Response、UpdateKnowledgeBaseCommand、KnowledgeBaseView、StartRagEvalRunCommand、RagEvalRunSummaryView、<code>spi/KeywordRetriever.java</code>）</td><td>修改/新增</td><td>契约增量扩展与关键词 SPI</td></tr>
+      <tr><td><code>my-chat-server/src/main/java/com/mychat/service/knowledge/impl/</code>（<code>KeywordTermExtractor</code>、<code>PostgresKeywordRetriever</code>、<code>NoopKeywordRetriever</code>、<code>DefaultRetrievalPipeline</code>、<code>VectorCandidateRetriever</code>、<code>KnowledgeBaseServiceImpl</code>、<code>KnowledgeFacadeImpl</code>）</td><td>修改/新增</td><td>关键词召回与混合融合编排</td></tr>
+      <tr><td><code>my-chat-server/src/main/java/com/mychat/service/knowledge/KnowledgeRetrievalService.java</code>、<code>eval/RagEvaluationService.java</code></td><td>修改</td><td>配置解析/覆盖、聊天接入、评估快照与执行</td></tr>
+      <tr><td><code>my-chat-vue3/src/types/knowledgeStore/types.ts</code>、<code>evaluation.ts</code>、<code>src/api/knowledge.ts</code>、<code>knowledgeEval.ts</code></td><td>修改</td><td>混合字段与命中字段透传</td></tr>
+      <tr><td><code>my-chat-vue3/src/views/knowledgeStore/KnowledgeStore.vue</code>、<code>components/RagEvaluationPanel.vue</code></td><td>修改</td><td>设置/召回测试/评估展示</td></tr>
+      <tr><td><code>docs/my-chat项目介绍.md</code></td><td>修改</td><td>混合检索机制与配置说明</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<!-- 四、用户故事与验收标准 -->
+<section>
+  <h2>四、用户故事与验收标准</h2>
+
+  <div class="story">
+    <h3>故事 1：管理员配置并默认启用混合检索</h3>
+    <p><strong>作为</strong>个人知识库管理员（当前系统无登录态/角色差异，知识库管理页使用者即管理员），<strong>我想要</strong>在知识库设置里开启/关闭混合检索并调节融合参数，<strong>以便</strong>按知识库内容特点控制精确关键词匹配与语义召回的平衡。</p>
+    <p><strong>核心场景：</strong>选择知识库 → 打开设置 → 确认默认开启混合 → 调整融合方式/权重/候选 topK/最低匹配 → 保存 → 重新打开设置与调用 <code>/ai/knowledge-base/list</code>，配置一致；聊天检索自动使用该配置。</p>
+    <p><strong>异常场景：</strong>融合方式非法、权重超出 0–1 或两者都为 0、k/候选 topK/最低匹配越界，接口返回 400 且不写库；数据库 CHECK 不应被大小写/空白融合值触发 500；关闭混合后仍可保存其他设置。</p>
+    <p><strong>输入/输出：</strong>输入为知识库设置表单字段（8 个混合字段 + 既有字段）；输出为知识库更新响应与列表回读字段；聊天引用/上下文结构保持兼容。</p>
+    <p><strong>权限与交互：</strong>与现有知识库管理页相同，仅管理员入口可修改；无新增路由/顶栏按钮。</p>
+    <table>
+      <thead><tr><th style="width:62%">验收标准（给定…当…则…）</th><th>判定方式</th></tr></thead>
+      <tbody>
+        <tr><td>给定新旧知识库，当应用 V31 后读取设置，则默认 <code>hybridEnabled=true</code>、融合 <code>weighted_rrf</code>、权重 0.5/0.5、k=60、候选 topK 10/10、最低匹配 0.2；历史评估运行 <code>hybridEnabled=false</code></td><td>迁移日志 + API <code>list</code> + 单测</td></tr>
+        <tr><td>给定设置弹窗，当保存合法的混合配置并重新打开，则所有字段回显与保存一致</td><td>页面操作 + API 响应</td></tr>
+        <tr><td>给定非法融合/越界参数，当提交更新，则返回 400 且知识库配置未被修改</td><td>API 调用 + <code>KnowledgeBaseSettingsTest</code>/<code>KnowledgeBaseServiceImplTest</code></td></tr>
+        <tr><td>给定 <code>hybridEnabled=false</code>，当执行检索，则不调用关键词路、不执行关键词 SQL，结果与纯向量路径一致</td><td>既有流水线/服务测试 + mock 未调用断言</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="story">
+    <h3>故事 2：召回测试与评估对比纯向量与混合检索</h3>
+    <p><strong>作为</strong>知识库配置者/评估者，<strong>我想要</strong>在召回测试和评估看板临时覆盖混合参数并看到命中来源、双路分与融合分，<strong>以便</strong>验证混合是否真的提升精确关键词召回，并决定是否保留配置。</p>
+    <p><strong>核心场景：</strong>召回测试输入含 <code>SLA</code>、编号或中文短词的问题 → 开启混合 → 命中列表出现来源徽标（向量/关键词/双路）、向量分/关键词分/融合分；评估看板以纯向量与混合分别运行同一评估集 → 历史/对比显示不同配置与指标。</p>
+    <p><strong>异常场景：</strong>关键词路无命中（正常空结果，不标回退）、关键词 SQL 异常（回退纯向量并显示 <code>keywordFallback</code> 警告）、Query 改写/Multi-Query 与混合同时开启、空查询、非法覆盖参数、1280 宽度下控件换行/弹层不遮挡。</p>
+    <p><strong>输入/输出：</strong>召回测试输入 <code>kbId</code>、<code>query</code> 及 topK/阈值/Query 模式/混合覆盖字段；输出含生效配置、`effectiveQueries`、`rewriteFallback`、`keywordFallback`、`retrievalChannels` 与带双路分/来源的 `hits`。评估启动入参增加同名字段，运行详情返回配置快照与单题命中快照。</p>
+    <p><strong>与现有功能交互：</strong>Query 改写/Multi-Query 先生效，混合对每个有效查询双路检索后统一融合；评估指标公式不变；聊天 <code>retrieve_kb</code> 自动读取知识库配置且引用字段向后兼容。</p>
+    <table>
+      <thead><tr><th style="width:62%">验收标准（给定…当…则…）</th><th>判定方式</th></tr></thead>
+      <tbody>
+        <tr><td>给定包含精确缩写/编号/中文短词的文档，当混合开启测试该 query，则命中中有关键词/双路来源，且 <code>keywordScore&gt;0</code>、<code>fusionScore</code> 已计算</td><td>召回测试页面 + API 响应 + 关键词/流水线单测</td></tr>
+        <tr><td>给定同一 query 与候选集，当切换 <code>weighted_rrf</code>/<code>rrf</code> 或调整权重，则排序与 <code>fusionScore</code> 按公式变化；同一 chunk 只保留一次且 <code>retrievalSources</code> 合并</td><td><code>DefaultRetrievalPipelineTest</code> + API 参数对比</td></tr>
+        <tr><td>给定关键词路抛出异常，当开启混合检索，则返回向量结果、<code>keywordFallback=true</code>、<code>retrievalChannels=["vector"]</code> 且有 warn 日志，不向用户抛错</td><td>流水线单测 + 日志/页面警告观察</td></tr>
+        <tr><td>给定混合开启 + Query 改写/Multi-Query，则每个有效查询执行双路检索并统一融合，<code>effectiveQueries</code>/<code>rewriteFallback</code> 语义不变</td><td>组合单测 + 评估 API 检查</td></tr>
+        <tr><td>给定评估看板，当分别以纯向量与混合运行并对比，则历史/详情展示混合配置与命中来源，对比指标可区分两模式</td><td>评估页面 + <code>RagEvaluationServiceTest</code></td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="story">
+    <h3>故事 3：混合检索的可靠降级与兼容</h3>
+    <p><strong>作为</strong>系统使用者，<strong>我想要</strong>在关键词索引/查询不可用或关闭混合时仍能稳定检索，<strong>以便</strong>混合检索不成为新的故障点。</p>
+    <p><strong>核心场景：</strong>生产库未安装 <code>pg_trgm</code> 时 V31 迁移仍成功，关键词路用 <code>ILIKE</code> 正常返回；关键词 SQL 异常时自动回退向量路；老知识库/老评估运行/旧接口调用方保持兼容。</p>
+    <p><strong>异常场景：</strong>pg_trgm 不可用、关键词表为空、文档被删除/重索引、历史评估运行缺少混合列默认值、旧请求未传混合字段时知识库默认开启混合。</p>
+    <p><strong>非功能约束：</strong>不新增外部服务/依赖；关键词查询受 <code>kb_id</code> 限制；候选 topK/k/最低匹配可调；日志不打印完整用户问题与密钥。</p>
+    <table>
+      <thead><tr><th style="width:62%">验收标准（给定…当…则…）</th><th>判定方式</th></tr></thead>
+      <tbody>
+        <tr><td>给定 <code>pg_trgm</code> 不可用，当执行 V31，则迁移成功、关键词路仍可用（无索引），日志有 notice</td><td>迁移降级测试/检查迁移 SQL 与日志</td></tr>
+        <tr><td>给定旧评估运行 <code>hybridEnabled=false</code> 或空值，当读取历史/详情/执行兼容路径，则不报错且按纯向量展示</td><td>评估单测 + API 查询历史</td></tr>
+        <tr><td>给定旧 API 请求未传混合字段，当调用召回测试/评估，则按知识库默认配置执行并在响应回显生效配置</td><td>服务单测 + API 调用</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<!-- 五、风险与依赖 -->
+<section>
+  <h2>五、风险与依赖</h2>
+  <table>
+    <thead><tr><th>项</th><th>说明</th><th>应对</th></tr></thead>
+    <tbody>
+      <tr><td>风险</td><td>关键词路使用应用侧切词 + <code>ILIKE</code> 词覆盖，非严格 BM25/IDF；中文短词/同义词召回有限，泛词可能误命中</td><td>通过 <code>keywordMinMatch</code>、权重、总开关与评估对比控制；<code>KeywordRetriever</code> SPI 预留未来替换 BM25/zhparser/外部引擎</td></tr>
+      <tr><td>风险</td><td>pg_trgm 对 2 字 CJK 的 <code>ILIKE</code> 可能无法有效走 GIN 索引，退化为 <code>kb_id</code> 范围扫描</td><td>建 <code>idx_document_chunk_kb_id</code>；当前数据量小可接受；后续按需引入专业中文分词/搜索</td></tr>
+      <tr><td>风险</td><td>生产数据库未安装 <code>pg_trgm</code> 或版本较旧</td><td>V31 DO 块尝试安装失败只 notice、不建索引但功能可用；实施前检查 <code>pg_available_extensions</code></td></tr>
+      <tr><td>风险</td><td>混合默认开启改变既有结果/增加延迟；Query 改写/Multi-Query × 双路会放大调用次数</td><td>默认权重 0.5/0.5 保守；可一键关闭；候选 topK/k 可调；评估看板可对比后回滚；日志记录通道/候选数</td></tr>
+      <tr><td>风险</td><td>混合后 <code>score</code> 语义与旧纯向量不同；外部消费者可能按纯余弦解读</td><td>新增 <code>vectorScore</code>/<code>keywordScore</code>/<code>retrievalSources</code> 明确来源；<code>score</code> 保留兼容语义；评估仍按 <code>chunkId</code> 排序；聊天引用字段兼容</td></tr>
+      <tr><td>风险</td><td>前端设置/召回/评估页控件增多，1280 宽度可能拥挤</td><td>召回/评估采用开关 + 「混合参数」弹层/内联行并 <code>flex-wrap</code>，原型先对齐；设置弹窗分组展示</td></tr>
+      <tr><td>依赖</td><td>PostgreSQL + pgvector + <code>document_chunk</code>/<code>document_meta</code> + <code>JdbcTemplate</code>；Flyway V31 执行权限</td><td>沿用现有技术栈；不改 V1–V30；本地已验证 PG 18.4 与 pg_trgm 可用</td></tr>
+      <tr><td>依赖</td><td>现有 Query 改写/Multi-Query（V29）、评估链路（V27/V28/V30）与纯向量检索</td><td>流水线/服务/评估按步骤显式兼容；组合回归测试覆盖</td></tr>
+      <tr><td>未验证</td><td>默认 0.5/0.5、k=60、候选 10/10、最低匹配 0.2 未在真实语料验证收益</td><td>实施后通过评估看板对比纯向量/混合并按数据调参；保留开关</td></tr>
+      <tr><td>未验证</td><td>生产环境 pg_trgm 可用性</td><td>迁移降级；实施前检查生产库扩展</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<!-- 六、未确认假设 -->
+<section>
+  <h2>六、未确认假设与实施前检查</h2>
+  <p>需求范围、默认开启策略、完整可调配置与验收口径已由用户确认；以下为实施前后需要实测验证的假设，不阻塞进入实施：</p>
+  <table>
+    <thead><tr><th>字段</th><th>采用的假设</th><th>影响面</th></tr></thead>
+    <tbody>
+      <tr><td>生产 PostgreSQL 扩展</td><td>生产库可缺失 pg_trgm；缺失时 V31 跳过索引并降级</td><td>关键词查询仍正确但性能退化；实施前检查生产 <code>pg_available_extensions</code></td></tr>
+      <tr><td>默认混合参数</td><td>0.5/0.5、k=60、候选 topK 10/10、最低匹配 0.2 作为初始值</td><td>混合排序与召回效果；实施后通过评估看板调参</td></tr>
+      <tr><td>真实语料收益</td><td>混合对精确缩写/编号/中文短词有明显收益且不显著损害语义召回</td><td>评估指标对比；若不达预期可关闭开关或调整权重</td></tr>
+      <tr><td>中文切词质量</td><td>ASCII 词 + CJK bigram + 最小停用词表足以支撑当前个人知识库语料</td><td>短词召回与误命中率；后续可替换 <code>KeywordRetriever</code> 实现</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<!-- 附录 -->
+<section>
+  <h2>附录：澄清记录</h2>
+  <table>
+    <thead><tr><th>轮次</th><th>问题</th><th>用户回答</th></tr></thead>
+    <tbody>
+      <tr>
+        <td>1</td>
+        <td>混合检索的关键词侧实现路线选哪条？</td>
+        <td>复用 PostgreSQL（必要时启用 PG 扩展，Phase 3 先检查本机可用扩展并预留降级方案）</td>
+      </tr>
+      <tr>
+        <td>1</td>
+        <td>混合检索的开关、默认状态与配置位置怎么定？</td>
+        <td>按知识库配置 + 默认开启（召回测试/评估默认读取库配置并可单次覆盖）</td>
+      </tr>
+      <tr>
+        <td>1</td>
+        <td>可调配置项范围与目标/验收按哪个口径？</td>
+        <td>完整可调 + 检索侧验收（设置/召回测试/评估/聊天检索；角色按个人知识库管理员；不做 Rerank、父子块、入库切分改造、新路由或外部服务）</td>
+      </tr>
+      <tr>
+        <td>2</td>
+        <td>范围声明是否可以进入三件套产出？</td>
+        <td>确认，按此产出三件套（plan.md、requirements.html、prototype.html），不立即改业务代码</td>
+      </tr>
+    </tbody>
+  </table>
+</section>
+
+<footer>
+  本文档由需求规范化流程产出，与 <code>plan.md</code> 同源；两者范围不一致时以本文件为准并回改 plan.md。
+</footer>
+
+</main>
+</body>
+</html>

@@ -13,11 +13,61 @@
         <span class="control-label">相似度阈值</span>
         <el-input-number v-model="runThreshold" :min="0" :max="1" :step="0.05" :precision="2"
           size="small" />
+        <span class="control-label">查询优化</span>
+        <el-select v-model="runQueryMode" size="small" style="width: 130px">
+          <el-option label="关闭" value="off" />
+          <el-option label="Query 改写" value="rewrite" />
+          <el-option label="Multi-Query" value="multi_query" />
+        </el-select>
+        <template v-if="runQueryMode === 'multi_query'">
+          <span class="control-label">变体数</span>
+          <el-input-number v-model="runMultiQueryCount" :min="1" :max="5" size="small" />
+        </template>
+        <span class="control-label">混合检索</span>
+        <el-switch v-model="runHybridEnabled" size="small" />
+        <el-button v-if="runHybridEnabled" link type="primary" size="small"
+          @click="runShowHybridParams = !runShowHybridParams">
+          {{ runShowHybridParams ? '收起混合参数' : '混合参数' }}
+        </el-button>
+        <span class="rerank-inline">
+          <span class="control-label">精排</span>
+          <el-switch v-model="runRerankEnabled" size="small" />
+          <template v-if="runRerankEnabled">
+            <span class="control-label">候选池</span>
+            <el-input-number v-model="runRerankCandidateTopK" :min="1" :max="50" size="small" />
+            <span class="control-label">阈值</span>
+            <el-input-number v-model="runRerankScoreThreshold" :min="0" :max="1" :step="0.05"
+              :precision="2" size="small" />
+          </template>
+        </span>
         <el-button type="primary" :loading="starting" :disabled="isRunning || cases.length === 0"
           @click="startRun">
           运行评估
         </el-button>
       </div>
+    </div>
+
+    <div v-if="runHybridEnabled && runShowHybridParams" class="hybrid-params">
+      <span class="control-label">融合方式</span>
+      <el-select v-model="runHybridFusion" size="small" style="width: 140px">
+        <el-option label="加权 RRF" value="weighted_rrf" />
+        <el-option label="标准 RRF" value="rrf" />
+      </el-select>
+      <span class="control-label">向量权重</span>
+      <el-input-number v-model="runHybridVectorWeight" :min="0" :max="1" :step="0.05"
+        :precision="2" size="small" />
+      <span class="control-label">关键词权重</span>
+      <el-input-number v-model="runHybridKeywordWeight" :min="0" :max="1" :step="0.05"
+        :precision="2" size="small" />
+      <span class="control-label">RRF k</span>
+      <el-input-number v-model="runHybridRrfK" :min="1" :max="100" size="small" />
+      <span class="control-label">向量候选</span>
+      <el-input-number v-model="runHybridVectorTopK" :min="1" :max="50" size="small" />
+      <span class="control-label">关键词候选</span>
+      <el-input-number v-model="runHybridKeywordTopK" :min="1" :max="50" size="small" />
+      <span class="control-label">最低匹配</span>
+      <el-input-number v-model="runHybridKeywordMinMatch" :min="0" :max="1" :step="0.05"
+        :precision="2" size="small" />
     </div>
 
     <el-alert v-if="activeRun" type="warning" :closable="false" show-icon class="run-alert"
@@ -133,8 +183,25 @@
             <el-tag size="small" :type="statusType(row.status)">{{ row.status }}</el-tag>
           </template>
         </el-table-column>
-        <el-table-column label="参数" width="130">
-          <template #default="{ row }">topK {{ row.topK }} / 阈值 {{ row.similarityThreshold }}</template>
+        <el-table-column label="参数" width="170">
+          <template #default="{ row }">
+            <div>topK {{ row.topK }} / 阈值 {{ row.similarityThreshold }}</div>
+            <div class="param-mode">
+              {{ queryModeLabel(row.queryMode) }}
+              <span v-if="row.queryMode === 'multi_query'"> · 变体 {{ row.multiQueryCount ?? 3 }}</span>
+            </div>
+            <div class="param-mode">{{ hybridSummary(row) }}</div>
+            <div v-if="(row.queryFallbackCount ?? 0) > 0" class="param-fallback">
+              改写回退 {{ row.queryFallbackCount }} 题
+            </div>
+            <div v-if="(row.keywordFallbackCount ?? 0) > 0" class="param-fallback">
+              关键词回退 {{ row.keywordFallbackCount }} 题
+            </div>
+            <div class="param-mode">{{ rerankSummary(row) }}</div>
+            <div v-if="(row.rerankFallbackCount ?? 0) > 0" class="param-fallback">
+              精排回退 {{ row.rerankFallbackCount }} 题
+            </div>
+          </template>
         </el-table-column>
         <el-table-column prop="caseCount" label="用例数" width="68" />
         <el-table-column label="Recall@K" width="86">
@@ -228,6 +295,30 @@
           <div class="snapshot-box">
             <div><span>知识库</span>{{ currentRun.configSnapshot.kbName ?? currentRun.run.kbId }}</div>
             <div><span>参数</span>topK {{ currentRun.run.topK }} / 阈值 {{ currentRun.run.similarityThreshold }}</div>
+            <div><span>查询优化</span>{{ queryModeLabel(currentRun.run.queryMode) }}
+              <template v-if="currentRun.run.queryMode === 'multi_query'">
+                · 变体数 {{ currentRun.run.multiQueryCount ?? 3 }}
+              </template>
+              <el-tag v-if="(currentRun.run.queryFallbackCount ?? 0) > 0" type="warning" size="small"
+                class="fallback-tag">改写回退 {{ currentRun.run.queryFallbackCount }} 题</el-tag>
+              <el-tag v-if="(currentRun.run.keywordFallbackCount ?? 0) > 0" type="warning" size="small"
+                class="fallback-tag">关键词回退 {{ currentRun.run.keywordFallbackCount }} 题</el-tag>
+            </div>
+            <div><span>混合检索</span>{{ hybridSummary(currentRun.run) }}
+              <template v-if="currentRun.run.hybridEnabled">
+                · k={{ currentRun.run.hybridRrfK ?? 60 }}
+                · 候选 {{ currentRun.run.hybridVectorTopK ?? 10 }}/{{ currentRun.run.hybridKeywordTopK ?? 10 }}
+                · 最低匹配 {{ currentRun.run.hybridKeywordMinMatch ?? 0.2 }}
+              </template>
+            </div>
+            <div><span>精排（Rerank）</span>{{ rerankSummary(currentRun.run) }}
+              <template v-if="currentRun.run.rerankEnabled">
+                · 模型 {{ currentRun.run.rerankModel || 'qwen3-rerank' }}
+                · 阈值 {{ currentRun.run.rerankScoreThreshold ?? 0 }}
+              </template>
+              <el-tag v-if="(currentRun.run.rerankFallbackCount ?? 0) > 0" type="warning" size="small"
+                class="fallback-tag">精排回退 {{ currentRun.run.rerankFallbackCount }} 题</el-tag>
+            </div>
             <div><span>策略</span>{{ currentRun.run.strategyId || 'vector' }} · scope={{ currentRun.configSnapshot.scope || 'vector' }}</div>
             <div><span>指标版本</span>{{ currentRun.run.metricVersion || 'rag-eval-v1' }} · 用例 {{ currentRun.run.caseCount }}</div>
           </div>
@@ -250,12 +341,29 @@
                       {{ row.matchedChunkIds.includes(chunk.chunkId) ? '（命中）' : '（遗漏）' }}
                     </el-tag>
                   </div>
+                  <div class="expected-row">
+                    <span class="control-label">实际检索查询：</span>
+                    <el-tag v-if="row.rewriteFallback" size="small" type="warning">改写失败已回退</el-tag>
+                    <el-tag v-if="row.keywordFallback" size="small" type="warning">关键词失败已回退</el-tag>
+                    <el-tag v-if="row.rerankFallback" size="small" type="warning">精排失败已回退</el-tag>
+                    <el-tag v-for="(q, qIdx) in (row.effectiveQueries ?? [])" :key="qIdx" size="small" type="info">
+                      {{ q }}
+                    </el-tag>
+                  </div>
                   <div v-if="row.hits.length === 0" class="empty-tip">无命中片段</div>
                   <div v-for="(hit, idx) in row.hits" :key="hit.chunkId || idx" class="hit-card">
                     <div class="hit-head">
                       <el-tag size="small">#{{ hit.rank ?? idx + 1 }}</el-tag>
+                      <el-tag v-for="src in (hit.retrievalSources ?? [])" :key="src" size="small"
+                        :type="src === 'keyword' ? 'warning' : 'info'">
+                        {{ channelLabel(src) }}
+                      </el-tag>
                       <span class="hit-file">{{ hit.filename || hit.documentId || '未知文件' }}</span>
                       <span class="hit-score">score {{ formatMetric(hit.score) }}</span>
+                      <span v-if="hit.vectorScore != null" class="hit-score">向量 {{ formatMetric(hit.vectorScore) }}</span>
+                      <span v-if="hit.keywordScore != null" class="hit-score">关键词 {{ formatMetric(hit.keywordScore) }}</span>
+                      <span v-if="hit.fusionScore != null" class="hit-score">融合 {{ formatMetric(hit.fusionScore) }}</span>
+                      <span v-if="hit.rerankScore != null" class="hit-score">精排 {{ formatMetric(hit.rerankScore) }}</span>
                       <el-button v-if="(hit.text || '').length > 120" link type="primary" size="small"
                         @click="toggleResultHit(row.id, idx)">
                         {{ isResultHitExpanded(row.id, idx) ? '收起' : '展开' }}
@@ -322,6 +430,20 @@ const runs = ref<RagEvalRunSummary[]>([])
 const runsLoading = ref(false)
 const runTopK = ref(5)
 const runThreshold = ref(0.5)
+const runQueryMode = ref('rewrite')
+const runMultiQueryCount = ref(3)
+const runHybridEnabled = ref(true)
+const runHybridFusion = ref('weighted_rrf')
+const runHybridVectorWeight = ref(0.5)
+const runHybridKeywordWeight = ref(0.5)
+const runHybridRrfK = ref(60)
+const runHybridVectorTopK = ref(10)
+const runHybridKeywordTopK = ref(10)
+const runHybridKeywordMinMatch = ref(0.2)
+const runShowHybridParams = ref(false)
+const runRerankEnabled = ref(false)
+const runRerankCandidateTopK = ref(20)
+const runRerankScoreThreshold = ref(0)
 const starting = ref(false)
 const exporting = ref(false)
 const importing = ref(false)
@@ -408,7 +530,42 @@ function formatTime(value: string | null | undefined) {
 
 /** 运行对比标题：用时间/参数标识运行，避免只有不可辨认的短 ID。 */
 function runLabel(run: RagEvalRunSummary) {
-  return `${formatTime(run.createdAt)} · topK ${run.topK} / 阈值 ${run.similarityThreshold}`
+  const mode = queryModeLabel(run.queryMode)
+  const count = run.queryMode === 'multi_query' ? `(${run.multiQueryCount ?? 3})` : ''
+  const fallback = (run.queryFallbackCount ?? 0) > 0 ? ` · 回退 ${run.queryFallbackCount}` : ''
+  const keywordFallback = (run.keywordFallbackCount ?? 0) > 0
+    ? ` · 关键词回退 ${run.keywordFallbackCount}` : ''
+  const rerank = (run.rerankFallbackCount ?? 0) > 0 ? ` · 精排回退 ${run.rerankFallbackCount}` : ''
+  return `${formatTime(run.createdAt)} · topK ${run.topK} / 阈值 ${run.similarityThreshold} · ${mode}${count} · ${hybridSummary(run)} · ${rerankSummary(run)}${fallback}${keywordFallback}${rerank}`
+}
+
+/** 精排配置摘要。 */
+function rerankSummary(run: RagEvalRunSummary) {
+  if (!run.rerankEnabled) return '无精排'
+  return `Rerank(候选 ${run.rerankCandidateTopK ?? 20}/阈值 ${run.rerankScoreThreshold ?? 0})`
+}
+
+/** 混合检索配置摘要。 */
+function hybridSummary(run: RagEvalRunSummary) {
+  if (!run.hybridEnabled) return '纯向量'
+  const fusion = run.hybridFusion === 'rrf' ? '标准 RRF' : '加权 RRF'
+  const vectorWeight = run.hybridVectorWeight ?? 0.5
+  const keywordWeight = run.hybridKeywordWeight ?? 0.5
+  return `混合(${fusion} ${vectorWeight}/${keywordWeight})`
+}
+
+/** 检索通道标签。 */
+function channelLabel(value: string) {
+  if (value === 'vector') return '向量'
+  if (value === 'keyword') return '关键词'
+  return value
+}
+
+/** 查询优化模式中文标签。 */
+function queryModeLabel(mode: string | null | undefined) {
+  if (mode === 'multi_query') return 'Multi-Query'
+  if (mode === 'rewrite') return 'Query 改写'
+  return '关闭'
 }
 
 /** 重置评估面板状态（切换知识库时）。 */
@@ -422,8 +579,27 @@ function resetPanel() {
   viewingRunId.value = ''
   detailDrawerOpen.value = false
   caseDialogOpen.value = false
+  syncRunDefaults()
+}
+
+/** 将知识库设置同步为评估运行默认值（保存设置后也会刷新，避免旧默认覆盖新配置）。 */
+function syncRunDefaults() {
   runTopK.value = props.kb.topK ?? 5
   runThreshold.value = props.kb.similarityThreshold ?? 0.5
+  runQueryMode.value = props.kb.queryMode ?? 'rewrite'
+  runMultiQueryCount.value = props.kb.multiQueryCount ?? 3
+  runHybridEnabled.value = props.kb.hybridEnabled ?? true
+  runHybridFusion.value = props.kb.hybridFusion ?? 'weighted_rrf'
+  runHybridVectorWeight.value = props.kb.hybridVectorWeight ?? 0.5
+  runHybridKeywordWeight.value = props.kb.hybridKeywordWeight ?? 0.5
+  runHybridRrfK.value = props.kb.hybridRrfK ?? 60
+  runHybridVectorTopK.value = props.kb.hybridVectorTopK ?? 10
+  runHybridKeywordTopK.value = props.kb.hybridKeywordTopK ?? 10
+  runHybridKeywordMinMatch.value = props.kb.hybridKeywordMinMatch ?? 0.2
+  runRerankEnabled.value = props.kb.rerankEnabled ?? false
+  runRerankCandidateTopK.value = props.kb.rerankCandidateTopK ?? 20
+  runRerankScoreThreshold.value = props.kb.rerankScoreThreshold ?? 0
+  runShowHybridParams.value = false
 }
 
 /** 加载评估用例。 */
@@ -533,12 +709,29 @@ async function startRun() {
     ElMessage.warning('请先添加评估用例')
     return
   }
+  if (runHybridEnabled.value && runHybridVectorWeight.value + runHybridKeywordWeight.value <= 0) {
+    ElMessage.warning('向量权重与关键词权重不能同时为 0')
+    return
+  }
   starting.value = true
   try {
     await knowledgeEvalApi.startRun({
       kbId: props.kb.id,
       topK: runTopK.value,
       similarityThreshold: runThreshold.value,
+      queryMode: runQueryMode.value,
+      multiQueryCount: runMultiQueryCount.value,
+      hybridEnabled: runHybridEnabled.value,
+      hybridFusion: runHybridFusion.value,
+      hybridVectorWeight: runHybridVectorWeight.value,
+      hybridKeywordWeight: runHybridKeywordWeight.value,
+      hybridRrfK: runHybridRrfK.value,
+      hybridVectorTopK: runHybridVectorTopK.value,
+      hybridKeywordTopK: runHybridKeywordTopK.value,
+      hybridKeywordMinMatch: runHybridKeywordMinMatch.value,
+      rerankEnabled: runRerankEnabled.value,
+      rerankCandidateTopK: runRerankCandidateTopK.value,
+      rerankScoreThreshold: runRerankScoreThreshold.value,
     })
     currentRun.value = null
     viewingRunId.value = ''
@@ -835,6 +1028,13 @@ async function onJobTerminal(job: AsyncJob) {
 }
 
 watch(() => props.kb.id, () => { loadAll() }, { immediate: true })
+watch(() => [
+  props.kb.topK, props.kb.similarityThreshold, props.kb.queryMode, props.kb.multiQueryCount,
+  props.kb.hybridEnabled, props.kb.hybridFusion, props.kb.hybridVectorWeight,
+  props.kb.hybridKeywordWeight, props.kb.hybridRrfK, props.kb.hybridVectorTopK,
+  props.kb.hybridKeywordTopK, props.kb.hybridKeywordMinMatch,
+  props.kb.rerankEnabled, props.kb.rerankCandidateTopK, props.kb.rerankScoreThreshold,
+], () => { syncRunDefaults() })
 unsubscribeJob = notifyStore.onJobTerminal(onJobTerminal)
 
 onUnmounted(() => {
@@ -884,6 +1084,42 @@ onUnmounted(() => {
 .control-label {
   font-size: 13px;
   color: #606266;
+}
+
+.rerank-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: nowrap;
+}
+
+.hybrid-params {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border: 1px solid #ebeef5;
+  border-radius: 6px;
+  background: #fafafa;
+  font-size: 12px;
+  color: #606266;
+}
+
+.param-mode {
+  font-size: 11px;
+  color: #909399;
+  line-height: 1.4;
+}
+
+.param-fallback {
+  font-size: 11px;
+  color: #e6a23c;
+  line-height: 1.4;
+}
+
+.fallback-tag {
+  margin-left: 6px;
 }
 
 .run-alert {

@@ -32,11 +32,14 @@ public record RoleplayEvaluationVO(
             List<EvidenceVO> evidence) {
     }
 
-    /** 原句证据。 */
+    /** 原句证据；知识接地证据可附 chunkId/filename 与引用校验结果。 */
     public record EvidenceVO(
             Integer messageIndex,
             String role,
             String quote,
-            Boolean verified) {
+            Boolean verified,
+            String chunkId,
+            String filename,
+            Boolean knowledgeVerified) {
     }
 }

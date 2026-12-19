@@ -75,6 +75,60 @@ public class KnowledgeBaseServiceImpl extends ServiceImpl<KnowledgeBaseMapper, K
         if (request.getSimilarityThreshold() != null) {
             kb.setSimilarityThreshold(request.getSimilarityThreshold());
         }
+        if (request.getQueryMode() != null) {
+            kb.setQueryMode(request.getQueryMode());
+        }
+        if (request.getMultiQueryCount() != null) {
+            kb.setMultiQueryCount(request.getMultiQueryCount());
+        }
+        if (request.getHybridEnabled() != null) {
+            kb.setHybridEnabled(request.getHybridEnabled());
+        }
+        if (request.getHybridFusion() != null) {
+            kb.setHybridFusion(request.getHybridFusion());
+        }
+        if (request.getHybridVectorWeight() != null) {
+            kb.setHybridVectorWeight(request.getHybridVectorWeight());
+        }
+        if (request.getHybridKeywordWeight() != null) {
+            kb.setHybridKeywordWeight(request.getHybridKeywordWeight());
+        }
+        if (request.getHybridRrfK() != null) {
+            kb.setHybridRrfK(request.getHybridRrfK());
+        }
+        if (request.getHybridVectorTopK() != null) {
+            kb.setHybridVectorTopK(request.getHybridVectorTopK());
+        }
+        if (request.getHybridKeywordTopK() != null) {
+            kb.setHybridKeywordTopK(request.getHybridKeywordTopK());
+        }
+        if (request.getHybridKeywordMinMatch() != null) {
+            kb.setHybridKeywordMinMatch(request.getHybridKeywordMinMatch());
+        }
+        if (request.getRerankEnabled() != null) {
+            kb.setRerankEnabled(request.getRerankEnabled());
+        }
+        if (request.getRerankCandidateTopK() != null) {
+            kb.setRerankCandidateTopK(request.getRerankCandidateTopK());
+        }
+        if (request.getRerankScoreThreshold() != null) {
+            kb.setRerankScoreThreshold(request.getRerankScoreThreshold());
+        }
+        if (request.getParseMode() != null) {
+            kb.setParseMode(request.getParseMode());
+        }
+        if (request.getChunkStrategy() != null) {
+            kb.setChunkStrategy(request.getChunkStrategy());
+        }
+        if (request.getLlmDocumentEnabled() != null) {
+            kb.setLlmDocumentEnabled(request.getLlmDocumentEnabled());
+        }
+        if (request.getLlmChunkMode() != null) {
+            kb.setLlmChunkMode(request.getLlmChunkMode());
+        }
+        if (request.getLlmPrompt() != null) {
+            kb.setLlmPrompt(request.getLlmPrompt());
+        }
         KnowledgeBaseSettings.validate(kb);
         knowledgeBaseMapper.updateById(kb);
         log.info("Updated knowledge base {} chunkSize={} overlap={} topK={} threshold={}",

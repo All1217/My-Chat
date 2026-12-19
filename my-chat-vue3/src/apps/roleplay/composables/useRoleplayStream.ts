@@ -5,10 +5,12 @@ import { streamRoleplay } from '@/apps/roleplay/api/stream'
 import { MessageType } from '@/types/AiModule/enums'
 import type { Message } from '@/types/AiModule/types'
 import type { ChatStreamEvent } from '@/types/AiModule/streamEvents'
+import type { RoleplayCitation } from '@/apps/roleplay/types'
 
 /** 角色扮演对话状态：加载历史、发送、流式归约、停止。 */
 export function useRoleplayStream() {
   const messages = ref<Message[]>([])
+  const citations = ref<RoleplayCitation[]>([])
   const inputText = ref('')
   const isStreaming = ref(false)
   const streamingContent = ref('')
@@ -25,6 +27,7 @@ export function useRoleplayStream() {
         messageType: row.role === 'USER' ? MessageType.USER : MessageType.ASSISTANT,
         text: row.text,
       }))
+      citations.value = []
     } finally {
       loading.value = false
     }
@@ -37,12 +40,20 @@ export function useRoleplayStream() {
     messages.value.push({ messageType: MessageType.USER, text })
     inputText.value = ''
     streamingContent.value = ''
+    citations.value = []
     isStreaming.value = true
 
     stopFn = streamRoleplay(sessionId, text, {
       onEvent: (event: ChatStreamEvent) => {
         if (event.type === 'text_delta' && event.text) {
           streamingContent.value += event.text
+        }
+        // 知识检索引用：复用 step 事件的 args.citations，不新增 NDJSON 协议
+        if (event.type === 'step' && event.name === 'roleplay_knowledge') {
+          const args = event.args as { citations?: RoleplayCitation[] } | undefined
+          if (Array.isArray(args?.citations)) {
+            citations.value = args.citations
+          }
         }
         if (event.type === 'error' && event.message) {
           ElMessage.warning(event.message)
@@ -86,5 +97,5 @@ export function useRoleplayStream() {
     streamingContent.value = ''
   }
 
-  return { messages, inputText, isStreaming, streamingContent, loading, load, send, stop }
+  return { messages, citations, inputText, isStreaming, streamingContent, loading, load, send, stop }
 }

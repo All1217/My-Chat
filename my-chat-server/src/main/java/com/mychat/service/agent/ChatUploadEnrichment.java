@@ -1,6 +1,8 @@
 package com.mychat.service.agent;
 
-import com.mychat.service.document.DocumentTextExtractor;
+import com.mychat.document.DocumentProcessingService;
+import com.mychat.document.api.DocumentProcessingRequest;
+import com.mychat.document.api.DocumentSource;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
@@ -18,18 +20,18 @@ public class ChatUploadEnrichment {
     /** 单文件抽正文上限，超出则截断并标注。 */
     private static final int DOC_CONTENT_MAX_CHARS = 50_000;
 
-    private final DocumentTextExtractor documentTextExtractor;
+    private final DocumentProcessingService documentProcessingService;
     private final ChatUploadStore uploadStore;
 
     /** 兼容既有测试：不落附件存档。 */
-    public ChatUploadEnrichment(DocumentTextExtractor documentTextExtractor) {
-        this(documentTextExtractor, null);
+    public ChatUploadEnrichment(DocumentProcessingService documentProcessingService) {
+        this(documentProcessingService, null);
     }
 
     /** 生产装配：额外注入附件存档。 */
     @org.springframework.beans.factory.annotation.Autowired
-    public ChatUploadEnrichment(DocumentTextExtractor documentTextExtractor, ChatUploadStore uploadStore) {
-        this.documentTextExtractor = documentTextExtractor;
+    public ChatUploadEnrichment(DocumentProcessingService documentProcessingService, ChatUploadStore uploadStore) {
+        this.documentProcessingService = documentProcessingService;
         this.uploadStore = uploadStore;
     }
 
@@ -44,7 +46,7 @@ public class ChatUploadEnrichment {
                 continue;
             }
             try {
-                String text = documentTextExtractor.extractPlainText(file.getInputStream(), filename);
+                String text = extractWithProcessor(file, filename);
                 if (text != null && !text.isBlank()) {
                     if (text.length() > DOC_CONTENT_MAX_CHARS) {
                         text = text.substring(0, DOC_CONTENT_MAX_CHARS) + "\n\n... [内容过长已截断]";
@@ -158,7 +160,7 @@ public class ChatUploadEnrichment {
                 continue;
             }
             try {
-                String text = documentTextExtractor.extractPlainText(file.getInputStream(), filename);
+                String text = extractWithProcessor(file, filename);
                 if (!text.isBlank()) {
                     sb.append("\n--- ").append(filename).append(" ---\n");
                     if (text.length() > DOC_CONTENT_MAX_CHARS) {
@@ -171,6 +173,21 @@ public class ChatUploadEnrichment {
             }
         }
         return sb.toString();
+    }
+
+    /** 格式化文件大小。 */
+    /** 使用文档处理器 chat profile 抽取规范化上下文文本；失败返回空串。 */
+    private String extractWithProcessor(MultipartFile file, String filename) {
+        try {
+            var processed = documentProcessingService.process(new DocumentProcessingRequest(
+                    java.util.UUID.randomUUID().toString(), null,
+                    new DocumentSource(filename, file.getBytes()),
+                    documentProcessingService.chatProfile(), false));
+            return processed.getContextText() == null ? "" : processed.getContextText();
+        } catch (Exception exception) {
+            log.warn("提取文档内容失败: {} ({})", filename, exception.getClass().getSimpleName());
+            return "";
+        }
     }
 
     /** 格式化文件大小。 */

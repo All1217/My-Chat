@@ -19,6 +19,8 @@ import com.mychat.mapper.RagEvalCaseMapper;
 import com.mychat.mapper.RagEvalCaseResultMapper;
 import com.mychat.mapper.RagEvalRunMapper;
 import com.mychat.service.knowledge.api.KnowledgeFacade;
+import com.mychat.config.RerankProperties;
+import com.mychat.service.knowledge.api.RetrievalRequest;
 import com.mychat.service.knowledge.api.RagEvalCaseExportView;
 import com.mychat.service.knowledge.api.RagEvalCaseImportCommand;
 import com.mychat.service.knowledge.api.RagEvalCaseImportItem;
@@ -26,6 +28,7 @@ import com.mychat.service.knowledge.api.RagEvalCaseView;
 import com.mychat.service.knowledge.api.RagEvalExpectedChunk;
 import com.mychat.service.knowledge.api.RagEvalImportResultView;
 import com.mychat.service.knowledge.api.RagEvalRunCompareView;
+import com.mychat.service.knowledge.api.RagEvalRunDetailView;
 import com.mychat.service.knowledge.api.RagEvalRunSummaryView;
 import com.mychat.service.knowledge.api.RetrievalHit;
 import com.mychat.service.knowledge.api.RetrievalResult;
@@ -48,6 +51,7 @@ import java.util.Map;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -101,7 +105,7 @@ class RagEvaluationServiceTest {
         service = new RagEvaluationService(
                 caseMapper, runMapper, resultMapper, knowledgeBaseMapper,
                 documentChunkMapper, documentMetaMapper, knowledgeFacade,
-                asyncJobMapper, asyncJobService, new ObjectMapper());
+                asyncJobMapper, asyncJobService, new ObjectMapper(), new RerankProperties());
         KnowledgeBase kb = new KnowledgeBase();
         kb.setId("kb-1");
         kb.setName("Java 资料");
@@ -255,7 +259,182 @@ class RagEvaluationServiceTest {
         assertEquals(8, snapshot.get("topK"));
         assertEquals(0.3, snapshot.get("similarityThreshold"));
         assertEquals(RagRetrievalMetrics.VERSION, snapshot.get("metricVersion"));
+        assertEquals("rewrite", snapshot.get("queryMode"));
+        assertEquals(3, snapshot.get("multiQueryCount"));
+        assertEquals("rewrite", view.getQueryMode());
+        assertEquals(3, view.getMultiQueryCount());
+        assertEquals(0, view.getQueryFallbackCount());
+        assertEquals(0, view.getKeywordFallbackCount());
         verify(runMapper).update(isNull(), any());
+    }
+
+    /** 启动运行可覆盖知识库默认查询模式与变体数，并写入运行/快照。 */
+    @Test
+    void startRunUsesKbQueryOptionsAndCommandOverride() {
+        KnowledgeBase kb = new KnowledgeBase();
+        kb.setId("kb-1");
+        kb.setName("Java 资料");
+        kb.setTopK(5);
+        kb.setSimilarityThreshold(0.5);
+        kb.setQueryMode("multi_query");
+        kb.setMultiQueryCount(4);
+        when(knowledgeBaseMapper.selectById("kb-1")).thenReturn(kb);
+        when(caseMapper.selectCount(any())).thenReturn(1L);
+        when(runMapper.selectList(any())).thenReturn(List.of());
+        AsyncJobVO job = new AsyncJobVO();
+        job.setId("job-1");
+        when(asyncJobService.submit(eq("rag_eval_run"), anyString(), anyString(), eq("{}")))
+                .thenReturn(job);
+        StartRagEvalRunCommand command = new StartRagEvalRunCommand();
+        command.setKbId("kb-1");
+        command.setQueryMode("off");
+        command.setMultiQueryCount(2);
+
+        RagEvalRunSummaryView view = service.startRun(command);
+
+        assertEquals("off", view.getQueryMode());
+        assertEquals(2, view.getMultiQueryCount());
+        ArgumentCaptor<RagEvalRun> runCaptor = ArgumentCaptor.forClass(RagEvalRun.class);
+        verify(runMapper).insert(runCaptor.capture());
+        assertEquals("off", runCaptor.getValue().getQueryMode());
+        assertEquals(2, runCaptor.getValue().getMultiQueryCount());
+        assertEquals("off", runCaptor.getValue().getConfigSnapshot().get("queryMode"));
+        assertEquals(2, runCaptor.getValue().getConfigSnapshot().get("multiQueryCount"));
+    }
+
+    /** 启动运行默认保存知识库混合配置，并写入运行实体与快照。 */
+    @Test
+    void startRunPersistsKbHybridDefaults() {
+        KnowledgeBase kb = new KnowledgeBase();
+        kb.setId("kb-1");
+        kb.setName("Java 资料");
+        kb.setTopK(5);
+        kb.setSimilarityThreshold(0.5);
+        kb.setHybridEnabled(true);
+        kb.setHybridFusion("rrf");
+        kb.setHybridVectorWeight(0.7);
+        kb.setHybridKeywordWeight(0.3);
+        kb.setHybridRrfK(40);
+        kb.setHybridVectorTopK(12);
+        kb.setHybridKeywordTopK(8);
+        kb.setHybridKeywordMinMatch(0.35);
+        when(knowledgeBaseMapper.selectById("kb-1")).thenReturn(kb);
+        when(caseMapper.selectCount(any())).thenReturn(1L);
+        when(runMapper.selectList(any())).thenReturn(List.of());
+        AsyncJobVO job = new AsyncJobVO();
+        job.setId("job-1");
+        when(asyncJobService.submit(eq("rag_eval_run"), anyString(), anyString(), eq("{}")))
+                .thenReturn(job);
+        StartRagEvalRunCommand command = new StartRagEvalRunCommand();
+        command.setKbId("kb-1");
+
+        RagEvalRunSummaryView view = service.startRun(command);
+
+        assertTrue(view.getHybridEnabled());
+        assertEquals("rrf", view.getHybridFusion());
+        assertEquals(0.7, view.getHybridVectorWeight(), 1e-9);
+        assertEquals(0.3, view.getHybridKeywordWeight(), 1e-9);
+        assertEquals(40, view.getHybridRrfK());
+        assertEquals(12, view.getHybridVectorTopK());
+        assertEquals(8, view.getHybridKeywordTopK());
+        assertEquals(0.35, view.getHybridKeywordMinMatch(), 1e-9);
+        ArgumentCaptor<RagEvalRun> runCaptor = ArgumentCaptor.forClass(RagEvalRun.class);
+        verify(runMapper).insert(runCaptor.capture());
+        RagEvalRun run = runCaptor.getValue();
+        assertTrue(run.getHybridEnabled());
+        assertEquals("rrf", run.getHybridFusion());
+        Map<String, Object> snapshot = run.getConfigSnapshot();
+        assertEquals(true, snapshot.get("hybridEnabled"));
+        assertEquals("rrf", snapshot.get("hybridFusion"));
+        assertEquals(0.7, snapshot.get("hybridVectorWeight"));
+        assertEquals(40, snapshot.get("hybridRrfK"));
+        assertEquals(0.35, snapshot.get("hybridKeywordMinMatch"));
+    }
+
+    /** 启动运行保存精排配置与模型快照；未启用时不记录模型名。 */
+    @Test
+    void startRunPersistsRerankOptions() {
+        KnowledgeBase kb = new KnowledgeBase();
+        kb.setId("kb-1");
+        kb.setName("Java 资料");
+        kb.setTopK(5);
+        kb.setSimilarityThreshold(0.5);
+        kb.setRerankEnabled(true);
+        kb.setRerankCandidateTopK(25);
+        kb.setRerankScoreThreshold(0.3);
+        when(knowledgeBaseMapper.selectById("kb-1")).thenReturn(kb);
+        when(caseMapper.selectCount(any())).thenReturn(1L);
+        when(runMapper.selectList(any())).thenReturn(List.of());
+        AsyncJobVO job = new AsyncJobVO();
+        job.setId("job-1");
+        when(asyncJobService.submit(eq("rag_eval_run"), anyString(), anyString(), eq("{}")))
+                .thenReturn(job);
+        StartRagEvalRunCommand command = new StartRagEvalRunCommand();
+        command.setKbId("kb-1");
+
+        RagEvalRunSummaryView view = service.startRun(command);
+
+        assertTrue(view.getRerankEnabled());
+        assertEquals(25, view.getRerankCandidateTopK());
+        assertEquals(0.3, view.getRerankScoreThreshold(), 1e-9);
+        assertEquals("qwen3-rerank", view.getRerankModel());
+        assertEquals(0, view.getRerankFallbackCount());
+        ArgumentCaptor<RagEvalRun> runCaptor = ArgumentCaptor.forClass(RagEvalRun.class);
+        verify(runMapper).insert(runCaptor.capture());
+        RagEvalRun run = runCaptor.getValue();
+        assertTrue(run.getRerankEnabled());
+        assertEquals(25, run.getRerankCandidateTopK());
+        assertEquals("qwen3-rerank", run.getRerankModel());
+        assertEquals(true, run.getConfigSnapshot().get("rerankEnabled"));
+        assertEquals(25, run.getConfigSnapshot().get("rerankCandidateTopK"));
+        assertEquals(0.3, run.getConfigSnapshot().get("rerankScoreThreshold"));
+        assertEquals("qwen3-rerank", run.getConfigSnapshot().get("rerankModel"));
+
+        StartRagEvalRunCommand disabled = new StartRagEvalRunCommand();
+        disabled.setKbId("kb-1");
+        disabled.setRerankEnabled(false);
+        when(runMapper.selectList(any())).thenReturn(List.of());
+        RagEvalRunSummaryView disabledView = service.startRun(disabled);
+        assertFalse(disabledView.getRerankEnabled());
+        assertNull(disabledView.getRerankModel());
+    }
+
+    /** 启动运行支持单次覆盖混合配置，非法参数不落库。 */
+    @Test
+    void startRunAppliesHybridOverrideAndRejectsInvalid() {
+        when(caseMapper.selectCount(any())).thenReturn(1L);
+        when(runMapper.selectList(any())).thenReturn(List.of());
+        AsyncJobVO job = new AsyncJobVO();
+        job.setId("job-1");
+        when(asyncJobService.submit(eq("rag_eval_run"), anyString(), anyString(), eq("{}")))
+                .thenReturn(job);
+        StartRagEvalRunCommand command = new StartRagEvalRunCommand();
+        command.setKbId("kb-1");
+        command.setHybridEnabled(false);
+        command.setHybridFusion("rrf");
+        command.setHybridVectorWeight(0.8);
+        command.setHybridKeywordWeight(0.2);
+        command.setHybridRrfK(30);
+        command.setHybridVectorTopK(9);
+        command.setHybridKeywordTopK(7);
+        command.setHybridKeywordMinMatch(0.25);
+
+        RagEvalRunSummaryView view = service.startRun(command);
+
+        assertFalse(view.getHybridEnabled());
+        assertEquals("rrf", view.getHybridFusion());
+        assertEquals(0.8, view.getHybridVectorWeight(), 1e-9);
+        assertEquals(0.2, view.getHybridKeywordWeight(), 1e-9);
+        assertEquals(30, view.getHybridRrfK());
+        assertEquals(9, view.getHybridVectorTopK());
+        assertEquals(7, view.getHybridKeywordTopK());
+        assertEquals(0.25, view.getHybridKeywordMinMatch(), 1e-9);
+
+        StartRagEvalRunCommand bad = new StartRagEvalRunCommand();
+        bad.setKbId("kb-1");
+        bad.setHybridFusion("linear");
+        assertEquals("不支持的融合方式: linear",
+                assertThrows(IllegalArgumentException.class, () -> service.startRun(bad)).getMessage());
     }
 
     /** 空评估集与进行中的任务不允许启动。 */
@@ -346,6 +525,120 @@ class RagEvaluationServiceTest {
         assertEquals(List.of("chunk-b"), firstRow.getMissedChunkIds());
         assertEquals(0.5, firstRow.getRecallAtK(), 1e-9);
         assertEquals(0.5, firstRow.getReciprocalRank(), 1e-9);
+    }
+
+    /** 执行评估时将运行保存的查询模式/变体数传给结构化检索。 */
+    @Test
+    void executeRunPassesQueryOptionsToRetrieval() {
+        RagEvalRun run = run("run-1", "kb-1", "PENDING", 5, 0.5);
+        run.setQueryMode("multi_query");
+        run.setMultiQueryCount(4);
+        when(runMapper.selectById("run-1")).thenReturn(run);
+        when(caseMapper.selectList(any())).thenReturn(List.of(evalCase("case-1", "问题一", "chunk-a")));
+        when(knowledgeFacade.retrieve(any())).thenReturn(retrievalResult(hit("chunk-a")));
+
+        service.executeRun("run-1");
+
+        ArgumentCaptor<RetrievalRequest> captor = ArgumentCaptor.forClass(RetrievalRequest.class);
+        verify(knowledgeFacade).retrieve(captor.capture());
+        assertEquals("multi_query", captor.getValue().getQueryMode());
+        assertEquals(4, captor.getValue().getMultiQueryCount());
+    }
+
+    /** 执行评估时将运行保存的混合配置透传给结构化检索。 */
+    @Test
+    void executeRunPassesHybridOptionsToRetrieval() {
+        RagEvalRun run = run("run-1", "kb-1", "PENDING", 5, 0.5);
+        run.setHybridEnabled(true);
+        run.setHybridFusion("weighted_rrf");
+        run.setHybridVectorWeight(0.7);
+        run.setHybridKeywordWeight(0.3);
+        run.setHybridRrfK(40);
+        run.setHybridVectorTopK(12);
+        run.setHybridKeywordTopK(8);
+        run.setHybridKeywordMinMatch(0.35);
+        when(runMapper.selectById("run-1")).thenReturn(run);
+        when(caseMapper.selectList(any())).thenReturn(List.of(evalCase("case-1", "问题一", "chunk-a")));
+        when(knowledgeFacade.retrieve(any())).thenReturn(retrievalResult(hit("chunk-a")));
+
+        service.executeRun("run-1");
+
+        ArgumentCaptor<RetrievalRequest> captor = ArgumentCaptor.forClass(RetrievalRequest.class);
+        verify(knowledgeFacade).retrieve(captor.capture());
+        RetrievalRequest request = captor.getValue();
+        assertTrue(request.getHybridEnabled());
+        assertEquals("weighted_rrf", request.getHybridFusion());
+        assertEquals(0.7, request.getHybridVectorWeight(), 1e-9);
+        assertEquals(0.3, request.getHybridKeywordWeight(), 1e-9);
+        assertEquals(40, request.getHybridRrfK());
+        assertEquals(12, request.getHybridVectorTopK());
+        assertEquals(8, request.getHybridKeywordTopK());
+        assertEquals(0.35, request.getHybridKeywordMinMatch(), 1e-9);
+    }
+
+    /** 执行评估时透传精排配置，并记录单题与运行级精排回退。 */
+    @Test
+    void executeRunPassesRerankOptionsAndRecordsFallback() {
+        RagEvalRun run = run("run-1", "kb-1", "PENDING", 5, 0.5);
+        run.setRerankEnabled(true);
+        run.setRerankCandidateTopK(25);
+        run.setRerankScoreThreshold(0.3);
+        when(runMapper.selectById("run-1")).thenReturn(run);
+        when(caseMapper.selectList(any())).thenReturn(List.of(evalCase("case-1", "问题一", "chunk-a")));
+        RetrievalResult retrieval = retrievalResult(hit("chunk-a"));
+        retrieval.setRerankFallback(true);
+        when(knowledgeFacade.retrieve(any())).thenReturn(retrieval);
+
+        service.executeRun("run-1");
+
+        ArgumentCaptor<RetrievalRequest> requestCaptor = ArgumentCaptor.forClass(RetrievalRequest.class);
+        verify(knowledgeFacade).retrieve(requestCaptor.capture());
+        assertTrue(requestCaptor.getValue().getRerankEnabled());
+        assertEquals(25, requestCaptor.getValue().getRerankCandidateTopK());
+        assertEquals(0.3, requestCaptor.getValue().getRerankScoreThreshold(), 1e-9);
+        ArgumentCaptor<RagEvalCaseResult> rowCaptor = ArgumentCaptor.forClass(RagEvalCaseResult.class);
+        verify(resultMapper).insert(rowCaptor.capture());
+        assertTrue(Boolean.TRUE.equals(rowCaptor.getValue().getRerankFallback()));
+        assertEquals(1, run.getRerankFallbackCount());
+        when(resultMapper.selectList(any())).thenReturn(List.of(rowCaptor.getValue()));
+        RagEvalRunDetailView detail = service.getRun("run-1");
+        assertEquals(1, detail.getRun().getRerankFallbackCount());
+        assertTrue(detail.getResults().get(0).isRerankFallback());
+    }
+
+    /** 执行评估时记录单题回退/实际查询，并聚合运行级回退题数。 */
+    @Test
+    void executeRunRecordsRewriteFallbackAndEffectiveQueries() {
+        RagEvalRun run = run("run-1", "kb-1", "PENDING", 5, 0.5);
+        run.setQueryMode("multi_query");
+        run.setMultiQueryCount(4);
+        when(runMapper.selectById("run-1")).thenReturn(run);
+        when(caseMapper.selectList(any())).thenReturn(List.of(evalCase("case-1", "问题一", "chunk-a")));
+        RetrievalResult retrieval = retrievalResult(hit("chunk-a"));
+        retrieval.setRewriteFallback(true);
+        retrieval.setKeywordFallback(true);
+        retrieval.setEffectiveQueries(List.of("问题一"));
+        when(knowledgeFacade.retrieve(any())).thenReturn(retrieval);
+
+        service.executeRun("run-1");
+
+        ArgumentCaptor<RagEvalCaseResult> rowCaptor = ArgumentCaptor.forClass(RagEvalCaseResult.class);
+        verify(resultMapper).insert(rowCaptor.capture());
+        RagEvalCaseResult row = rowCaptor.getValue();
+        assertTrue(Boolean.TRUE.equals(row.getRewriteFallback()));
+        assertTrue(Boolean.TRUE.equals(row.getKeywordFallback()));
+        assertEquals(List.of("问题一"), row.getEffectiveQueries());
+        assertEquals(1, run.getQueryFallbackCount());
+        assertEquals(1, run.getKeywordFallbackCount());
+
+        when(resultMapper.selectList(any())).thenReturn(List.of(row));
+        RagEvalRunDetailView detail = service.getRun("run-1");
+        assertEquals(1, detail.getRun().getQueryFallbackCount());
+        assertEquals(1, detail.getRun().getKeywordFallbackCount());
+        assertEquals(1, detail.getResults().size());
+        assertTrue(detail.getResults().get(0).isRewriteFallback());
+        assertTrue(detail.getResults().get(0).isKeywordFallback());
+        assertEquals(List.of("问题一"), detail.getResults().get(0).getEffectiveQueries());
     }
 
     /** 检索异常时运行标 FAILED 并写入错误，抛出异常给异步调度器。 */

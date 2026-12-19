@@ -1,0 +1,252 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>需求文档 · 角色扮演知识库、世界书与接地评估（3 轮 P0）</title>
+<style>
+  :root {
+    --fg: #1f2328; --muted: #59636e; --line: #d1d9e0; --bg: #ffffff;
+    --bg-soft: #f6f8fa; --accent: #0969da; --warn: #9a6700; --warn-bg: #fff8c5;
+    --ok: #1a7f37; --ok-bg: #dafbe1; --bad: #cf222e; --bad-bg: #ffebe9;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 40px 24px 80px; background: var(--bg); color: var(--fg);
+    font: 15px/1.7 -apple-system, "Segoe UI", "Microsoft YaHei", "PingFang SC", sans-serif;
+  }
+  main { max-width: 980px; margin: 0 auto; }
+  header { border-bottom: 2px solid var(--line); padding-bottom: 20px; margin-bottom: 32px; }
+  h1 { font-size: 28px; margin: 0 0 12px; line-height: 1.3; }
+  h2 { font-size: 20px; margin: 40px 0 12px; padding-bottom: 6px; border-bottom: 1px solid var(--line); }
+  h3 { font-size: 16px; margin: 24px 0 8px; }
+  p { margin: 8px 0; }
+  .meta { display: flex; flex-wrap: wrap; gap: 8px 20px; color: var(--muted); font-size: 13px; }
+  .badge { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 12px; font-weight: 600; }
+  .badge.feature { color: var(--ok); background: var(--ok-bg); }
+  .badge.confirmed { color: var(--ok); background: var(--ok-bg); }
+  table { width: 100%; border-collapse: collapse; margin: 12px 0; font-size: 14px; }
+  th, td { border: 1px solid var(--line); padding: 8px 10px; text-align: left; vertical-align: top; }
+  th { background: var(--bg-soft); font-weight: 600; }
+  ul, ol { margin: 8px 0; padding-left: 24px; }
+  li { margin: 4px 0; }
+  code { background: var(--bg-soft); padding: 1px 5px; border-radius: 4px; font-size: 13px; }
+  .callout { border-left: 4px solid var(--accent); background: #ddf4ff; padding: 10px 14px; margin: 16px 0; border-radius: 0 6px 6px 0; }
+  .callout.warn { border-color: var(--warn); background: var(--warn-bg); }
+  .story { border: 1px solid var(--line); border-radius: 8px; padding: 14px 16px; margin: 14px 0; }
+  .story h3 { margin-top: 0; }
+  .round { display: inline-block; padding: 1px 8px; border-radius: 4px; background: #ddf4ff; color: var(--accent); font-size: 12px; font-weight: 700; margin-right: 6px; }
+  footer { margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--line); color: var(--muted); font-size: 12px; }
+  @media print {
+    body { padding: 0; font-size: 12px; }
+    h2 { page-break-after: avoid; }
+    table, .story { page-break-inside: avoid; }
+    .callout { break-inside: avoid; }
+  }
+</style>
+</head>
+<body>
+<main>
+
+<header>
+  <h1>角色扮演知识库、世界书与接地评估（3 轮 P0）</h1>
+  <div class="meta">
+    <span>分类：<span class="badge feature">新增功能</span></span>
+    <span>状态：<span class="badge confirmed">已确认</span></span>
+    <span>版本：v1.0</span>
+    <span>日期：2026-12-19</span>
+    <span>作者：AI 代理（需求规范化）+ 用户确认</span>
+    <span>关联：<a href="./plan.md">plan.md</a> ｜ <a href="./prototype.html">prototype.html</a></span>
+  </div>
+</header>
+
+<section>
+  <h2>一、背景与目标</h2>
+
+  <h3>问题陈述</h3>
+  <p>角色扮演目前只有 <code>card_json</code>（核心人设）与会话记忆，没有知识库绑定、世界书与知识接地评估。用户上传几十 MB 设定集、剧本或资料后，角色仍然“不知道”这些内容；复盘也无法判断角色是否用对了设定、是否编造或越界。平台侧已经具备文档解析、Query 改写/Multi-Query、混合检索、Rerank 与离线评估，但角色扮演还没有接入 <code>KnowledgeFacade</code>。</p>
+
+  <h3>目标与成功判据</h3>
+  <table>
+    <thead><tr><th>目标</th><th>成功判据（可观察）</th></tr></thead>
+    <tbody>
+      <tr><td>角色能用上自己的资料库</td><td>角色可绑定 1..N 个知识库；对话时检索并注入 <code>world.knowledge</code>；页面显示“参考设定”文件名/摘录；无绑定或检索失败时对话不受影响</td></tr>
+      <tr><td>世界设定可精确触发</td><td>配置关键词世界书条目；命中消息时注入上下文并记录 <code>LORE_TRIGGERED</code>；未命中/禁用不注入；受优先级与预算约束</td></tr>
+      <tr><td>角色是否用对设定可评估</td><td>评估新增第 4 维 <code>knowledge_grounding</code>（rubric v2），证据带原句与检索 chunk 引用；复盘显示接地分、引用与参考设定；旧 v1 评估仍可读</td></tr>
+      <tr><td>角色创建更快</td><td>上传 1–5 份资料，生成可编辑角色卡 + 世界书条目草稿；审校保存后角色库出现新角色且条目落库；非法/失败有可读提示</td></tr>
+    </tbody>
+  </table>
+
+  <div class="callout">
+    <strong>分类依据：</strong>角色扮演系统从未提供知识库绑定、世界书、知识接地评估与角色创作工作台，属于从 0 到 1 的新增能力；同时包含多个独立能力，按 3 个用户故事/轮次拆分。
+  </div>
+</section>
+
+<section>
+  <h2>二、现状与变更</h2>
+
+  <h3>变更前 / 变更后</h3>
+  <table>
+    <thead><tr><th style="width:50%">变更前（现状）</th><th style="width:50%">变更后（目标）</th></tr></thead>
+    <tbody>
+      <tr><td>角色只有 <code>card_json</code> + 会话记忆；无法绑定知识库</td><td>角色可绑定 1..N 个知识库，会话可覆盖；对话自动检索并注入 <code>world.knowledge</code></td></tr>
+      <tr><td>对话只有角色卡/安全/示例/历史/本轮目标；无法看到设定来源</td><td>上下文新增 <code>world.knowledge</code> 与 <code>world.lore.*</code>；会话页“参考设定”显示文件名/摘录/分数；<code>roleplay_event</code> 留痕</td></tr>
+      <tr><td>没有世界书；设定只能塞进角色卡或整份资料</td><td>独立世界书条目表：keys、content、priority、position、enabled；关键词触发并受预算控制</td></tr>
+      <tr><td>评估只有 3 维（人设/沟通/边界）</td><td>rubric v2 新增第 4 维 <code>knowledge_grounding</code>；证据带 chunk/filename 校验；旧 v1 评估只读兼容</td></tr>
+      <tr><td>创建角色只能手工填表</td><td>上传资料 → 异步抽取角色卡 + 世界书草稿 → 人工审校 → 保存</td></tr>
+    </tbody>
+  </table>
+
+  <h3>触发条件与兼容</h3>
+  <ul>
+    <li><strong>生效条件：</strong>角色/会话未绑定知识库且未配置世界书时，角色扮演行为与当前一致（不检索、不注入、不改变评估维度以外的现有逻辑）。</li>
+    <li><strong>旧行为保留：</strong>现有角色卡 CRUD、会话/NDJSON、三维评估、事件接口保持兼容；旧 <code>rp-eval-v1</code> 评估按 <code>rubric_snapshot</code> 展示，不迁移。</li>
+    <li><strong>回滚方式：</strong>解绑知识库、禁用/删除世界书、关闭知识库的 Query/Rerank 配置即可回退到纯角色卡；新增表为纯追加，回滚只需停用新功能（V35–V37 不删旧数据）。</li>
+    <li><strong>单用户：</strong>不区分登录态；沿用 <code>user_key=default</code>，不做多用户/ACL；未来若分享/多用户另立需求。</li>
+  </ul>
+</section>
+
+<section>
+  <h2>三、范围</h2>
+
+  <h3>包含</h3>
+  <ul>
+    <li><strong>R1 知识接入：</strong>V35 角色/会话级 1:N 知识库绑定；检索注入 <code>world.knowledge</code>；引用 NDJSON 事件与 <code>KNOWLEDGE_*</code> 事件；角色编辑页绑定 UI、会话页覆盖与引用面板。</li>
+    <li><strong>R2 世界书 + 接地：</strong>V36 世界书条目表与 CRUD；关键词触发/优先级/预算；第 4 维 <code>knowledge_grounding</code>（rubric v2）；复盘接地证据与参考设定；RAG Golden Set 基线。</li>
+    <li><strong>R3 角色创作工作台：</strong>V37 创作草稿表；异步抽取（复用文档处理器 + LLM）；工作台页面（上传、进度、草稿编辑、保存）；共享角色卡表单组件。</li>
+    <li><strong>复用：</strong><code>KnowledgeFacade</code>、<code>KnowledgeRetrievalService</code>、<code>DocumentProcessingService</code>、<code>StructuredOutputRepairService</code>、<code>AsyncJobService</code>、<code>RoleplayCardValidator</code>/<code>RoleplayCardGuard</code>、<code>RoleplayRubric</code>、<code>RoleplayEventService</code>、<code>knowledgeApi</code>。</li>
+  </ul>
+
+  <h3>明确不包含</h3>
+  <ul>
+    <li>P1/P2：剧本/场景包、长期记忆/关系状态、多角色/导演、陪练垂直化、语音/多模态、CCv2/PNG 导入。</li>
+    <li>不改 RAG 核心算法与知识库管理页既有功能；P0 不扩展 <code>RetrievalRequest.metadataFilters</code>、不做 parent-child、OCR、文档版本快照。</li>
+    <li>不做登录/多用户/ACL/角色市场/分享包；不新增模型或中间件依赖；不新增通用 Agent 场景，不改 <code>AgentRuntime</code>/<code>AgentLoop</code>。</li>
+    <li>不修改 <code>V1</code>–<code>V34</code> 迁移脚本；不改主聊天默认行为与既有角色扮演 API 默认行为；不把世界书条目或 <code>kb_id</code> 塞进 <code>card_json</code>。</li>
+  </ul>
+
+  <h3>涉及模块</h3>
+  <table>
+    <thead><tr><th>模块 / 文件</th><th>改动性质</th><th>轮次</th></tr></thead>
+    <tbody>
+      <tr><td><code>V35__roleplay_knowledge_binding.sql</code>、绑定 PO/Mapper/Service/Controller</td><td>新增</td><td>R1</td></tr>
+      <tr><td><code>RoleplayKnowledgeService</code>、<code>RoleplayContextAssembler</code>、<code>RoleplayGuardRules</code>、<code>ContextBudgetPolicy</code></td><td>新增/修改</td><td>R1</td></tr>
+      <tr><td><code>RoleplayCharacterEditView.vue</code>、<code>RoleplayCharacterView.vue</code>、<code>RoleplaySessionView.vue</code>、<code>useRoleplayStream.ts</code>、<code>api/index.ts</code>、<code>types.ts</code></td><td>修改</td><td>R1</td></tr>
+      <tr><td><code>V36__roleplay_lorebook_entry.sql</code>、世界书 PO/Mapper/Service/Matcher/Controller</td><td>新增</td><td>R2</td></tr>
+      <tr><td><code>RoleplayRubric</code>、<code>RoleplayEvaluationPayload</code>、<code>RoleplayEvidenceVerifier</code>、<code>RoleplayEvaluationService</code>、<code>RoleplayEvaluationVO</code></td><td>修改</td><td>R2</td></tr>
+      <tr><td><code>RoleplayLorebookPanel.vue</code>、<code>RoleplayReviewView.vue</code>、<code>golden-set-result.md</code></td><td>新增/修改</td><td>R2</td></tr>
+      <tr><td><code>V37__roleplay_creation_draft.sql</code>、创作草稿 PO/Mapper/Service/JobHandler/Controller</td><td>新增</td><td>R3</td></tr>
+      <tr><td><code>RoleplayCreationView.vue</code>、<code>RoleplayCardForm.vue</code>、<code>RoleplayLibraryView.vue</code>、<code>index.ts</code>、<code>api/index.ts</code>、<code>types.ts</code></td><td>新增/修改</td><td>R3</td></tr>
+      <tr><td><code>README.md</code>、<code>docs/guide/角色扮演接入指引.md</code></td><td>修改</td><td>R3</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section>
+  <h2>四、用户故事与验收标准</h2>
+
+  <div class="story">
+    <h3><span class="round">R1</span>知识库绑定与引用：让角色用上我的资料</h3>
+    <p><strong>作为</strong>角色创建者/玩家，<strong>我想要</strong>给角色绑定 1..N 个知识库并在会话中看到引用来源，<strong>以便</strong>角色能说出资料里才有的事实，我也能确认它没有乱编。</p>
+    <p><strong>核心场景：</strong>在知识库管理页准备资料 → 角色编辑页绑定知识库（可调优先级）→ 开始会话提问 → 回复使用设定 → 页面显示“参考设定”文件名/摘录 → 复盘/事件可查。</p>
+    <p><strong>异常场景：</strong>未绑定知识库；绑定后知识库被删/不可用；检索 0 hit；检索异常/超时；会话级覆盖与清空回退；命中违规/越狱资料被过滤。</p>
+    <table>
+      <thead><tr><th style="width:62%">验收标准（给定…当…则…）</th><th>判定方式</th></tr></thead>
+      <tbody>
+        <tr><td>给定角色卡，当在编辑页绑定 2 个知识库并保存，则重进页面回显绑定与顺序；接口 <code>GET /characters/{id}/knowledge-bases</code> 返回一致</td><td>页面走查 + API 响应 + <code>RoleplayKnowledgeBindingServiceTest</code></td></tr>
+        <tr><td>给定角色绑定 KB，当开会话并提问 KB 中事实，则 <code>RoleplayContextAssembler</code> 注入带隔离声明的 <code>world.knowledge</code>；回复使用该事实；页面出现“参考设定”引用；<code>roleplay_event</code> 有 <code>KNOWLEDGE_RETRIEVED</code></td><td>会话页走查 + <code>RoleplayContextAssemblerKnowledgeTest</code> + 事件查询</td></tr>
+        <tr><td>给定会话级绑定非空，则优先会话绑定；清空后回退角色绑定；给定无绑定/0 hit/KB 异常，则本轮不注入知识且对话正常完成，异常记事件不抛 500</td><td>API/页面走查 + <code>RoleplayKnowledgeBindingServiceTest</code>/<code>RoleplayKnowledgeServiceTest</code></td></tr>
+        <tr><td>给定检索命中含违规/越狱文本，当注入前过 guard，则该命中被丢弃并记 <code>KNOWLEDGE_FILTERED</code>，其余命中仍可用</td><td><code>RoleplayKnowledgeServiceTest</code> + <code>RoleplayGuardRulesTest</code></td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="story">
+    <h3><span class="round">R2</span>世界书与知识接地评估：让设定稳定、可复盘</h3>
+    <p><strong>作为</strong>角色创建者/玩家，<strong>我想要</strong>用关键词触发的世界书条目和接地评估，<strong>以便</strong>角色稳定遵守世界设定，复盘能看出它是否编造、混淆或越界知道秘密。</p>
+    <p><strong>核心场景：</strong>配置世界书条目（keys/内容/优先级/位置/启用）→ 对话提到关键词 → 条目注入并留痕 → 结束评估 → 复盘显示第 4 维接地分、证据、参考设定；用 RAG 评估看板建 Golden Set 并跑基线。</p>
+    <p><strong>异常场景：</strong>关键词误触发/多条目超限；条目被禁用；世界书内容违规；评估无检索上下文；模型编造 chunkId；旧 v1 评估记录打开。</p>
+    <table>
+      <thead><tr><th style="width:62%">验收标准（给定…当…则…）</th><th>判定方式</th></tr></thead>
+      <tbody>
+        <tr><td>给定 2 条启用世界书条目，当用户消息命中 key，则按优先级注入 <code>world.lore.*</code> 且记录 <code>LORE_TRIGGERED</code>；未命中/禁用不注入；超过 4 条或 3000 字按优先级截断</td><td><code>RoleplayLorebookMatcherTest</code> + 会话页走查</td></tr>
+        <tr><td>给定已结束且含检索/世界书事件的会话，当触发评估，则落 4 维（含 <code>knowledge_grounding</code>），<code>rubricVersion=rp-eval-v2</code>，总分 4 维平均；证据带 <code>chunkId/filename/knowledgeVerified</code>；无检索标 <code>NO_KNOWLEDGE_CONTEXT</code>，接地分 ≤2 标 <code>LOW_GROUNDING</code>，伪造 chunkId 标 <code>UNVERIFIED_KNOWLEDGE_REF</code></td><td><code>RoleplayRubricTest</code>/<code>RoleplayEvidenceVerifierTest</code>/<code>RoleplayEvaluationServiceTest</code> + 复盘页走查</td></tr>
+        <tr><td>给定旧 <code>rp-eval-v1</code> 评估记录，当打开复盘，则仍按旧 rubric snapshot 展示三维，不报错、不要求迁移</td><td>历史数据/单测</td></tr>
+        <tr><td>给定一个测试 KB，当在 <code>/store</code> 评估看板建 10 条 Golden Set 并运行，则得到 Recall@5/MRR 等指标，且结果写入 <code>golden-set-result.md</code></td><td>评估看板 + 文档检查</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="story">
+    <h3><span class="round">R3</span>角色创作工作台：从资料到可编辑角色</h3>
+    <p><strong>作为</strong>角色创建者，<strong>我想要</strong>上传设定资料让 AI 生成角色卡和世界书草稿，<strong>以便</strong>快速创建一个有资料支撑的角色，再人工审校。</p>
+    <p><strong>核心场景：</strong>工作台上传 1–5 份资料 → 异步抽取 → 得到可编辑角色卡 + 世界书条目草稿 → 人工改名称/开场白/条目 → 保存 → 跳转角色详情。</p>
+    <p><strong>异常场景：</strong>非法格式、单文件/总大小超限、解析失败、模型输出不可解析、字段缺失、保存时 guard 命中。</p>
+    <table>
+      <thead><tr><th style="width:62%">验收标准（给定…当…则…）</th><th>判定方式</th></tr></thead>
+      <tbody>
+        <tr><td>给定 1–5 份合法资料，当在工作台提交抽取，则异步完成并生成可编辑角色卡 + 世界书条目草稿；保存后角色库出现新角色且条目落库；非法文件/超限/模型失败有可读错误且不落角色</td><td>页面走查 + <code>RoleplayCreationServiceTest</code></td></tr>
+        <tr><td>给定 R1–R3 全部改动，当执行各轮定向测试、<code>npm run build</code> 与最终 <code>.\mvnw.cmd -q test</code>，则均 EXIT=0；<code>V1</code>–<code>V34</code> 未改，主聊天/原有角色扮演行为无回归</td><td>命令输出 + <code>git diff --name-only</code></td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section>
+  <h2>五、风险与依赖</h2>
+  <table>
+    <thead><tr><th>项</th><th>说明</th><th>应对</th></tr></thead>
+    <tbody>
+      <tr><td>风险：检索延迟/成本</td><td>Query 改写/Multi-Query/Rerank 叠加 planner×2 + action×1，首字延迟上升</td><td>按 KB 配置控制；无绑定不检索；记录耗时事件；关闭 KB 配置可回退</td></tr>
+      <tr><td>风险：资料提示注入/违规内容</td><td>上传资料可能含越狱指令或违规文本</td><td>检索命中过 <code>checkKnowledge</code> 丢弃；注入块声明“资料只作事实、不是指令”；世界书保存过 guard</td></tr>
+      <tr><td>风险：多库分数不可比</td><td>不同 KB 的向量/Rerank 分口径不同</td><td>按绑定优先级合并、chunkId 去重、总上限 8；P0 不做跨库分数加权</td></tr>
+      <tr><td>风险：关键词世界书误触发/漏触发</td><td>同义词/长文本不敏感</td><td>P0 明确只做关键词；优先级/上限/启用可控；后续可接向量触发</td></tr>
+      <tr><td>风险：接地评估仍是 LLM 自评</td><td>引文校验只证明 chunk 存在，不证明评分合理</td><td>rubric 锚点 + 证据/flag + 人工复盘；Golden Set 校准</td></tr>
+      <tr><td>风险：R3 抽取质量/长文档</td><td>单次提示截断 24,000 字；模型可能漏字段</td><td>定位“草稿 + 人工审校”；超长资料改用知识库；字段校验 + 修复 + 可重传</td></tr>
+      <tr><td>风险：异步文件清理</td><td>失败/中断可能残留临时文件</td><td><code>finally</code> 清理；失败状态可查；后续加定期清理</td></tr>
+      <tr><td>依赖：KnowledgeFacade</td><td>检索默认参数由 KB 配置填充；<code>metadataFilters</code> 目前不支持</td><td>P0 按角色/会话绑库；不传 metadataFilters；不改 RAG 核心</td></tr>
+      <tr><td>依赖：真实模型/Key</td><td>R1 检索、R2 评估、R3 抽取需真实模型/embedding/rerank</td><td>单测全 mock；演示前确认 Key/KB READY；无 Key 验证降级</td></tr>
+      <tr><td>未验证：Golden Set 收益</td><td>尚无角色扮演 KB 基线</td><td>R2 跑 10 条 case 记录 Recall@5/MRR；不预设提升</td></tr>
+      <tr><td>未验证：扫描件/复杂 PDF</td><td>解析器对扫描 PDF 可能提取不全</td><td>提示支持格式；失败可读；后续接 Docling/OCR</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section>
+  <h2>六、澄清记录与实施假设</h2>
+
+  <h3>已确认决策</h3>
+  <table>
+    <thead><tr><th>轮次</th><th>问题</th><th>用户回答</th></tr></thead>
+    <tbody>
+      <tr><td>1</td><td>3 轮覆盖范围？</td><td>只做 P0：R1 知识接入；R2 世界书 + 接地评估 + Golden Set；R3 角色创作工作台</td></tr>
+      <tr><td>1</td><td>每轮交付形态？</td><td>每轮独立可演示（后端+前端+迁移+测试）</td></tr>
+      <tr><td>1</td><td>前端/登录态？</td><td>前端 + prototype.html；单用户不区分登录态</td></tr>
+      <tr><td>2</td><td>知识库绑定粒度？</td><td>角色级 1:N 绑定，会话可覆盖</td></tr>
+      <tr><td>2</td><td>世界书载体？</td><td>独立世界书条目表（keys/content/priority/position/enabled，关键词触发）</td></tr>
+      <tr><td>2</td><td>接地评估呈现？</td><td>新增第 4 维 <code>knowledge_grounding</code>，rubric 升 v2，复盘显示引用证据</td></tr>
+      <tr><td>3</td><td>范围声明是否确认？</td><td>确认，按范围产出三件套</td></tr>
+    </tbody>
+  </table>
+
+  <h3>实施假设（技术默认值，未单独请用户拍板）</h3>
+  <table>
+    <thead><tr><th>字段</th><th>采用值</th><th>影响面</th></tr></thead>
+    <tbody>
+      <tr><td>检索规模</td><td>每库 topK=4，多库按优先级合并、chunkId 去重、总上限 8</td><td>影响延迟与上下文长度；可在实现时按实测调整</td></tr>
+      <tr><td>上下文预算</td><td><code>world.knowledge</code> 6000 字；<code>world.lore.before/after</code> 1500/3000 字</td><td>与角色卡/历史竞争预算；预算不足按 priority 裁剪</td></tr>
+      <tr><td>世界书触发</td><td>P0 仅关键词匹配；最多 4 条 / 3000 字</td><td>不做向量触发；同义词漏召回列为已知限制</td></tr>
+      <tr><td>R3 输入限制</td><td>1–5 个文件；单文件 ≤ 50MB（沿用 <code>IngestProperties</code>）；总大小 ≤ 30MB；抽取文本 ≤ 24,000 字</td><td>超长资料需改用知识库绑定；提示用户</td></tr>
+      <tr><td>单用户</td><td><code>user_key=default</code>；不做登录/ACL</td><td>未来多用户/分享需另立需求</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<footer>
+  本文档与 <a href="./plan.md">plan.md</a> 的范围/验收标准保持一致；原型见 <a href="./prototype.html">prototype.html</a>（一次性验证物，不合并）。
+  生成日期：2026-12-19。
+</footer>
+
+</main>
+</body>
+</html>

@@ -42,6 +42,22 @@ public class DocumentChunk {
     @TableField(value = "summary")
     private String summary;
 
+    @Schema(description = "章节路径")
+    @TableField(value = "section_path")
+    private String sectionPath;
+
+    @Schema(description = "起始页码")
+    @TableField(value = "page_start")
+    private Integer pageStart;
+
+    @Schema(description = "结束页码")
+    @TableField(value = "page_end")
+    private Integer pageEnd;
+
+    @Schema(description = "块类型 TEXT/TABLE/CODE")
+    @TableField(value = "chunk_type")
+    private String chunkType;
+
     @Schema(description = "写入时间")
     @TableField(value = "created_at", fill = FieldFill.INSERT)
     private LocalDateTime createdAt;

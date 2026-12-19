@@ -58,6 +58,19 @@ export interface StartRagEvalRunPayload {
   kbId: string
   topK?: number
   similarityThreshold?: number
+  queryMode?: string
+  multiQueryCount?: number
+  hybridEnabled?: boolean
+  hybridFusion?: string
+  hybridVectorWeight?: number
+  hybridKeywordWeight?: number
+  hybridRrfK?: number
+  hybridVectorTopK?: number
+  hybridKeywordTopK?: number
+  hybridKeywordMinMatch?: number
+  rerankEnabled?: boolean
+  rerankCandidateTopK?: number
+  rerankScoreThreshold?: number
 }
 
 export type RagEvalRunStatus = 'PENDING' | 'RUNNING' | 'SUCCEEDED' | 'FAILED'
@@ -71,6 +84,23 @@ export interface RagEvalRunSummary {
   strategyId?: string | null
   topK: number
   similarityThreshold: number
+  queryMode?: string | null
+  multiQueryCount?: number | null
+  queryFallbackCount?: number | null
+  keywordFallbackCount?: number | null
+  hybridEnabled?: boolean | null
+  hybridFusion?: string | null
+  hybridVectorWeight?: number | null
+  hybridKeywordWeight?: number | null
+  hybridRrfK?: number | null
+  hybridVectorTopK?: number | null
+  hybridKeywordTopK?: number | null
+  hybridKeywordMinMatch?: number | null
+  rerankEnabled?: boolean | null
+  rerankCandidateTopK?: number | null
+  rerankScoreThreshold?: number | null
+  rerankModel?: string | null
+  rerankFallbackCount?: number | null
   metricVersion?: string | null
   caseCount: number
   recallAtK?: number | null
@@ -95,6 +125,11 @@ export interface RagEvalHit {
   summary?: string | null
   kind?: string | null
   rank?: number | null
+  fusionScore?: number | null
+  vectorScore?: number | null
+  keywordScore?: number | null
+  retrievalSources?: string[]
+  rerankScore?: number | null
 }
 
 /** 单题评估结果 */
@@ -110,6 +145,10 @@ export interface RagEvalCaseResult {
   hitCount: number
   matchedChunkIds: string[]
   missedChunkIds: string[]
+  rewriteFallback?: boolean
+  keywordFallback?: boolean
+  rerankFallback?: boolean
+  effectiveQueries?: string[]
   recallAtK: number
   precisionAtK: number
   reciprocalRank: number

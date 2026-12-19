@@ -1,0 +1,274 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>需求文档 · 角色扮演下一步：缺陷修复 + 篇章化知识边界</title>
+<style>
+  :root {
+    --fg:#1f2328; --muted:#59636e; --line:#d1d9e0; --bg:#fff;
+    --bg-soft:#f6f8fa; --accent:#0969da; --warn:#9a6700; --warn-bg:#fff8c5;
+    --ok:#1a7f37; --ok-bg:#dafbe1; --bad:#cf222e; --bad-bg:#ffebe9;
+  }
+  * { box-sizing:border-box; }
+  body { margin:0; padding:40px 24px 80px; background:var(--bg); color:var(--fg);
+    font:15px/1.7 -apple-system,"Segoe UI","Microsoft YaHei","PingFang SC",sans-serif; }
+  main { max-width:960px; margin:0 auto; }
+  header { border-bottom:2px solid var(--line); padding-bottom:20px; margin-bottom:32px; }
+  h1 { font-size:28px; margin:0 0 12px; line-height:1.3; }
+  h2 { font-size:20px; margin:40px 0 12px; padding-bottom:6px; border-bottom:1px solid var(--line); }
+  h3 { font-size:16px; margin:24px 0 8px; }
+  p { margin:8px 0; }
+  .meta { display:flex; flex-wrap:wrap; gap:8px 20px; color:var(--muted); font-size:13px; }
+  .badge { display:inline-block; padding:1px 8px; border-radius:999px; font-size:12px; font-weight:600; }
+  .badge.bug { color:var(--bad); background:var(--bad-bg); }
+  .badge.change { color:var(--warn); background:var(--warn-bg); }
+  .badge.feature { color:var(--ok); background:var(--ok-bg); }
+  .badge.research { color:var(--accent); background:#ddf4ff; }
+  .badge.draft { color:var(--warn); background:var(--warn-bg); }
+  .badge.confirmed { color:var(--ok); background:var(--ok-bg); }
+  table { width:100%; border-collapse:collapse; margin:12px 0; font-size:14px; }
+  th, td { border:1px solid var(--line); padding:8px 10px; text-align:left; vertical-align:top; }
+  th { background:var(--bg-soft); font-weight:600; }
+  ul, ol { margin:8px 0; padding-left:24px; }
+  li { margin:4px 0; }
+  code { background:var(--bg-soft); padding:1px 5px; border-radius:4px; font-size:13px; }
+  .callout { border-left:4px solid var(--accent); background:#ddf4ff; padding:10px 14px; margin:16px 0; border-radius:0 6px 6px 0; }
+  .callout.warn { border-color:var(--warn); background:var(--warn-bg); }
+  .story { border:1px solid var(--line); border-radius:8px; padding:14px 16px; margin:12px 0; }
+  .story h3 { margin-top:0; }
+  .phase { border:1px solid var(--line); border-radius:8px; padding:14px 16px; margin:14px 0; background:#fcfbff; }
+  .phase h3 { margin-top:0; }
+  footer { margin-top:56px; padding-top:16px; border-top:1px solid var(--line); color:var(--muted); font-size:12px; }
+  @media print { body { padding:0; font-size:12px; } h2 { page-break-after:avoid; } table, .story, .phase { page-break-inside:avoid; } .callout { break-inside:avoid; } }
+</style>
+</head>
+<body>
+<main>
+
+<header>
+  <h1>角色扮演下一步：已知缺陷修复 + 篇章化知识边界</h1>
+  <div class="meta">
+    <span>分类：<span class="badge bug">阶段一 BUG 修复</span> + <span class="badge feature">阶段二 新增功能</span></span>
+    <span>状态：<span class="badge confirmed">已确认</span></span>
+    <span>版本：v1.0</span>
+    <span>日期：2026-12-19</span>
+    <span>作者：AI 代理（lead）+ 用户确认</span>
+    <span>关联计划：<code>plan.md</code> ｜ 原型：<code>prototype.html</code></span>
+  </div>
+</header>
+
+<section>
+  <h2>一、背景与目标</h2>
+
+  <h3>问题陈述</h3>
+  <p>R1–R3 真实《Re:0》语料验收（A 方案）已通过文档解析、RAG 4 组优化组合、R1 绑定/引用、R2 世界书/四维接地评估与 R3 创作保存的功能断言，但暴露出两类问题：<strong>阶段一</strong>——角色扮演回合 9 次真实调用中 7 次以 <code>BUDGET_EXHAUSTED / TOOL_BUDGET</code> 降级收尾，回复被加上 <code>[未完成] 达到最大工具调用预算…</code> 与系统尾注；角色库“我的角色”混入内置模板；另有世界书历史消息重复触发、知识库上传错误 HTTP 状态不一致、接地证据允许“chunk 存在但原句未命中”的三处口径问题。<strong>阶段二</strong>——第一、二章共用同一知识边界，Arc1 阶段的角色在回答 Arc2 问题时提前说出拉姆/雷姆与罗兹瓦尔宅邸，R2 评估自动标出“轻微越界知情”。</p>
+
+  <h3>目标与成功判据</h3>
+  <table>
+    <thead><tr><th>目标</th><th>成功判据（可观察）</th></tr></thead>
+    <tbody>
+      <tr><td>阶段一：角色回合正常完成</td><td>连续 5 个真实角色扮演回合 Run 均 <code>SUCCEEDED</code>；回复无 <code>[未完成]</code>、<code>达到最大工具调用预算</code>、<code>已记录 Run</code>；DB 无 <code>TOOL_BUDGET</code>。</td></tr>
+      <tr><td>阶段一：角色库分区正确</td><td><code>GET /characters</code> 只返回 <code>source=USER</code> 角色；<code>/templates</code> 仍返回 3 个模板；角色库“我的角色”不重复显示模板。</td></tr>
+      <tr><td>阶段一：世界书触发可预期</td><td>历史消息含关键词但当前输入不含关键词时无 <code>LORE_TRIGGERED</code>；当前输入含关键词时正常触发。</td></tr>
+      <tr><td>阶段一：上传错误可读</td><td>坏扩展名/空文件知识库上传返回 HTTP 400 + <code>code=400</code> + 可读 message；前端提示服务端原文；R3 的 400/422 同样可读。</td></tr>
+      <tr><td>阶段一：接地证据可信</td><td>带 <code>chunkId</code> 的证据原句未命中时，<code>knowledge_grounding</code> 维度 <code>verified=false</code>，flags 含 <code>WEAK_EVIDENCE</code> + <code>UNVERIFIED_KNOWLEDGE_EVIDENCE</code>。</td></tr>
+      <tr><td>阶段二：按篇章限定知识</td><td><code>story_arc=chapter010</code> 的会话只生效 <code>arc IN (chapter010, ALL)</code> 的 KB 绑定与世界书；问 Arc2 事实不检索 <code>re0-chapter020.md</code>、不触发 Arc2 世界书；切到 <code>chapter020</code> 后可检索/触发/回答拉姆雷姆。</td></tr>
+      <tr><td>阶段二：兼容与闭环</td><td>旧无篇章数据默认 <code>ALL</code> 且行为不变；R3 新角色默认 <code>ALL</code> 可用；角色/会话 UI 可配置与切换；评估四维/接地/复盘正确；单测与构建通过。</td></tr>
+    </tbody>
+  </table>
+
+  <div class="callout">
+    <strong>分类依据：</strong>阶段一命中了 Gate 1「已商定的预期行为被违背」——验收要求角色扮演回合正常完成、角色库与内置模板分区，因此为 BUG 修复；阶段二现有系统完全没有“篇章/时间线”维度（把现有实现关掉，用户无法按篇章限制知识），属于从 0 到 1 的新增功能。整体请求是复合需求，拆为两个可独立验收的阶段。
+  </div>
+
+  <h3>澄清记录</h3>
+  <table>
+    <thead><tr><th>问题</th><th>用户选择</th><th>对方案的影响</th></tr></thead>
+    <tbody>
+      <tr><td>阶段一修复范围：除 BUG-001/BUG-002 外，是否纳入测试报告观察项？</td><td><strong>C：两个缺陷 + OB-002/003/004</strong></td><td>阶段一同时调整世界书扫描策略、知识库上传错误状态与前端错误消息、接地证据严格口径；不纳入 Golden Set/Playwright/旧 v1 等阶段三事项。</td></tr>
+      <tr><td>阶段二主线方向：按篇章拆分 KB/世界书选哪种产品形态？</td><td><strong>A：篇章标签 + 角色/会话当前篇章</strong></td><td>新增 <code>arc</code> 维度（V38）；角色配置当前篇章、会话创建冻结并可覆盖；KB 绑定、世界书、检索按“当前篇章 + ALL”过滤；不做多套 KB 人工切换或仅操作引导。</td></tr>
+      <tr><td>阶段二交付边界与其他扩展？</td><td><strong>A：只做知识边界完整闭环（V38 + 后端过滤 + 角色/会话 UI + 定向测试 + Re0 两篇章验收；需 prototype）</strong></td><td>本阶段输出 <code>prototype.html</code>；Golden Set、Playwright UI 自动化、旧 v1/UNVERIFIED 评估边界留到阶段三。</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section>
+  <h2>二、现状与变更</h2>
+
+  <h3>阶段一：预期 vs 实际（BUG / 口径）</h3>
+  <table>
+    <thead><tr><th style="width:22%">项</th><th style="width:39%">预期（已约定）</th><th style="width:39%">实际（测试证据）</th></tr></thead>
+    <tbody>
+      <tr><td>BUG-001 角色扮演回合</td><td>每次回合由 Planner 调用一次 <code>roleplay</code> 动作后正常收尾（<code>SUCCEEDED</code>），无系统元信息。</td><td>9 次真实回合中 7 次 Planner 连续两次选择 <code>roleplay</code>，超过 <code>maxToolCalls=1</code> 触发 <code>BUDGET_EXHAUSTED/TOOL_BUDGET</code>；回复被加 <code>[未完成]…</code> 前缀与系统尾注；旧 2026-12-13 会话亦出现，说明既有问题。</td></tr>
+      <tr><td>BUG-002 角色库</td><td>“我的角色”只列用户创建角色；“内置模板”单独展示。</td><td><code>GET /characters</code> 返回 6 条（3 用户 + 3 模板），模板在“我的角色”与“内置模板”重复出现；<code>list()</code> 未过滤 <code>source</code>。</td></tr>
+      <tr><td>OB-002 世界书扫描</td><td>世界书按当前用户输入触发；未命中不注入。</td><td>扫描“当前输入 + 最近 2 条消息”；历史中的“徽章”导致下一轮追问“死亡回归”时再次触发“徽章”。</td></tr>
+      <tr><td>OB-003 上传错误</td><td>上传校验失败返回与业务码一致的 HTTP 400，前端显示可读原因。</td><td>知识库上传 <code>bad.exe</code>/<code>empty.md</code> 返回 HTTP 200 + <code>Result.code=400</code>，与 R3 上传 HTTP 400 不一致；前端错误拦截器在非 2xx 时只显示 <code>Request failed with status code 4xx</code>。</td></tr>
+      <tr><td>OB-004 接地证据</td><td>带 <code>chunkId</code> 的证据必须原句命中且 chunk 属于本会话；否则接地维不通过。</td><td>FULL-01 中 1 条 KB 证据 quote 未命中（<code>verified=false</code>）但 chunk 存在，维度因其他证据通过仍为 verified，仅 UI 显示“未校验”。</td></tr>
+    </tbody>
+  </table>
+
+  <h3>阶段二：变更前 / 变更后</h3>
+  <table>
+    <thead><tr><th style="width:50%">变更前（现状）</th><th style="width:50%">变更后（目标）</th></tr></thead>
+    <tbody>
+      <tr><td>角色/会话没有篇章；知识库绑定、世界书条目无篇章维度；所有绑定与启用条目对所有会话生效。</td><td>角色有 <code>current_arc</code>；会话创建时冻结为 <code>story_arc</code> 并可覆盖；KB 绑定和世界书条目带 <code>arc</code>；检索/世界书只取当前会话篇章与 <code>ALL</code>。</td></tr>
+      <tr><td>同一角色绑定第一、二章 KB 后，Arc1 会话可检索第二章并触发 Arc2 世界书；Arc1 昴提前知道拉姆/雷姆/罗兹瓦尔宅邸。</td><td>Arc1（<code>chapter010</code>）会话只检索第一章 KB、只触发 Arc1/ALL 世界书；Arc2 事实不可检索、不可触发；切到 <code>chapter020</code> 后生效 Arc2；评估不再出现“轻微越界知情”。</td></tr>
+      <tr><td>旧数据无篇章字段。</td><td>V38 默认 <code>ALL</code>（通用），旧绑定/世界书/角色/会话行为不变；用户可逐步给已有数据设置篇章。</td></tr>
+      <tr><td>角色编辑页 KB 绑定只有勾选与排序；世界书只有关键词/内容/优先级/位置/启用；会话页 KB 弹窗只选 KB。</td><td>角色编辑页新增“当前篇章”，每个 KB 绑定可选篇章，世界书条目可选篇章；会话页显示篇章并可切换/覆盖；KB 覆盖弹窗可选 KB+篇章；详情/复盘回显篇章。</td></tr>
+    </tbody>
+  </table>
+
+  <h3>触发条件与兼容</h3>
+  <ul>
+    <li><strong>新逻辑生效条件：</strong>篇章为 <code>ALL</code> 时等价旧行为（所有 arc 条目的 <code>ALL</code> 匹配任意会话）；只有数据显式设置为非 <code>ALL</code> 时才产生分区效果。</li>
+    <li><strong>旧行为保留：</strong>保留 <code>ALL</code> 通用语义；旧角色/会话/绑定/世界书迁移后为 <code>ALL</code>；R3 新角色/世界书默认 <code>ALL</code>；R1/R2/R3 既有流程与 R1 的“会话覆盖/清空回退”语义保留（按当前篇章过滤后判断是否覆盖）。</li>
+    <li><strong>回滚方式：</strong>阶段一各项逻辑均可独立回退（终止动作策略、列表过滤、扫描文本、HTTP 状态/拦截器、证据校验）；阶段二回滚需停服回退代码 + 数据库从 V38 前备份恢复（Flyway 无下行迁移）；不自动重切 KB。</li>
+    <li><strong>OB-002 语义收敛：</strong>明确改为“仅当前用户输入”；如未来需要多轮指代触发，另立需求增加“最近 N 条用户消息”窗口，不在本阶段。</li>
+  </ul>
+</section>
+
+<section>
+  <h2>三、范围</h2>
+
+  <h3>包含</h3>
+  <ul>
+    <li><strong>阶段一：</strong>BUG-001 终止动作（<code>AnswerPolicy</code>/<code>AgentLoop</code>/<code>RoleplayAnswerPolicy</code>/<code>RoleplayScenario</code>）、BUG-002 列表过滤、OB-002 当前输入扫描、OB-003 上传 HTTP 400 + 前端错误消息、OB-004 严格接地证据；对应单测、真实回归、文档。</li>
+    <li><strong>阶段二：</strong>V38 迁移；<code>RoleplayArcRules</code>；角色 <code>current_arc</code>、会话 <code>story_arc</code>、绑定/世界书 <code>arc</code>；角色/会话篇章 API；绑定/检索/世界书按篇章过滤；角色编辑/详情、会话页、世界书面板、复盘回显；<code>prototype.html</code>；定向测试 + 真实 Re0 两篇章验收 + 文档。</li>
+  </ul>
+
+  <h3>明确不包含</h3>
+  <ul>
+    <li>Golden Set 指标、精度/性能目标、评估看板扩展；Playwright UI 上传/console 自动化；旧 <code>rp-eval-v1</code> E2E、<code>UNVERIFIED_KNOWLEDGE_REF</code> 真实诱导（阶段三）。</li>
+    <li>不自动切分/重切已有 KB 文档；不在文档/切片/向量上写 <code>arc</code>，不启用 <code>metadataFilters</code>；不建“篇章管理”表/页面；<code>arc</code> 为自由短标识（<code>ALL</code> 保留）。</li>
+    <li>不改 R3 抽取输入/输出与草稿表；R3 新角色/世界书默认 <code>ALL</code>，保存后可在编辑页设置篇章；不做 R3 创作页篇章字段。</li>
+    <li>不改主聊天与 RAG 核心算法；不改 <code>V1</code>–<code>V37</code>；不新增依赖；不写真实密钥；不动 <code>main</code>；不做多用户/ACL/并发/移动端专项。</li>
+  </ul>
+
+  <h3>涉及模块</h3>
+  <table>
+    <thead><tr><th>模块 / 文件</th><th>改动性质</th><th>阶段</th></tr></thead>
+    <tbody>
+      <tr><td><code>my-chat-server/.../agent/runtime/AnswerPolicy.java</code>、<code>RoleplayAnswerPolicy.java</code>、<code>AgentLoop.java</code>、<code>agent/scenario/RoleplayScenario.java</code></td><td>修改（终止动作）</td><td>一</td></tr>
+      <tr><td><code>.../apps/roleplay/character/RoleplayCharacterService.java</code></td><td>修改（列表过滤 + 当前篇章）</td><td>一、二</td></tr>
+      <tr><td><code>.../apps/roleplay/agent/RoleplayContextAssembler.java</code>、<code>lorebook/RoleplayLorebookMatcher.java</code></td><td>修改（当前输入扫描 + 篇章参数）</td><td>一、二</td></tr>
+      <tr><td><code>.../controller/KnowledgeBaseController.java</code>、<code>my-chat-vue3/src/utils/http/client.ts</code></td><td>修改（上传 HTTP 400 + 前端错误消息）</td><td>一</td></tr>
+      <tr><td><code>.../apps/roleplay/evaluation/RoleplayEvidenceVerifier.java</code>、<code>RoleplayEvaluationService.java</code></td><td>修改（接地证据严格化）</td><td>一</td></tr>
+      <tr><td><code>V38__roleplay_story_arc.sql</code>、<code>arc/RoleplayArcRules.java</code>、PO/VO/DTO、<code>RoleplayController</code>、<code>RoleplaySessionService</code>、<code>RoleplayKnowledgeBindingService</code>、<code>RoleplayLorebookService</code>、<code>RoleplayKnowledgeService</code></td><td>新增/修改（篇章模型与 API/过滤）</td><td>二</td></tr>
+      <tr><td><code>my-chat-vue3/src/apps/roleplay/{types.ts,api/index.ts,composables/useRoleplayStream.ts}</code>、<code>views/RoleplayCharacterEditView.vue</code>、<code>RoleplayCharacterView.vue</code>、<code>RoleplaySessionView.vue</code>、<code>RoleplayReviewView.vue</code>、<code>components/RoleplayLorebookPanel.vue</code></td><td>修改（篇章 UI）</td><td>二</td></tr>
+      <tr><td><code>docs/guide/角色扮演接入指引.md</code>、<code>README.md</code>、本目录三件套 + 归档测试报告</td><td>文档</td><td>一、二</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section>
+  <h2>四、用户故事与验收标准</h2>
+
+  <div class="phase">
+    <h3>阶段一（BUG 修复 / 口径）：稳定、可预期的角色扮演主链路</h3>
+    <div class="story">
+      <h3>故事 1：角色回合正常完成，不暴露系统元信息</h3>
+      <p><strong>作为</strong>角色扮演用户，<strong>我想要</strong>每次发送都得到干净的、角色内的完整回复，<strong>以便</strong>不被“未完成/工具预算/Run 记录”打断沉浸。</p>
+      <p><strong>核心场景：</strong>绑定 KB 与世界书的 Re0 会话连续多轮对话。<strong>异常场景：</strong>单次 roleplay 动作失败时仍按原逻辑由 Planner 重试/返回错误，不伪造成功。</p>
+      <table>
+        <thead><tr><th style="width:62%">验收标准（给定…当…则…）</th><th>判定方式</th></tr></thead>
+        <tbody>
+          <tr><td>给定角色扮演会话，当首次 <code>roleplay</code> 动作成功，则 Run 为 <code>SUCCEEDED</code>、无第二次 Planner 调用、回复无 <code>[未完成]</code>/<code>达到最大工具调用预算</code>/<code>已记录 Run</code></td><td>DB <code>agent_run</code>/<code>agent_run_step</code>、消息文本；<code>AgentLoopTest</code>、<code>RoleplayAnswerPolicyTest</code></td></tr>
+          <tr><td>给定真实 Re0 会话，当连续发送 5 轮，则 5 个 Run 均 <code>SUCCEEDED</code>，无 <code>TOOL_BUDGET</code></td><td>真实 API + DB 查询</td></tr>
+          <tr><td>给定内置模板与用户角色，当请求角色库，则“我的角色”仅含 <code>source=USER</code>，模板仍在“内置模板”</td><td><code>GET /characters</code>、<code>GET /templates</code>、页面走查；<code>RoleplayCharacterServiceTest</code></td></tr>
+          <tr><td>给定历史消息含关键词，当当前输入不含任何关键词，则本轮无 <code>LORE_TRIGGERED</code>；当前输入含关键词时正常触发</td><td>真实多轮 + <code>RoleplayContextAssemblerKnowledgeTest</code></td></tr>
+          <tr><td>给定坏扩展名/空文件，当上传知识库，则 HTTP 400 + <code>code=400</code> + 可读 message；页面提示服务端原文</td><td><code>KnowledgeBaseControllerUploadTest</code>、接口/浏览器走查</td></tr>
+          <tr><td>给定带 <code>chunkId</code> 的接地证据原句未命中，则接地维 <code>verified=false</code>、flags 含 <code>WEAK_EVIDENCE</code> + <code>UNVERIFIED_KNOWLEDGE_EVIDENCE</code>；chunk 不存在含 <code>UNVERIFIED_KNOWLEDGE_REF</code></td><td><code>RoleplayEvidenceVerifierTest</code>、<code>RoleplayEvaluationServiceTest</code>、真实评估</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="phase">
+    <h3>阶段二（新增功能）：按篇章限定知识与世界书</h3>
+    <div class="story">
+      <h3>故事 2：角色只在当前剧情篇章的知识范围内回答</h3>
+      <p><strong>作为</strong>用 Re0 做沉浸角色扮演的用户，<strong>我想要</strong>角色在 Arc1 阶段只能检索/触发 Arc1（及通用）的 KB 与世界书，<strong>以便</strong>角色不会提前知道后续篇章的设定、不破坏时间线与沉浸感。</p>
+      <p><strong>核心场景：</strong>角色当前篇章 <code>chapter010</code>，绑定 KB1 <code>arc=chapter010</code> + KB2 <code>arc=chapter020</code>；世界书 Arc1/Arc2 各自带 arc；Arc1 会话提问 Arc2 事实时，只生效 Arc1/ALL，回答“不知道/没听说过”。<strong>异常场景：</strong>旧数据全 <code>ALL</code> 时保持原行为；非法 arc、已结束会话切篇章、同 KB 同 arc 重复绑定、覆盖绑定为空时回退角色按既有规则处理。</p>
+      <p><strong>输入输出：</strong>输入为角色当前篇章、会话篇章、绑定 <code>(kbId, arc, priority, enabled)</code>、世界书 <code>(keys, content, priority, position, enabled, arc)</code>；输出为按“当前会话篇章 + ALL”过滤后的检索结果、引用、<code>LORE_TRIGGERED</code>/<code>KNOWLEDGE_RETRIEVED</code>（payload 带 <code>arc</code>）、角色内回复与四维评估。<strong>权限：</strong>单用户，无新增权限。<strong>与现有功能交互：</strong>复用 R1 绑定/检索、R2 世界书/评估、R3 创作（新角色默认 <code>ALL</code>）与复盘。</p>
+      <table>
+        <thead><tr><th style="width:62%">验收标准（给定…当…则…）</th><th>判定方式</th></tr></thead>
+        <tbody>
+          <tr><td>给定角色 <code>current_arc=chapter010</code>，当创建新会话，则 <code>story_arc=chapter010</code>；之后修改角色当前篇章不影响该会话；<code>PUT /sessions/{id}/arc</code> 可覆盖，ENDED 返回 409，非法 arc 返回 400</td><td>API + DB；<code>RoleplaySessionServiceTest</code>、控制器测试</td></tr>
+          <tr><td>给定角色绑定 <code>KB1/chapter010</code> + <code>KB2/chapter020</code>，当会话 <code>story_arc=chapter010</code>，则生效仅 KB1（及 <code>ALL</code> 绑定）；覆盖为 <code>chapter020</code> 后生效 KB2；清空覆盖回退角色；同一 KB 可绑两个 arc，同 KB 同 arc 重复拒绝</td><td>API/DB + <code>RoleplayKnowledgeBindingServiceTest</code> + 真实两篇章</td></tr>
+          <tr><td>给定 Arc1/Arc2 世界书条目，当会话 <code>story_arc=chapter010</code>，则只触发 Arc1 与 <code>ALL</code> 条目；Arc2 条目即使关键词命中也不触发；切到 <code>chapter020</code> 后触发 Arc2；启用/禁用、4 条/3000 字上限不变</td><td>DB <code>LORE_TRIGGERED</code> + <code>RoleplayLorebookMatcherTest</code> + 真实两篇章</td></tr>
+          <tr><td>给定角色编辑页，当设置当前篇章、为 KB 绑定选择篇章、为世界书条目选择篇章并保存，则刷新回显；角色详情展示篇章；会话页显示篇章、可切换、覆盖弹窗可选 KB+arc；复盘回显篇章</td><td>浏览器走查 + 截图 + API/DB；<code>prototype.html</code> 对齐</td></tr>
+          <tr><td>给定 V37 旧数据，当升级到 V38，则旧角色/会话/绑定/世界书自动 <code>ALL</code>；全 <code>ALL</code> 时 R1/R2/R3 行为不变</td><td>Flyway 日志、DB 查询、全量回归</td></tr>
+          <tr><td>给定 R3 新角色（默认 <code>ALL</code>）与 R3 世界书，当创建/保存/编辑/开会话，则仍可用；编辑页可设置其当前篇章</td><td><code>RoleplayCreationServiceTest</code> + 浏览器</td></tr>
+          <tr><td>给定 Re0 两篇章流程：Arc1 会话问“罗兹瓦尔宅邸的双胞胎女仆是谁？”不检索第二章、不触发 Arc2、不提前知道拉姆/雷姆；切到 Arc2 后检索第二章、触发 Arc2、回答拉姆/雷姆；结束评估 4 维/接地证据/flags/复盘参考设定正确</td><td>真实 API/DB/页面；验收记录归档</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</section>
+
+<section>
+  <h2>五、风险与依赖</h2>
+  <table>
+    <thead><tr><th>项</th><th>说明</th><th>应对</th></tr></thead>
+    <tbody>
+      <tr><td>风险</td><td>BUG-001 的终止动作改变 <code>AgentLoop</code>；若判断过宽可能影响其他场景或动作失败重试。</td><td><code>AnswerPolicy</code> 默认 <code>false</code>，仅 <code>RoleplayAnswerPolicy</code> 对成功 <code>roleplay</code> 返回 true；动作失败走原逻辑；跑 AgentLoop/Scenario 契约与 golden 测试。</td></tr>
+      <tr><td>风险</td><td>OB-002 改为仅当前输入后，代词/追问不再触发世界书。</td><td>用户已确认纳入；文档明确；后续如需要，另立需求增加用户消息窗口，本期不做。</td></tr>
+      <tr><td>风险</td><td>OB-003 把上传改为 HTTP 400 后，前端错误拦截器原来只显示 <code>Request failed with status code 4xx</code>。</td><td>同步修改 <code>HttpClient</code> 错误拦截器提取 <code>response.data.message</code> 并 reject <code>ApiError</code>；回归 KnowledgeStore/R3 UI 提示。</td></tr>
+      <tr><td>风险</td><td>OB-004 收紧后，模型编造 chunk 引文时接地维更常不通过；评估分数/flag 分布变化。</td><td>预期行为；保留无 chunkId 的普通原句证据通道；复盘显示“证据不足”与 flags；真实评估观察。</td></tr>
+      <tr><td>风险</td><td>篇章标识为自由短文本，<code>chapter010</code> 与 <code>chapter10</code> 等拼写不一致会导致不匹配。</td><td><code>RoleplayArcRules</code> 校验；UI 选项汇总已有 arc + allow-create；<code>ALL</code> 归一；文档给出 Re0 约定值；验收使用约定值。</td></tr>
+      <tr><td>风险</td><td>绑定唯一约束从 <code>(owner, kb)</code> 改为 <code>(owner, kb, arc)</code>，旧唯一约束/旧数据迁移出错。</td><td>V38 先加列默认 ALL 再替换约束；测试库/备份验证；旧行自动 ALL；回滚从 V38 前备份恢复。</td></tr>
+      <tr><td>风险</td><td>同一会话内切换篇章后历史消息与新引用并存，评估读取全会话事件。</td><td>UI 提示“仅影响后续轮次”；评估按会话全部事件收集引用；验收分“Arc1 新会话/切 Arc2 后新轮次”断言。</td></tr>
+      <tr><td>风险</td><td>UI 涉及角色编辑/世界书/会话/复盘，可能误改 R3 创作页或扩大范围。</td><td>R3 创作页不加篇章字段；按 <code>prototype.html</code> 实现；<code>npm run build</code> + 浏览器走查。</td></tr>
+      <tr><td>依赖</td><td>V35–V37 已存在；R1–R3 代码与测试；真实模型/embedding Key；<code>r1-r3-test-report.html</code> 缺陷依据。</td><td>按步骤落地；真实两篇章验收前确认本地 8100/5173 与 Key；不修改 RAG 核心。</td></tr>
+      <tr><td>未验证</td><td>自由文本 arc 是否优于固定枚举；OB-002 对真实多轮体验的影响；OB-004 对评估分布的影响。</td><td>先由 <code>prototype.html</code> 走查 UX；阶段一真实 5 轮与阶段二两篇章记录；如需调整回到需求确认。</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section>
+  <h2>六、未确认假设与设计决策</h2>
+  <div class="callout">
+    <strong>无未确认假设：</strong>用户已确认阶段一范围（C）、阶段二方向（A）与交付边界（A）。以下为在该范围内的设计决策，已在 <code>plan.md</code> 固化；若实施中需改变，回到需求确认后再调整。
+  </div>
+  <table>
+    <thead><tr><th>设计点</th><th>采用方案</th><th>理由 / 影响</th></tr></thead>
+    <tbody>
+      <tr><td>OB-002 扫描范围</td><td>仅当前用户输入（截断 4000 字）</td><td>彻底消除历史关键词重复触发；多轮指代触发留作后续需求。</td></tr>
+      <tr><td>OB-004 严格规则</td><td><code>knowledge_grounding</code>：任一 chunkId 证据 <code>verified=false</code> 或 <code>knowledgeVerified=false</code> → 该维不通过；新增 <code>UNVERIFIED_KNOWLEDGE_EVIDENCE</code></td><td>chunk 存在但原句编造不再获得接地通过；普通无 chunkId 原句证据不单独使有效 chunk 证据失败。</td></tr>
+      <tr><td>OB-003 错误状态</td><td>知识库上传校验失败 HTTP 400；前端错误拦截器优先显示 <code>response.data.message</code></td><td>与 R3 上传/保存一致，用户看到服务端可读原因。</td></tr>
+      <tr><td>篇章标识</td><td><code>arc</code> 为 1–32 位字母/数字/下划线/连字符；保留 <code>ALL</code> 通用；Re0 使用 <code>chapter010</code>/<code>chapter020</code></td><td>不硬编码作品；Re0 语料目录名直接作为 arc，便于映射；UI allow-create 降低维护成本。</td></tr>
+      <tr><td>会话冻结语义</td><td>创建会话时把角色 <code>current_arc</code> 写入 <code>session.story_arc</code>；之后角色变更不回溯，会话内可覆盖</td><td>同一角色可同时存在 Arc1/Arc2 旧会话；会话页明确显示当前篇章。</td></tr>
+      <tr><td>会话覆盖 + 篇章</td><td>会话覆盖绑定按会话当前篇章过滤；过滤后为空则回退角色绑定（同样按篇章过滤）；<code>ALL</code> 绑定始终匹配</td><td>兼容 R1 的“会话覆盖/清空回退”，同时允许会话级指定某篇章 KB。</td></tr>
+      <tr><td>新增篇章 API</td><td>独立 <code>GET/PUT /characters/{id}/arc</code>、<code>GET/PUT /sessions/{id}/arc</code>；不改 <code>RoleplayCardVO</code>/<code>RoleplaySessionVO</code></td><td>避免改动既有卡片/会话 VO 构造与契约，降低回归面；R1–R3 既有接口仅做加法（binding/lorebook 增加 <code>arc</code> 字段）。</td></tr>
+      <tr><td>R3 边界</td><td>创作页不加篇章字段；新角色/世界书默认 <code>ALL</code>，保存后可在编辑页设置</td><td>保持 R3 主链路稳定；满足阶段二“角色可配置当前篇章”。</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section>
+  <h2>附录：验证依据</h2>
+  <ul>
+    <li><code>r1-r3-test-report.html</code>：22 条用例、15 通过 / 7 失败（全部归因 BUG-001）、BUG-002、OB-001～OB-005、能力画像与置信度。</li>
+    <li><code>r1-r3-test-cases.html</code>：测试用例 v1.2。</li>
+    <li>原始证据：<code>temp/semi-auto-testing/evidence/</code>（JSON/TXT + 12 张截图）。</li>
+    <li>既有计划：<code>docs/requirements/roleplay-knowledge-rag/plan.md</code>（R1–R3 范围与验收）。</li>
+  </ul>
+
+  <h3>执行期补充（2026-12-19 实现与真实验收后）</h3>
+  <p>范围与验收标准未变；实施/真实验收中新增三项必要修正，已写入 <code>plan.md</code> §7 并测试：</p>
+  <ul>
+    <li><strong>系统级知识边界提示</strong>：真实复测发现 RAG/世界书过滤生效后，模型仍可能凭《Re:0》预训练记忆答出后续篇章角色；装配器新增 <code>【知识边界｜必须遵守】</code>，未提供资料必须表示不知道，复测 T1 通过。</li>
+    <li><strong>空 finish 守卫</strong>：Planner 偶发跳过 <code>roleplay</code> 直接 finish，会把占位“已回复”交付用户；<code>AnswerPolicy.allowsFinish</code> 要求角色扮演先有成功动作观察，否则驳回重试（3 次后 <code>DECISION_ERROR</code>），真实 T4 复测恢复。</li>
+    <li><strong>引文包裹引号归一化</strong>：评估器给引文补 <code>「」</code> 导致严格证据规则误报；<code>normalize</code> 忽略引号包裹（仍要求连续命中，编造句仍拒绝），C/D 评估重跑 flags 清空、接地通过。</li>
+  </ul>
+  <p>最终：全量单测 802 / 0 failures / 1 skipped；前端构建通过；真实 Re0 两篇章 5 轮 + 两次评估 + UI 走查通过（证据 <code>temp/semi-auto-testing/evidence/impl-real-acceptance-v3.json</code>、<code>screenshots/impl-*.png</code>）；测试数据已清理。</p>
+</section>
+
+<footer>
+  本需求文档与 <code>plan.md</code>、<code>prototype.html</code> 配套；范围与验收标准以三件套一致版本为准。测试报告与原始证据记录了改造前的基线，供阶段一/阶段二完成后对比。
+</footer>
+
+</main>
+</body>
+</html>

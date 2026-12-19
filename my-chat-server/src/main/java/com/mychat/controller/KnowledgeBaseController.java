@@ -10,7 +10,9 @@ import com.mychat.service.knowledge.api.RetrieveTestResponse;
 import com.mychat.service.knowledge.api.UpdateKnowledgeBaseCommand;
 import lombok.AllArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 
@@ -103,18 +105,20 @@ public class KnowledgeBaseController {
 
     /**
      * 批量提交入库：只落盘并登记 PROCESSING，立刻返回。向量化走 kb_ingest Job。
+     * 校验失败返回 HTTP 400（与 R3 上传错误语义一致），body 仍为 Result 结构。
      */
     @PostMapping(value = "/documents/upload", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
-    public Result<List<DocumentView>> uploadDocuments(
+    public ResponseEntity<Result<List<DocumentView>>> uploadDocuments(
             @RequestParam("kbId") String kbId,
             @RequestParam("files") List<MultipartFile> files) {
         try {
-            return Result.ok(knowledgeFacade.uploadDocuments(kbId, files));
+            return ResponseEntity.ok(Result.ok(knowledgeFacade.uploadDocuments(kbId, files)));
         } catch (IllegalArgumentException e) {
-            return Result.fail(400, e.getMessage());
+            return ResponseEntity.badRequest().body(Result.fail(400, e.getMessage()));
         } catch (Exception e) {
             log.error("批量入库提交失败 kbId={}", kbId, e);
-            return Result.fail(500, e.getMessage() != null ? e.getMessage() : "上传失败");
+            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
+                    .body(Result.fail(500, e.getMessage() != null ? e.getMessage() : "上传失败"));
         }
     }
 

@@ -3,6 +3,7 @@ package com.mychat.apps.roleplay.character;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.mychat.apps.roleplay.arc.RoleplayArcRules;
 import com.mychat.apps.roleplay.entity.dto.RoleplayCardRequest;
 import com.mychat.apps.roleplay.entity.po.RoleplayCharacter;
 import com.mychat.apps.roleplay.entity.vo.RoleplayCardVO;
@@ -43,17 +44,22 @@ public class RoleplayCharacterService {
         this.objectMapper = objectMapper;
     }
 
-    /** 角色库列表；keyword 匹配名称与简介。 */
+    /** 角色库列表（仅用户角色）；keyword 匹配名称与简介。内置模板由 templates() 单独提供。 */
     public List<RoleplayCardVO> list(String keyword) {
         LambdaQueryWrapper<RoleplayCharacter> query = new LambdaQueryWrapper<>();
-        query.eq(RoleplayCharacter::getStatus, STATUS_ACTIVE);
+        query.eq(RoleplayCharacter::getStatus, STATUS_ACTIVE)
+                .eq(RoleplayCharacter::getSource, SOURCE_USER);
         if (StringUtils.hasText(keyword)) {
             String value = keyword.trim();
             query.and(w -> w.like(RoleplayCharacter::getName, value)
                     .or().like(RoleplayCharacter::getSummary, value));
         }
         query.orderByDesc(RoleplayCharacter::getUpdatedAt);
-        return mapper.selectList(query).stream().map(this::toVO).toList();
+        // 内存兜底：历史/异常 source 不混入“我的角色”
+        return mapper.selectList(query).stream()
+                .filter(character -> SOURCE_USER.equals(character.getSource()))
+                .map(this::toVO)
+                .toList();
     }
 
     /** 取启用角色；不存在/已归档抛 400。 */
@@ -87,9 +93,28 @@ public class RoleplayCharacterService {
         character.setStatus(STATUS_ACTIVE);
         character.setSchemaVersion(SCHEMA_VERSION);
         character.setCardVersion(1);
+        character.setCurrentArc(RoleplayArcRules.ALL);
         fill(character, request);
         mapper.insert(character);
         return toVO(character);
+    }
+
+    /** 角色当前篇章；旧数据/空值归一为 ALL。 */
+    public String currentArc(String id) {
+        return RoleplayArcRules.normalize(require(id).getCurrentArc());
+    }
+
+    /** 设置角色当前篇章；仅影响之后新建的会话，不回溯已有会话；内置模板只读。 */
+    @Transactional
+    public String updateCurrentArc(String id, String arc) {
+        RoleplayCharacter character = require(id);
+        if (SOURCE_TEMPLATE.equals(character.getSource()) || character.getBuiltinKey() != null) {
+            throw new IllegalArgumentException("内置模板只读，请先复制为我的角色");
+        }
+        String normalized = RoleplayArcRules.validate(arc);
+        character.setCurrentArc(normalized);
+        mapper.updateById(character);
+        return normalized;
     }
 
     /** 编辑用户角色；内置模板只读。 */
@@ -169,6 +194,7 @@ public class RoleplayCharacterService {
         character.setStatus(STATUS_ACTIVE);
         character.setSchemaVersion(SCHEMA_VERSION);
         character.setCardVersion(1);
+        character.setCurrentArc(RoleplayArcRules.ALL);
         fill(character, request);
         mapper.insert(character);
     }

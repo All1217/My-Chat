@@ -14,6 +14,10 @@ public final class KnowledgeMetadataKeys {
     public static final String DISTANCE = "distance";
     /** 父子块预留：父块 ID，当前普通切段为空。 */
     public static final String PARENT_ID = "parentId";
+    public static final String SECTION_PATH = "sectionPath";
+    public static final String PAGE_START = "pageStart";
+    public static final String PAGE_END = "pageEnd";
+    public static final String CHUNK_TYPE = "chunkType";
 
     private KnowledgeMetadataKeys() {
     }

@@ -51,7 +51,7 @@
       <div class="content-area">
         <template v-if="currentKb && mainView === 'retrieve'">
           <div class="retrieve-panel">
-            <p class="retrieve-hint">模拟用户提问，只看检索命中的片段和分数，不调用模型。topK / 阈值仅本次有效，不保存到设置。</p>
+            <p class="retrieve-hint">模拟用户提问，只看检索命中的片段和分数，不调用回答模型。topK / 阈值 / 查询优化 / 混合检索仅本次有效；默认读取知识库设置。</p>
             <div class="retrieve-form">
               <el-input v-model="retrieveQuery" type="textarea" :rows="3" maxlength="1000" show-word-limit
                 placeholder="输入要检索的问题，例如：Java 三大特性" @keydown.ctrl.enter="runRetrieveTest" />
@@ -60,17 +60,111 @@
                 <el-input-number v-model="retrieveTopK" :min="1" :max="20" />
                 <span>相似度阈值</span>
                 <el-input-number v-model="retrieveThreshold" :min="0" :max="1" :step="0.05" :precision="2" />
+                <span>查询优化</span>
+                <el-select v-model="retrieveQueryMode" size="small" style="width: 130px">
+                  <el-option label="关闭" value="off" />
+                  <el-option label="Query 改写" value="rewrite" />
+                  <el-option label="Multi-Query" value="multi_query" />
+                </el-select>
+                <template v-if="retrieveQueryMode === 'multi_query'">
+                  <span>变体数</span>
+                  <el-input-number v-model="retrieveMultiQueryCount" :min="1" :max="5" size="small" />
+                </template>
+                <span>混合检索</span>
+                <el-switch v-model="retrieveHybridEnabled" size="small" />
+                <el-button v-if="retrieveHybridEnabled" link type="primary" size="small"
+                  @click="retrieveShowHybridParams = !retrieveShowHybridParams">
+                  {{ retrieveShowHybridParams ? '收起混合参数' : '混合参数' }}
+                </el-button>
+                <span class="rerank-inline">
+                  <span>精排</span>
+                  <el-switch v-model="retrieveRerankEnabled" size="small" />
+                  <template v-if="retrieveRerankEnabled">
+                    <span>候选池</span>
+                    <el-input-number v-model="retrieveRerankCandidateTopK" :min="1" :max="50" size="small" />
+                    <span>阈值</span>
+                    <el-input-number v-model="retrieveRerankScoreThreshold" :min="0" :max="1" :step="0.05"
+                      :precision="2" size="small" />
+                  </template>
+                </span>
                 <el-button type="primary" :loading="retrieveLoading" :disabled="!retrieveQuery.trim()"
                   @click="runRetrieveTest">
                   测试
                 </el-button>
               </div>
+              <div v-if="retrieveHybridEnabled && retrieveShowHybridParams" class="hybrid-params">
+                <span>融合方式</span>
+                <el-select v-model="retrieveHybridFusion" size="small" style="width: 140px">
+                  <el-option label="加权 RRF" value="weighted_rrf" />
+                  <el-option label="标准 RRF" value="rrf" />
+                </el-select>
+                <span>向量权重</span>
+                <el-input-number v-model="retrieveHybridVectorWeight" :min="0" :max="1" :step="0.05"
+                  :precision="2" size="small" />
+                <span>关键词权重</span>
+                <el-input-number v-model="retrieveHybridKeywordWeight" :min="0" :max="1" :step="0.05"
+                  :precision="2" size="small" />
+                <span>RRF k</span>
+                <el-input-number v-model="retrieveHybridRrfK" :min="1" :max="100" size="small" />
+                <span>向量候选</span>
+                <el-input-number v-model="retrieveHybridVectorTopK" :min="1" :max="50" size="small" />
+                <span>关键词候选</span>
+                <el-input-number v-model="retrieveHybridKeywordTopK" :min="1" :max="50" size="small" />
+                <span>最低匹配</span>
+                <el-input-number v-model="retrieveHybridKeywordMinMatch" :min="0" :max="1" :step="0.05"
+                  :precision="2" size="small" />
+              </div>
+            </div>
+            <el-alert v-if="retrieveRan && retrieveFallback" type="warning" :closable="false" show-icon
+              title="查询改写失败，已回退到原问题检索" class="retrieve-alert" />
+            <el-alert v-if="retrieveRan && retrieveKeywordFallback" type="warning" :closable="false" show-icon
+              title="关键词检索失败，已回退纯向量检索" class="retrieve-alert" />
+            <el-alert v-if="retrieveRan && retrieveRerankFallback" type="warning" :closable="false" show-icon
+              title="精排调用失败，已回退融合顺序" class="retrieve-alert" />
+            <div v-if="retrieveRan" class="retrieve-hybrid-summary">
+              <el-tag size="small" :type="retrieveHybridEnabled ? 'success' : 'info'">
+                {{ retrieveHybridEnabled ? '混合检索' : '纯向量' }}
+              </el-tag>
+              <template v-if="retrieveHybridEnabled">
+                <span class="hybrid-summary-text">
+                  {{ fusionLabel(retrieveHybridFusion) }} · 向量 {{ retrieveHybridVectorWeight }} / 关键词 {{ retrieveHybridKeywordWeight }}
+                </span>
+                <el-tag v-for="ch in retrieveChannels" :key="ch" size="small" type="info">
+                  {{ channelLabel(ch) }}
+                </el-tag>
+              </template>
+              <el-tag v-if="retrieveRerankEnabled" size="small" type="warning">
+                精排(候选 {{ retrieveRerankCandidateTopK }}/阈值 {{ retrieveRerankScoreThreshold }})
+              </el-tag>
+            </div>
+            <div v-if="retrieveRan && retrieveEffectiveQueries.length > 0" class="retrieve-queries">
+              <span class="queries-label">实际检索查询（{{ retrieveEffectiveQueries.length }}）</span>
+              <el-tag v-for="(q, qIdx) in retrieveEffectiveQueries" :key="qIdx" size="small" type="info"
+                class="query-tag">
+                {{ q }}
+              </el-tag>
             </div>
             <el-empty v-if="retrieveRan && retrieveHits.length === 0" description="无命中片段，可降低相似度阈值后再试" />
             <ul v-else-if="retrieveHits.length > 0" class="retrieve-hits">
               <li v-for="(hit, idx) in retrieveHits" :key="idx" class="retrieve-hit">
                 <div class="hit-meta">
                   <el-tag size="small" type="success">{{ formatScore(hit.score) }}</el-tag>
+                  <el-tag v-for="src in hit.retrievalSources ?? []" :key="src" size="small"
+                    :type="src === 'keyword' ? 'warning' : 'info'">
+                    {{ channelLabel(src) }}
+                  </el-tag>
+                  <el-tag v-if="hit.vectorScore != null" size="small" type="info">
+                    向量 {{ formatScore(hit.vectorScore) }}
+                  </el-tag>
+                  <el-tag v-if="hit.keywordScore != null" size="small" type="warning">
+                    关键词 {{ formatScore(hit.keywordScore) }}
+                  </el-tag>
+                  <el-tag v-if="hit.fusionScore != null" size="small" type="warning">
+                    融合 {{ formatScore(hit.fusionScore) }}
+                  </el-tag>
+                  <el-tag v-if="hit.rerankScore != null" size="small" type="warning">
+                    精排 {{ formatScore(hit.rerankScore) }}
+                  </el-tag>
                   <span class="hit-file">{{ hit.filename || '未知文件' }}</span>
                 </div>
                 <div v-if="hit.summary" class="hit-summary-block">
@@ -172,7 +266,7 @@
       </template>
     </el-dialog>
 
-    <el-dialog v-model="showSettingsDialog" title="知识库设置" width="520px">
+    <el-dialog v-model="showSettingsDialog" title="知识库设置" width="560px">
       <el-form :model="settingsForm" label-width="120px">
         <el-form-item label="名称">
           <el-input v-model="settingsForm.name" placeholder="知识库名称" />
@@ -199,6 +293,99 @@
         <el-form-item label="相似度阈值">
           <el-input-number v-model="settingsForm.similarityThreshold" :min="0" :max="1" :step="0.05" :precision="2" />
         </el-form-item>
+        <el-form-item label="查询优化模式">
+          <el-select v-model="settingsForm.queryMode" style="width: 200px">
+            <el-option label="关闭" value="off" />
+            <el-option label="Query 改写" value="rewrite" />
+            <el-option label="Multi-Query" value="multi_query" />
+          </el-select>
+        </el-form-item>
+        <el-form-item v-if="settingsForm.queryMode === 'multi_query'" label="Multi-Query 变体数">
+          <el-input-number v-model="settingsForm.multiQueryCount" :min="1" :max="5" />
+        </el-form-item>
+        <el-divider content-position="left">混合检索</el-divider>
+        <el-form-item label="启用混合检索">
+          <el-switch v-model="settingsForm.hybridEnabled" />
+          <span class="settings-hint inline-hint">关闭时保持纯向量检索</span>
+        </el-form-item>
+        <template v-if="settingsForm.hybridEnabled">
+          <el-form-item label="融合方式">
+            <el-select v-model="settingsForm.hybridFusion" style="width: 200px">
+              <el-option label="加权 RRF（weighted_rrf）" value="weighted_rrf" />
+              <el-option label="标准 RRF（rrf）" value="rrf" />
+            </el-select>
+          </el-form-item>
+          <el-form-item label="向量权重">
+            <el-input-number v-model="settingsForm.hybridVectorWeight" :min="0" :max="1" :step="0.05"
+              :precision="2" />
+            <span class="settings-hint inline-hint">关键词权重</span>
+            <el-input-number v-model="settingsForm.hybridKeywordWeight" :min="0" :max="1" :step="0.05"
+              :precision="2" />
+          </el-form-item>
+          <el-form-item label="RRF k">
+            <el-input-number v-model="settingsForm.hybridRrfK" :min="1" :max="100" />
+            <span class="settings-hint inline-hint">向量候选 topK</span>
+            <el-input-number v-model="settingsForm.hybridVectorTopK" :min="1" :max="50" />
+          </el-form-item>
+          <el-form-item label="关键词候选 topK">
+            <el-input-number v-model="settingsForm.hybridKeywordTopK" :min="1" :max="50" />
+          </el-form-item>
+          <el-form-item label="关键词最低匹配">
+            <el-input-number v-model="settingsForm.hybridKeywordMinMatch" :min="0" :max="1" :step="0.05"
+              :precision="2" />
+            <span class="settings-hint inline-hint">命中词数 / 总词数下限</span>
+          </el-form-item>
+          <p class="settings-hint">标准 RRF 两路等权，忽略权重；权重各 0–1 且不能同时为 0。关闭时参数保留但不生效。</p>
+        </template>
+        <p v-else class="settings-hint">混合检索已关闭：仅执行向量检索，混合参数保留但不生效。</p>
+        <el-divider content-position="left">精排（Rerank）</el-divider>
+        <el-form-item label="启用精排">
+          <el-switch v-model="settingsForm.rerankEnabled" />
+          <span class="settings-hint inline-hint">由服务端配置的百炼 qwen3-rerank 处理</span>
+        </el-form-item>
+        <template v-if="settingsForm.rerankEnabled">
+          <el-form-item label="精排候选池">
+            <el-input-number v-model="settingsForm.rerankCandidateTopK" :min="1" :max="50" />
+            <span class="settings-hint inline-hint">融合后先取候选池再精排，最后截断 topK</span>
+          </el-form-item>
+          <el-form-item label="精排分数阈值">
+            <el-input-number v-model="settingsForm.rerankScoreThreshold" :min="0" :max="1" :step="0.05"
+              :precision="2" />
+            <span class="settings-hint inline-hint">0 表示不过滤；分数为单次请求内相对分</span>
+          </el-form-item>
+        </template>
+        <el-divider content-position="left">文档解析与增强</el-divider>
+        <el-form-item label="解析模式">
+          <el-select v-model="settingsForm.parseMode" style="width: 200px">
+            <el-option label="结构化（默认）" value="structured" />
+            <el-option label="基础纯文本" value="basic" />
+            <el-option label="外部高保真（Docling）" value="external" />
+          </el-select>
+          <span class="settings-hint inline-hint">外部模式需服务端配置 DOCLING_BASE_URL，否则回退结构化</span>
+        </el-form-item>
+        <el-form-item label="切分策略">
+          <el-select v-model="settingsForm.chunkStrategy" style="width: 200px">
+            <el-option label="结构感知（默认）" value="structure" />
+            <el-option label="Token 滑窗" value="token" />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="文档级 LLM 增强">
+          <el-switch v-model="settingsForm.llmDocumentEnabled" />
+          <span class="settings-hint inline-hint">每文档最多 1 次调用，抽取标题/摘要/标签/业务字段</span>
+        </el-form-item>
+        <el-form-item label="逐块 LLM 增强">
+          <el-select v-model="settingsForm.llmChunkMode" style="width: 200px">
+            <el-option label="关闭" value="off" />
+            <el-option label="摘要" value="summary" />
+            <el-option label="上下文前缀" value="contextual" />
+            <el-option label="摘要 + 上下文前缀" value="summary_contextual" />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="业务场景提示词">
+          <el-input v-model="settingsForm.llmPrompt" type="textarea" :rows="2" maxlength="2000"
+            show-word-limit placeholder="可选，例如：本库为合同文档，优先抽取合同编号、签约方、生效日期" />
+        </el-form-item>
+        <p class="settings-hint">修改解析/切分/LLM 增强只影响之后上传与重新入库的文档；已入库文档需点「重新向量化」后生效。</p>
       </el-form>
       <template #footer>
         <el-button @click="showSettingsDialog = false">取消</el-button>
@@ -255,12 +442,49 @@ const settingsForm = ref({
   chunkOverlap: 0,
   topK: 5,
   similarityThreshold: 0.5,
+  queryMode: 'rewrite',
+  multiQueryCount: 3,
+  hybridEnabled: true,
+  hybridFusion: 'weighted_rrf',
+  hybridVectorWeight: 0.5,
+  hybridKeywordWeight: 0.5,
+  hybridRrfK: 60,
+  hybridVectorTopK: 10,
+  hybridKeywordTopK: 10,
+  hybridKeywordMinMatch: 0.2,
+  rerankEnabled: false,
+  rerankCandidateTopK: 20,
+  rerankScoreThreshold: 0,
+  parseMode: 'structured',
+  chunkStrategy: 'structure',
+  llmDocumentEnabled: false,
+  llmChunkMode: 'summary',
+  llmPrompt: '',
 })
 const settingsSnapshot = ref({ chunkSize: 800, chunkOverlap: 0 })
 const mainView = ref<'docs' | 'retrieve' | 'eval'>('docs')
 const retrieveQuery = ref('')
 const retrieveTopK = ref(5)
 const retrieveThreshold = ref(0.5)
+const retrieveQueryMode = ref('rewrite')
+const retrieveMultiQueryCount = ref(3)
+const retrieveHybridEnabled = ref(true)
+const retrieveHybridFusion = ref('weighted_rrf')
+const retrieveHybridVectorWeight = ref(0.5)
+const retrieveHybridKeywordWeight = ref(0.5)
+const retrieveHybridRrfK = ref(60)
+const retrieveHybridVectorTopK = ref(10)
+const retrieveHybridKeywordTopK = ref(10)
+const retrieveHybridKeywordMinMatch = ref(0.2)
+const retrieveShowHybridParams = ref(false)
+const retrieveKeywordFallback = ref(false)
+const retrieveRerankEnabled = ref(false)
+const retrieveRerankCandidateTopK = ref(20)
+const retrieveRerankScoreThreshold = ref(0)
+const retrieveRerankFallback = ref(false)
+const retrieveChannels = ref<string[]>([])
+const retrieveEffectiveQueries = ref<string[]>([])
+const retrieveFallback = ref(false)
 const retrieveHits = ref<KnowledgeRetrieveHit[]>([])
 const retrieveLoading = ref(false)
 const retrieveRan = ref(false)
@@ -315,6 +539,12 @@ function resetRetrievePanel() {
   retrieveQuery.value = ''
   retrieveHits.value = []
   retrieveRan.value = false
+  retrieveEffectiveQueries.value = []
+  retrieveFallback.value = false
+  retrieveKeywordFallback.value = false
+  retrieveRerankFallback.value = false
+  retrieveChannels.value = []
+  retrieveShowHybridParams.value = false
   expandedHits.value = new Set()
   expandedSummaries.value = new Set()
 }
@@ -327,7 +557,25 @@ function toggleRetrieveTest() {
   }
   retrieveTopK.value = currentKb.value.topK ?? 5
   retrieveThreshold.value = currentKb.value.similarityThreshold ?? 0.5
+  retrieveQueryMode.value = currentKb.value.queryMode ?? 'rewrite'
+  retrieveMultiQueryCount.value = currentKb.value.multiQueryCount ?? 3
+  syncRetrieveHybridDefaults(currentKb.value)
+  retrieveRerankEnabled.value = currentKb.value.rerankEnabled ?? false
+  retrieveRerankCandidateTopK.value = currentKb.value.rerankCandidateTopK ?? 20
+  retrieveRerankScoreThreshold.value = currentKb.value.rerankScoreThreshold ?? 0
   mainView.value = 'retrieve'
+}
+
+/** 将知识库混合检索配置同步为召回测试默认值。 */
+function syncRetrieveHybridDefaults(kb: KnowledgeBase) {
+  retrieveHybridEnabled.value = kb.hybridEnabled ?? true
+  retrieveHybridFusion.value = kb.hybridFusion ?? 'weighted_rrf'
+  retrieveHybridVectorWeight.value = kb.hybridVectorWeight ?? 0.5
+  retrieveHybridKeywordWeight.value = kb.hybridKeywordWeight ?? 0.5
+  retrieveHybridRrfK.value = kb.hybridRrfK ?? 60
+  retrieveHybridVectorTopK.value = kb.hybridVectorTopK ?? 10
+  retrieveHybridKeywordTopK.value = kb.hybridKeywordTopK ?? 10
+  retrieveHybridKeywordMinMatch.value = kb.hybridKeywordMinMatch ?? 0.2
 }
 
 /** 切换评估看板与文档表。 */
@@ -344,6 +592,18 @@ function toggleEval() {
 function formatScore(score: number | null | undefined) {
   if (score == null || Number.isNaN(score)) return '-'
   return score.toFixed(4)
+}
+
+/** 混合融合方式显示标签。 */
+function fusionLabel(value: string | null | undefined) {
+  return value === 'rrf' ? '标准 RRF' : '加权 RRF'
+}
+
+/** 检索通道显示标签。 */
+function channelLabel(value: string) {
+  if (value === 'vector') return '向量'
+  if (value === 'keyword') return '关键词'
+  return value
 }
 
 function toggleHitExpand(idx: number) {
@@ -404,8 +664,27 @@ async function runRetrieveTest() {
       query,
       topK: retrieveTopK.value,
       similarityThreshold: retrieveThreshold.value,
+      queryMode: retrieveQueryMode.value,
+      multiQueryCount: retrieveMultiQueryCount.value,
+      hybridEnabled: retrieveHybridEnabled.value,
+      hybridFusion: retrieveHybridFusion.value,
+      hybridVectorWeight: retrieveHybridVectorWeight.value,
+      hybridKeywordWeight: retrieveHybridKeywordWeight.value,
+      hybridRrfK: retrieveHybridRrfK.value,
+      hybridVectorTopK: retrieveHybridVectorTopK.value,
+      hybridKeywordTopK: retrieveHybridKeywordTopK.value,
+      hybridKeywordMinMatch: retrieveHybridKeywordMinMatch.value,
+      rerankEnabled: retrieveRerankEnabled.value,
+      rerankCandidateTopK: retrieveRerankCandidateTopK.value,
+      rerankScoreThreshold: retrieveRerankScoreThreshold.value,
     })
     retrieveHits.value = result.hits ?? []
+    retrieveEffectiveQueries.value = result.effectiveQueries ?? [query]
+    retrieveFallback.value = !!result.rewriteFallback
+    retrieveKeywordFallback.value = !!result.keywordFallback
+    retrieveRerankFallback.value = !!result.rerankFallback
+    retrieveChannels.value = result.retrievalChannels
+      ?? (retrieveHybridEnabled.value ? ['vector', 'keyword'] : ['vector'])
     retrieveRan.value = true
     expandedHits.value = new Set()
     expandedSummaries.value = new Set()
@@ -423,6 +702,24 @@ function openSettings() {
     chunkOverlap: kb.chunkOverlap ?? 0,
     topK: kb.topK ?? 5,
     similarityThreshold: kb.similarityThreshold ?? 0.5,
+    queryMode: kb.queryMode ?? 'rewrite',
+    multiQueryCount: kb.multiQueryCount ?? 3,
+    hybridEnabled: kb.hybridEnabled ?? true,
+    hybridFusion: kb.hybridFusion ?? 'weighted_rrf',
+    hybridVectorWeight: kb.hybridVectorWeight ?? 0.5,
+    hybridKeywordWeight: kb.hybridKeywordWeight ?? 0.5,
+    hybridRrfK: kb.hybridRrfK ?? 60,
+    hybridVectorTopK: kb.hybridVectorTopK ?? 10,
+    hybridKeywordTopK: kb.hybridKeywordTopK ?? 10,
+    hybridKeywordMinMatch: kb.hybridKeywordMinMatch ?? 0.2,
+    rerankEnabled: kb.rerankEnabled ?? false,
+    rerankCandidateTopK: kb.rerankCandidateTopK ?? 20,
+    rerankScoreThreshold: kb.rerankScoreThreshold ?? 0,
+    parseMode: kb.parseMode ?? 'structured',
+    chunkStrategy: kb.chunkStrategy ?? 'structure',
+    llmDocumentEnabled: kb.llmDocumentEnabled ?? false,
+    llmChunkMode: kb.llmChunkMode ?? 'summary',
+    llmPrompt: kb.llmPrompt ?? '',
   }
   settingsSnapshot.value = {
     chunkSize: settingsForm.value.chunkSize,
@@ -441,6 +738,11 @@ async function handleSaveSettings() {
     ElMessage.warning('重叠 token 数须小于切分大小')
     return
   }
+  if (settingsForm.value.hybridEnabled
+    && settingsForm.value.hybridVectorWeight + settingsForm.value.hybridKeywordWeight <= 0) {
+    ElMessage.warning('向量权重与关键词权重不能同时为 0')
+    return
+  }
   savingSettings.value = true
   try {
     const updated = await knowledgeApi.update({
@@ -451,9 +753,35 @@ async function handleSaveSettings() {
       chunkOverlap: settingsForm.value.chunkOverlap,
       topK: settingsForm.value.topK,
       similarityThreshold: settingsForm.value.similarityThreshold,
+      queryMode: settingsForm.value.queryMode,
+      multiQueryCount: settingsForm.value.multiQueryCount,
+      hybridEnabled: settingsForm.value.hybridEnabled,
+      hybridFusion: settingsForm.value.hybridFusion,
+      hybridVectorWeight: settingsForm.value.hybridVectorWeight,
+      hybridKeywordWeight: settingsForm.value.hybridKeywordWeight,
+      hybridRrfK: settingsForm.value.hybridRrfK,
+      hybridVectorTopK: settingsForm.value.hybridVectorTopK,
+      hybridKeywordTopK: settingsForm.value.hybridKeywordTopK,
+      hybridKeywordMinMatch: settingsForm.value.hybridKeywordMinMatch,
+      rerankEnabled: settingsForm.value.rerankEnabled,
+      rerankCandidateTopK: settingsForm.value.rerankCandidateTopK,
+      rerankScoreThreshold: settingsForm.value.rerankScoreThreshold,
+      parseMode: settingsForm.value.parseMode,
+      chunkStrategy: settingsForm.value.chunkStrategy,
+      llmDocumentEnabled: settingsForm.value.llmDocumentEnabled,
+      llmChunkMode: settingsForm.value.llmChunkMode,
+      llmPrompt: settingsForm.value.llmPrompt,
     })
     const idx = kbList.value.findIndex(k => k.id === updated.id)
     if (idx >= 0) kbList.value[idx] = updated
+    retrieveTopK.value = updated.topK ?? retrieveTopK.value
+    retrieveThreshold.value = updated.similarityThreshold ?? retrieveThreshold.value
+    retrieveQueryMode.value = updated.queryMode ?? retrieveQueryMode.value
+    retrieveMultiQueryCount.value = updated.multiQueryCount ?? retrieveMultiQueryCount.value
+    syncRetrieveHybridDefaults(updated)
+    retrieveRerankEnabled.value = updated.rerankEnabled ?? false
+    retrieveRerankCandidateTopK.value = updated.rerankCandidateTopK ?? 20
+    retrieveRerankScoreThreshold.value = updated.rerankScoreThreshold ?? 0
     showSettingsDialog.value = false
     ElMessage.success('已保存')
   } catch { /* 已 toast */ }
@@ -722,6 +1050,69 @@ onUnmounted(() => {
   gap: 8px;
   font-size: 13px;
   color: #606266;
+}
+
+.retrieve-alert {
+  margin-bottom: 10px;
+}
+
+.hybrid-params {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border: 1px solid #ebeef5;
+  border-radius: 6px;
+  background: #fafafa;
+  font-size: 12px;
+  color: #606266;
+}
+
+.retrieve-hybrid-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 10px;
+  font-size: 12px;
+}
+
+.hybrid-summary-text {
+  color: #909399;
+}
+
+.inline-hint {
+  display: inline;
+  margin: 0 8px;
+}
+
+.rerank-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: nowrap;
+}
+
+.retrieve-queries {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 12px;
+  font-size: 12px;
+  color: #606266;
+}
+
+.queries-label {
+  color: #909399;
+}
+
+.query-tag {
+  max-width: 100%;
+  height: auto;
+  white-space: normal;
+  word-break: break-word;
 }
 
 .retrieve-hits {

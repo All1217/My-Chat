@@ -15,6 +15,29 @@ public class RoleplayAnswerPolicy implements AnswerPolicy {
         return "roleplay";
     }
 
+    /** 角色扮演的 roleplay 动作成功即本回合终态，不再请求 Planner 二次决策。 */
+    @Override
+    public boolean terminatesAfterAction(String actionId) {
+        return "roleplay".equals(actionId);
+    }
+
+    /** 没有成功 roleplay 观察时不允许 finish 收尾，避免把占位「已回复」交付给用户。 */
+    @Override
+    public boolean allowsFinish(AgentDecision decision, List<AgentStepResult> steps) {
+        if (steps == null) {
+            return false;
+        }
+        for (AgentStepResult step : steps) {
+            if (step != null
+                    && "roleplay".equals(step.actionId())
+                    && step.status() == AgentStepResult.Status.SUCCEEDED
+                    && StringUtils.hasText(step.observation())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     /** 取角色动作观察；没有动作时回退 finish 正文。 */
     @Override
     public String answer(AgentRunRequest request, AgentDecision decision, List<AgentStepResult> steps) {

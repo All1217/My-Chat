@@ -35,7 +35,10 @@ export const knowledgeApi = {
     }),
 
   retrieveTest: (payload: KnowledgeRetrieveTestRequest) =>
-    ragClient.post<KnowledgeRetrieveTestResponse>('/ai/knowledge-base/documents/retrieve-test', payload),
+    ragClient.post<KnowledgeRetrieveTestResponse>('/ai/knowledge-base/documents/retrieve-test', payload, {
+      // Query 改写/Multi-Query 含一次 LLM 调用（后端有 8s 超时），放宽前端超时避免过早中断
+      timeout: 60_000,
+    }),
 
   listChunks: (id: string) =>
     ragClient.get<DocumentChunkListResponse>('/ai/knowledge-base/documents/chunks', { params: { id } }),

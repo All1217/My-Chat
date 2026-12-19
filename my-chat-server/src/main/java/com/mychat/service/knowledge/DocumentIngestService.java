@@ -15,6 +15,13 @@ import com.mychat.mapper.DocumentMetaMapper;
 import com.mychat.mapper.KnowledgeBaseMapper;
 import com.mychat.service.knowledge.api.KnowledgeMetadataKeys;
 import com.mychat.service.knowledge.api.KnowledgeJobs;
+import com.mychat.document.DocumentProcessingService;
+import com.mychat.document.api.DocumentProcessingRequest;
+import com.mychat.document.api.DocumentSource;
+import com.mychat.document.api.ProcessedChunk;
+import com.mychat.document.api.ProcessedDocument;
+import com.mychat.document.api.ProcessingProfile;
+import org.springframework.ai.document.Document;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Service;
@@ -48,9 +55,8 @@ public class DocumentIngestService {
     private final DocumentMetaMapper documentMetaMapper;
     private final AsyncJobMapper asyncJobMapper;
     private final AsyncJobService asyncJobService;
-    private final DocumentService documentService;
     private final EmbeddingService embeddingService;
-    private final ChunkSummaryService chunkSummaryService;
+    private final DocumentProcessingService documentProcessingService;
     private final DocumentChunkService documentChunkService;
     /** Spring Boot 4 只注册 Jackson 3 Bean，Jackson 2 Mapper 需自建（与 ChatStreamEventWriter 一致） */
     private final ObjectMapper objectMapper = new ObjectMapper();
@@ -61,18 +67,16 @@ public class DocumentIngestService {
             DocumentMetaMapper documentMetaMapper,
             AsyncJobMapper asyncJobMapper,
             @Lazy AsyncJobService asyncJobService,
-            DocumentService documentService,
+            DocumentProcessingService documentProcessingService,
             EmbeddingService embeddingService,
-            ChunkSummaryService chunkSummaryService,
             DocumentChunkService documentChunkService) {
         this.ingestProperties = ingestProperties;
         this.knowledgeBaseMapper = knowledgeBaseMapper;
         this.documentMetaMapper = documentMetaMapper;
         this.asyncJobMapper = asyncJobMapper;
         this.asyncJobService = asyncJobService;
-        this.documentService = documentService;
+        this.documentProcessingService = documentProcessingService;
         this.embeddingService = embeddingService;
-        this.chunkSummaryService = chunkSummaryService;
         this.documentChunkService = documentChunkService;
     }
 
@@ -137,18 +141,29 @@ public class DocumentIngestService {
         int chunkOverlap = KnowledgeBaseSettings.chunkOverlapOrDefault(kb != null ? kb.getChunkOverlap() : null);
 
         int written = 0;
-        try (InputStream in = Files.newInputStream(path)) {
-            // 切段写入：按该库当前 chunkSize / overlap
-            DocumentService.ProcessedDocument processed = documentService.processDocument(
-                    in, meta.getFilename(), meta.getKbId(), documentId, chunkSize, chunkOverlap);
-            // 摘要：每块 LLM 短摘要拼进 content，失败则该块仍用原文
-            var segments = chunkSummaryService.enrich(processed.segments());
-            // 切段表双写：列表只读原文+摘要，不扫 vector_store
-            documentChunkService.replace(documentId, meta.getKbId(), segments);
+        try {
+            // 1. 按知识库当前策略解析/切分/LLM 增强
+            ProcessingProfile profile = documentProcessingService.resolveProfile(
+                    kb != null ? kb.getParseMode() : null,
+                    kb != null ? kb.getChunkStrategy() : null,
+                    chunkSize, chunkOverlap,
+                    kb != null && Boolean.TRUE.equals(kb.getLlmDocumentEnabled()),
+                    kb != null ? kb.getLlmChunkMode() : null,
+                    kb != null ? kb.getLlmPrompt() : null);
+            byte[] bytes = Files.readAllBytes(path);
+            ProcessedDocument processed = documentProcessingService.process(new DocumentProcessingRequest(
+                    documentId, meta.getKbId(),
+                    new DocumentSource(meta.getFilename(), bytes), profile, true));
+            // 2. 记录处理快照与告警，便于追溯旧文档按哪套策略生成
+            updateProcessingMeta(meta, processed);
+            // 3. 转向量段并双写切段表
+            List<Document> segments = toVectorSegments(documentId, meta.getKbId(), processed);
+            documentChunkService.replaceProcessed(documentId, meta.getKbId(), processed.getChunks());
             written = embeddingService.storeSegmentsBatched(
                     segments, ingestProperties.getEmbedBatchSize());
             markReady(documentId, written);
-            log.info("文档入库成功 documentId={} chunks={}", documentId, written);
+            log.info("文档入库成功 documentId={} chunks={} warnings={}", documentId, written,
+                    processed.getWarnings().size());
         } catch (EmbeddingService.PartialEmbedException e) {
             // 失败回滚：只删本轮已写入的向量，并清切段表
             written = e.written();
@@ -167,6 +182,72 @@ public class DocumentIngestService {
             markFailed(documentId, msg);
             throw e;
         }
+    }
+
+    /** 把处理产物转为现有向量 Document：embeddingText 入库，原文/摘要/结构元数据进 metadata。 */
+    private static List<Document> toVectorSegments(String documentId, String kbId,
+                                                   ProcessedDocument processed) {
+        List<Document> segments = new ArrayList<>();
+        List<ProcessedChunk> chunks = processed.getChunks();
+        for (int i = 0; i < chunks.size(); i++) {
+            ProcessedChunk chunk = chunks.get(i);
+            Map<String, Object> meta = new java.util.HashMap<>();
+            meta.put(KnowledgeMetadataKeys.FILENAME, processed.getFilename());
+            meta.put(KnowledgeMetadataKeys.DOCUMENT_ID, documentId);
+            if (kbId != null && !kbId.isEmpty()) {
+                meta.put(KnowledgeMetadataKeys.KB_ID, kbId);
+            }
+            meta.put(KnowledgeMetadataKeys.ORIGINAL,
+                    chunk.getText() == null ? "" : chunk.getText());
+            if (StringUtils.hasText(chunk.getSummary())) {
+                meta.put(KnowledgeMetadataKeys.SUMMARY, chunk.getSummary());
+            }
+            if (StringUtils.hasText(chunk.getSectionPath())) {
+                meta.put(KnowledgeMetadataKeys.SECTION_PATH, chunk.getSectionPath());
+            }
+            if (chunk.getPageStart() != null) {
+                meta.put(KnowledgeMetadataKeys.PAGE_START, chunk.getPageStart());
+            }
+            if (chunk.getPageEnd() != null) {
+                meta.put(KnowledgeMetadataKeys.PAGE_END, chunk.getPageEnd());
+            }
+            if (StringUtils.hasText(chunk.getChunkType())) {
+                meta.put(KnowledgeMetadataKeys.CHUNK_TYPE, chunk.getChunkType());
+            }
+            if (chunk.getMetadata() != null) {
+                meta.putAll(chunk.getMetadata());
+            }
+            String segmentId = UUID.nameUUIDFromBytes(
+                    (documentId + "_" + i).getBytes(java.nio.charset.StandardCharsets.UTF_8)).toString();
+            String content = StringUtils.hasText(chunk.getEmbeddingText())
+                    ? chunk.getEmbeddingText() : chunk.getText();
+            segments.add(new Document(segmentId, content == null ? "" : content, meta));
+        }
+        return segments;
+    }
+
+    /** 写入处理 profile 快照、文档级 LLM 元数据与警告到 document_meta。 */
+    private void updateProcessingMeta(DocumentMeta meta, ProcessedDocument processed) {
+        DocumentMeta snapshot = new DocumentMeta();
+        snapshot.setId(meta.getId());
+        snapshot.setProcessorVersion(DocumentProcessingService.PROCESSOR_VERSION);
+        snapshot.setProcessingProfile(DocumentProcessingService.profileSnapshot(processed.getProfile()));
+        snapshot.setLlmMetadata(llmMetadataOf(processed));
+        snapshot.setProcessingWarnings(new ArrayList<>(processed.getWarnings()));
+        documentMetaMapper.updateById(snapshot);
+    }
+
+    /** 文档级元数据转为可写入 JSONB 的 Map。 */
+    private static Map<String, Object> llmMetadataOf(ProcessedDocument processed) {
+        Map<String, Object> map = new java.util.LinkedHashMap<>();
+        var metadata = processed.getMetadata();
+        if (metadata != null) {
+            map.put("title", metadata.getTitle());
+            map.put("summary", metadata.getSummary());
+            map.put("tags", metadata.getTags());
+            map.put("businessFields", metadata.getBusinessFields());
+        }
+        return map;
     }
 
     /**

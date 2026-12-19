@@ -67,11 +67,17 @@ My-Chat 是大模型应用平台：在 **Vue 3 + Spring Boot + Spring AI** 上�
 
 > 单角色沉浸对话：角色卡 → 开场白 → 多轮流式对话 → 结束评估 → 复盘。
 
-- 角色卡：自研 V2 兼容 schema + 表单编辑器 + 3 个内置模板；人设 / 性格 / 场景 / 开场白 / 示例对话 / 系统指令
-- 会话：角色 1:N 会话，`roleplay_session.id` 即 `conversationId`；卡快照冻结人设，开场白写 Session Memory
+- 角色卡：自研 V2 兼容 schema + 表单编辑器 + 3 个内置模板；人设 / 性格 / 场景 / 开场白 / 示例对话 / 系统指令；角色库“我的角色”只列用户角色，模板单独分区
+- 会话：角色 1:N 会话，`roleplay_session.id` 即 `conversationId`；卡快照冻结人设，开场白写 Session Memory；会话篇章创建时冻结角色当前篇章、可在会话内覆盖
+- 篇章化知识边界（V38）：角色有当前篇章（`current_arc`）；KB 绑定与世界书条目带 `arc`（`ALL`=通用，Re0 用 `chapter010`/`chapter020`）；检索/世界书只取会话当前篇章 + `ALL`，Arc1 角色不会提前知道 Arc2 设定
+- 系统级知识边界：装配器注入 `【知识边界｜必须遵守】`，只依据本轮角色卡/世界书/知识库资料，禁止用作品预训练记忆补全未提供剧情；配合 RAG/世界书过滤，真实 Re:0 验收中 Arc1 问 Arc2 事实不再泄漏
+- 知识库：角色级 1:N 绑定知识库（会话可覆盖，按当前篇章过滤），对话时检索注入 `world.knowledge`，页面显示“参考设定”引用并写事件留痕
+- 世界书：独立条目（仅当前用户输入关键词触发、优先级、角色前/后注入、启用开关、篇章）；与知识库长文档双轨
+- 评估：四维 rubric（人设一致性 / 沟通效果 / 边界感 / 知识接地）+ 原句/检索引用校验 + 复盘参考设定；带 `chunkId` 的引用原句未命中时接地维不通过并标 `UNVERIFIED_KNOWLEDGE_EVIDENCE`；旧 v1 评估只读兼容
+- 编排稳定性：`roleplay` 动作成功即本回合终态（`AnswerPolicy.terminatesAfterAction`），避免 Planner 重复调用触发 `TOOL_BUDGET` / `[未完成]` 降级；未调用 `roleplay` 直接 finish 会被驳回重试（`allowsFinish`），不再把占位“已回复”交付用户
+- 创作工作台：上传 1–5 份资料 → 异步抽取角色卡 + 世界书草稿 → 表单编辑 → 一键保存为角色；共享角色卡表单，失败可读且清理临时文件
 - 编排：复用 `ChatTurnPipeline`，角色扮演走 `emit_route → load_dialogue → assemble_context → orchestrate → direct_final`，跳过质量环与主聊天润色
-- 评估：三维 rubric（人设一致性 / 沟通效果 / 边界感）+ 原句证据逐字校验 + 复盘页；默认异步任务，可配同步
-- 安全：角色卡 / 用户输入 / 模型输出三处 guardrail，命中可解释（422 或角色内安全偏转）
+- 安全：角色卡 / 用户输入 / 模型输出 / 检索片段四处 guardrail，命中可解释（422 或角色内安全偏转）
 
 详见 [`docs/guide/角色扮演接入指引.md`](docs/guide/角色扮演接入指引.md)。
 

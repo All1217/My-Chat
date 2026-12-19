@@ -170,6 +170,16 @@ public class AgentLoop {
             }
             AgentDecision decision = call.decision();
             if (decision.finish()) {
+                // 2.1 策略前置：要求先有成功动作观察的场景（角色扮演）拒绝空 finish，重试 Planner
+                AnswerPolicy finishPolicy = answerPolicies.require(profile.answerPolicy());
+                if (!finishPolicy.allowsFinish(decision, state.steps())) {
+                    finishRejections++;
+                    if (finishRejections > MAX_FINISH_REJECTIONS) {
+                        return new Termination(AgentFailureCode.DECISION_ERROR, "",
+                                "角色扮演回合未调用 roleplay 动作，无法生成回复");
+                    }
+                    continue;
+                }
                 // 2.2 模型只是"申请交付"：交付判决与证据契约在这里裁决
                 StopGate.Decision stop = meta.adjudicate(metaContext, decision);
                 if (stop.stop()) {
@@ -233,6 +243,12 @@ public class AgentLoop {
             notifyStepCompleted(request, step);
             // 6.1 元认知动作后：更新计划项判定与评分
             meta.afterStep(metaContext(request, profile, state, startedAt), step);
+            // 6.2 终止动作：成功后直接收尾，避免 Planner 再次调用同一动作触发工具预算降级
+            AnswerPolicy answerPolicy = answerPolicies.require(profile.answerPolicy());
+            if (step.status() == AgentStepResult.Status.SUCCEEDED
+                    && answerPolicy.terminatesAfterAction(decision.actionId())) {
+                return Termination.finished(answerPolicy.answer(request, decision, state.steps()));
+            }
             // 预算仍按「动作步数」计数，避免真实工具次数改变五条 paper 链路的默认预算语义。
             if (state.stepCount() > profile.maxToolCalls()) {
                 return new Termination(AgentFailureCode.TOOL_BUDGET, "",

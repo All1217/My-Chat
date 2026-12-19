@@ -19,4 +19,16 @@ public class DocumentChunkItemView {
 
     /** chunk 摘要；旧文档或摘要失败可空 */
     private String summary;
+
+    /** 章节路径；旧文档可空 */
+    private String sectionPath;
+
+    /** 起始页码；旧文档可空 */
+    private Integer pageStart;
+
+    /** 结束页码；旧文档可空 */
+    private Integer pageEnd;
+
+    /** 块类型 TEXT/TABLE/CODE */
+    private String chunkType;
 }

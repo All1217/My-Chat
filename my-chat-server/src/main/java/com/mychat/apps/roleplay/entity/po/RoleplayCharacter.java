@@ -49,6 +49,10 @@ public class RoleplayCharacter {
     @TableField("card_version")
     private Integer cardVersion;
 
+    /** 角色当前篇章；ALL 表示通用；新会话创建时冻结为会话 story_arc。 */
+    @TableField("current_arc")
+    private String currentArc;
+
     @TableField(value = "created_at", fill = FieldFill.INSERT)
     @JsonFormat(pattern = "yyyy-MM-dd HH:mm:ss", timezone = "GMT+8")
     private LocalDateTime createdAt;

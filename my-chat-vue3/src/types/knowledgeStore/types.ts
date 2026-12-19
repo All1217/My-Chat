@@ -6,6 +6,24 @@ export interface KnowledgeBase {
   chunkOverlap: number
   topK: number
   similarityThreshold: number
+  queryMode: string
+  multiQueryCount: number
+  hybridEnabled: boolean
+  hybridFusion: string
+  hybridVectorWeight: number
+  hybridKeywordWeight: number
+  hybridRrfK: number
+  hybridVectorTopK: number
+  hybridKeywordTopK: number
+  hybridKeywordMinMatch: number
+  rerankEnabled: boolean
+  rerankCandidateTopK: number
+  rerankScoreThreshold: number
+  parseMode: string
+  chunkStrategy: string
+  llmDocumentEnabled: boolean
+  llmChunkMode: string
+  llmPrompt?: string | null
   createdAt: string
   updatedAt?: string
 }
@@ -19,6 +37,24 @@ export interface KnowledgeBaseUpdate {
   chunkOverlap: number
   topK: number
   similarityThreshold: number
+  queryMode: string
+  multiQueryCount: number
+  hybridEnabled: boolean
+  hybridFusion: string
+  hybridVectorWeight: number
+  hybridKeywordWeight: number
+  hybridRrfK: number
+  hybridVectorTopK: number
+  hybridKeywordTopK: number
+  hybridKeywordMinMatch: number
+  rerankEnabled: boolean
+  rerankCandidateTopK: number
+  rerankScoreThreshold: number
+  parseMode: string
+  chunkStrategy: string
+  llmDocumentEnabled: boolean
+  llmChunkMode: string
+  llmPrompt?: string | null
 }
 
 export interface DocumentMeta {
@@ -39,6 +75,24 @@ export interface KnowledgeRetrieveTestRequest {
   query: string
   topK?: number
   similarityThreshold?: number
+  queryMode?: string
+  multiQueryCount?: number
+  hybridEnabled?: boolean
+  hybridFusion?: string
+  hybridVectorWeight?: number
+  hybridKeywordWeight?: number
+  hybridRrfK?: number
+  hybridVectorTopK?: number
+  hybridKeywordTopK?: number
+  hybridKeywordMinMatch?: number
+  rerankEnabled?: boolean
+  rerankCandidateTopK?: number
+  rerankScoreThreshold?: number
+  parseMode?: string
+  chunkStrategy?: string
+  llmDocumentEnabled?: boolean
+  llmChunkMode?: string
+  llmPrompt?: string | null
 }
 
 export interface KnowledgeRetrieveHit {
@@ -47,17 +101,45 @@ export interface KnowledgeRetrieveHit {
   filename?: string | null
   documentId?: string | null
   summary?: string | null
+  sectionPath?: string | null
+  pageStart?: number | null
+  pageEnd?: number | null
+  chunkType?: string | null
   chunkId?: string | null
   kbId?: string | null
   parentId?: string | null
   kind?: string | null
   rank?: number | null
+  fusionScore?: number | null
+  vectorScore?: number | null
+  keywordScore?: number | null
+  retrievalSources?: string[]
+  rerankScore?: number | null
 }
 
 export interface KnowledgeRetrieveTestResponse {
   kbId: string
   topK: number
   similarityThreshold: number
+  queryMode?: string
+  multiQueryCount?: number
+  effectiveQueries?: string[]
+  rewriteFallback?: boolean
+  hybridEnabled?: boolean
+  hybridFusion?: string
+  hybridVectorWeight?: number
+  hybridKeywordWeight?: number
+  hybridRrfK?: number
+  hybridVectorTopK?: number
+  hybridKeywordTopK?: number
+  hybridKeywordMinMatch?: number
+  keywordFallback?: boolean
+  retrievalChannels?: string[]
+  rerankEnabled?: boolean
+  rerankCandidateTopK?: number
+  rerankScoreThreshold?: number
+  rerankModel?: string | null
+  rerankFallback?: boolean
   hits: KnowledgeRetrieveHit[]
 }
 

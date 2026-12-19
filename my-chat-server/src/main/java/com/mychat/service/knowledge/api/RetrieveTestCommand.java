@@ -19,4 +19,25 @@ public class RetrieveTestCommand {
 
     /** 本次相似度下限；不传则用库设置。 */
     private Double similarityThreshold;
+
+    /** 本次查询优化模式；不传则用知识库设置。 */
+    private String queryMode;
+
+    /** 本次 Multi-Query 变体数；不传则用知识库设置。 */
+    private Integer multiQueryCount;
+
+    /** 本次混合检索覆盖字段；不传则用知识库设置。 */
+    private Boolean hybridEnabled;
+    private String hybridFusion;
+    private Double hybridVectorWeight;
+    private Double hybridKeywordWeight;
+    private Integer hybridRrfK;
+    private Integer hybridVectorTopK;
+    private Integer hybridKeywordTopK;
+    private Double hybridKeywordMinMatch;
+
+    /** 本次精排覆盖字段；不传则用知识库设置。 */
+    private Boolean rerankEnabled;
+    private Integer rerankCandidateTopK;
+    private Double rerankScoreThreshold;
 }

@@ -429,6 +429,8 @@ onMounted(async () => {
 
 .rp-character-identity {
   display: flex;
+  flex: 1;
+  min-width: 0;
   gap: 14px;
   align-items: flex-start;
 
@@ -444,6 +446,20 @@ onMounted(async () => {
   }
 }
 
+.rp-character-actions {
+  display: flex;
+  flex-shrink: 0;
+  flex-wrap: nowrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  white-space: nowrap;
+
+  :deep(.el-button + .el-button) {
+    margin-left: 0;
+  }
+}
+
 .rp-avatar-lg {
   width: 64px;
   height: 64px;
@@ -454,12 +470,6 @@ onMounted(async () => {
   color: #fff;
   font-size: 26px;
   font-weight: 700;
-}
-
-.rp-character-actions {
-  display: flex;
-  gap: 8px;
-  flex-wrap: wrap;
 }
 
 .rp-character-body {
@@ -569,6 +579,15 @@ onMounted(async () => {
 @media (max-width: 860px) {
   .rp-character-body {
     grid-template-columns: 1fr;
+  }
+
+  .rp-character-head {
+    flex-wrap: wrap;
+  }
+
+  .rp-character-actions {
+    width: 100%;
+    flex-wrap: wrap;
   }
 }
 

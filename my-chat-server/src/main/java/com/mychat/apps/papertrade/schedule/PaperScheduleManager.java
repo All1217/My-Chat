@@ -4,6 +4,7 @@ import com.mychat.apps.papertrade.analysis.PaperDipAnalysisService;
 import com.mychat.apps.papertrade.analysis.entity.po.PaperWatchlistAnalysisRun;
 import com.mychat.apps.papertrade.evaluator.PaperTradeEvaluatorService;
 import com.mychat.apps.papertrade.ledger.PaperOrderSettlementService;
+import com.mychat.apps.papertrade.performance.PaperPerformanceService;
 import com.mychat.apps.papertrade.research.PaperResearchService;
 import com.mychat.apps.papertrade.schedule.entity.po.PaperScheduleSettings;
 import com.mychat.apps.papertrade.trader.PaperAiTraderService;
@@ -43,6 +44,7 @@ public class PaperScheduleManager implements ApplicationRunner {
     private final PaperTradeEvaluatorService evaluatorService;
     private final PaperDipAnalysisService analysisService;
     private final PaperOrderSettlementService settlementService;
+    private final PaperPerformanceService performanceService;
     private final ThreadPoolTaskScheduler paperTradeTaskScheduler;
 
     private final AtomicReference<ScheduledFuture<?>> researchFuture = new AtomicReference<>();
@@ -52,6 +54,7 @@ public class PaperScheduleManager implements ApplicationRunner {
     private final AtomicReference<ScheduledFuture<?>> evaluatorFuture = new AtomicReference<>();
     private final AtomicReference<ScheduledFuture<?>> analysisFuture = new AtomicReference<>();
     private final AtomicReference<ScheduledFuture<?>> settlementFuture = new AtomicReference<>();
+    private final AtomicReference<ScheduledFuture<?>> performanceFuture = new AtomicReference<>();
 
     @Override
     public void run(ApplicationArguments args) {
@@ -74,6 +77,7 @@ public class PaperScheduleManager implements ApplicationRunner {
         cancel(evaluatorFuture);
         cancel(analysisFuture);
         cancel(settlementFuture);
+        cancel(performanceFuture);
         if (Boolean.TRUE.equals(cfg.getResearchEnabled())) {
             ScheduledFuture<?> f = paperTradeTaskScheduler.schedule(
                     this::runResearch,
@@ -143,6 +147,12 @@ public class PaperScheduleManager implements ApplicationRunner {
                 new CronTrigger("0 */15 * * * *", zone));
         settlementFuture.set(settlement);
         log.info("挂单结算定时已挂载 cron=0 */15 * * * * zone={}", cfg.getZoneId());
+        // 每日净值快照：工作日 A 股收盘后 15:10 生成/更新最新交易日快照
+        ScheduledFuture<?> performance = paperTradeTaskScheduler.schedule(
+                this::runPerformanceSnapshot,
+                new CronTrigger("0 10 15 * * MON-FRI", zone));
+        performanceFuture.set(performance);
+        log.info("净值快照定时已挂载 cron=0 10 15 * * MON-FRI zone={}", cfg.getZoneId());
     }
 
     void runResearch() {
@@ -214,6 +224,16 @@ public class PaperScheduleManager implements ApplicationRunner {
         }
     }
 
+    /** 定时生成每日净值快照；非交易日由服务内部跳过。 */
+    void runPerformanceSnapshot() {
+        try {
+            var snap = performanceService.refreshSnapshot();
+            log.info("净值快照已更新 date={} equity={}", snap.getSnapshotDate(), snap.getEquity());
+        } catch (Exception e) {
+            log.warn("净值快照跳过或失败: {}", e.getMessage());
+        }
+    }
+
     private void warnIfIntraday() {
         try {
             PaperScheduleSettings cfg = scheduleService.requireSettings();
@@ -224,7 +244,7 @@ public class PaperScheduleManager implements ApplicationRunner {
             }
             LocalTime t = now.toLocalTime();
             if (!t.isBefore(LocalTime.of(9, 0)) && t.isBefore(LocalTime.of(15, 0))) {
-                log.warn("交易员定时落在工作日 09:00–15:00，当前撮合为收盘价，建议 cron ≥15:05");
+                log.warn("交易员定时落在工作日 09:00–15:00，建议 cron ≥15:05，避免盘中产生决策");
             }
         } catch (Exception ignored) {
             // 告警失败不影响执行
@@ -247,5 +267,6 @@ public class PaperScheduleManager implements ApplicationRunner {
         cancel(evaluatorFuture);
         cancel(analysisFuture);
         cancel(settlementFuture);
+        cancel(performanceFuture);
     }
 }

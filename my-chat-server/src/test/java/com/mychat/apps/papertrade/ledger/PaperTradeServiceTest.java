@@ -9,9 +9,12 @@ import com.mychat.apps.papertrade.ledger.entity.po.PaperOrder;
 import com.mychat.apps.papertrade.ledger.entity.po.PaperPosition;
 import com.mychat.apps.papertrade.ledger.entity.vo.PaperOrderVO;
 import com.mychat.apps.papertrade.ledger.mapper.PaperAccountMapper;
+import com.mychat.apps.papertrade.ledger.mapper.PaperCashLedgerMapper;
 import com.mychat.apps.papertrade.ledger.mapper.PaperCooldownMapper;
 import com.mychat.apps.papertrade.ledger.mapper.PaperOrderMapper;
 import com.mychat.apps.papertrade.ledger.mapper.PaperPositionMapper;
+import com.mychat.apps.papertrade.ledger.mapper.PaperTradeFillMapper;
+import com.mychat.apps.papertrade.corporate.mapper.PaperCorporateActionApplyMapper;
 import com.mychat.apps.papertrade.risk.PaperRiskPolicy;
 import com.mychat.apps.papertrade.risk.PaperRiskSettingsService;
 import com.mychat.apps.papertrade.trader.mapper.PaperAiDecisionMapper;
@@ -22,6 +25,7 @@ import org.mockito.ArgumentCaptor;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.LocalTime;
 import java.time.ZoneId;
 import java.time.ZonedDateTime;
 
@@ -47,6 +51,9 @@ class PaperTradeServiceTest {
     private PaperRiskPolicy riskPolicy;
     private PaperTradingSessionGuard sessionGuard;
     private PaperAiDecisionMapper decisionMapper;
+    private PaperTradeFillMapper fillMapper;
+    private PaperCashLedgerMapper cashLedgerMapper;
+    private PaperCorporateActionApplyMapper corporateApplyMapper;
     private PaperTradeProperties props;
     private PaperTradeService service;
 
@@ -61,9 +68,15 @@ class PaperTradeServiceTest {
         riskPolicy = mock(PaperRiskPolicy.class);
         sessionGuard = mock(PaperTradingSessionGuard.class);
         decisionMapper = mock(PaperAiDecisionMapper.class);
+        fillMapper = mock(PaperTradeFillMapper.class);
+        cashLedgerMapper = mock(PaperCashLedgerMapper.class);
+        corporateApplyMapper = mock(PaperCorporateActionApplyMapper.class);
         props = new PaperTradeProperties();
+        when(riskPolicy.policyFor(anyString(), any())).thenReturn(
+                new PaperRiskPolicy.ExitPolicy(new BigDecimal("0.15"), new BigDecimal("0.08"), 5, 0));
         service = new PaperTradeService(accountMapper, positionMapper, orderMapper, cooldownMapper,
-                quoteClient, props, riskSettingsService, riskPolicy, sessionGuard, decisionMapper);
+                quoteClient, props, riskSettingsService, riskPolicy, sessionGuard, decisionMapper,
+                fillMapper, cashLedgerMapper, corporateApplyMapper);
     }
 
     @Test
@@ -133,11 +146,12 @@ class PaperTradeServiceTest {
         pending.setStatus(PaperOrder.STATUS_PENDING);
         when(accountMapper.selectByIdForUpdate(PaperAccount.DEFAULT_ID)).thenReturn(account(new BigDecimal("1000")));
         when(orderMapper.selectById("ord-1")).thenReturn(pending);
+        when(orderMapper.markCancelled("ord-1", "USER_CANCELLED：用户取消待成交订单")).thenReturn(1);
 
         PaperOrderVO vo = service.cancelOrder("ord-1");
 
         assertEquals(PaperOrder.STATUS_CANCELLED, vo.getStatus());
-        verify(orderMapper).updateById(pending);
+        verify(orderMapper).markCancelled("ord-1", "USER_CANCELLED：用户取消待成交订单");
         assertTrue(pending.getRejectReason().startsWith("USER_CANCELLED"));
     }
 
@@ -156,6 +170,31 @@ class PaperTradeServiceTest {
     void cnLotMustBeMultipleOf100() {
         PaperOrderRequest req = request("BUY", 50, null);
         assertThrows(IllegalArgumentException.class, () -> service.submitOrder(req));
+    }
+
+    @Test
+    void cnOddLotSellIsAllowed() {
+        when(accountMapper.selectByIdForUpdate(PaperAccount.DEFAULT_ID)).thenReturn(account(new BigDecimal("1000")));
+        PaperOrderRequest req = request("SELL", 120, null);
+        assertEquals(PaperOrder.STATUS_PENDING, service.submitOrder(req).getStatus());
+    }
+
+    @Test
+    void applyBuyUsesTradeDateForT1AndOpenedAt() {
+        PaperAccount account = account(new BigDecimal("100000"));
+        ResolvedSymbol cn = new ResolvedSymbol("600519", "CN", "1.600519");
+        LocalDate tradeDate = LocalDate.of(2025, 1, 2);
+        ArgumentCaptor<PaperPosition> captor = ArgumentCaptor.forClass(PaperPosition.class);
+
+        service.applyBuy(account, cn, null, 100, new BigDecimal("10.0000"),
+                new BigDecimal("1000.0000"), new BigDecimal("5.0000"), tradeDate);
+
+        verify(positionMapper).insert(captor.capture());
+        PaperPosition pos = captor.getValue();
+        assertEquals(tradeDate, pos.getLockedBuyDate());
+        assertEquals(tradeDate, pos.getOpenedAt().toLocalDate());
+        assertEquals(new BigDecimal("10.0500"), pos.getAvgCost());
+        assertEquals(100, pos.getLockedQty());
     }
 
     private static PaperOrderRequest request(String side, int qty, String idemKey) {

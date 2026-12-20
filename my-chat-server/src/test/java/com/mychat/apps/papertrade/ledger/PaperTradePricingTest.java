@@ -58,4 +58,11 @@ class PaperTradePricingTest {
         assertThat(PaperTradePricing.maxFillQty(9_900L, 0.01, 800, "BUY", true))
                 .isZero();
     }
+
+    @Test
+    void sellDoesNotRoundOddLotDown() {
+        // 卖出 120 股零股，按成交量上限与委托量取小，不强制整手
+        assertThat(PaperTradePricing.maxFillQty(50_000L, 0.01, 120, "SELL", true))
+                .isEqualTo(120);
+    }
 }

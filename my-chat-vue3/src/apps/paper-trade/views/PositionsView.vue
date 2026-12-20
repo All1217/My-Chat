@@ -244,6 +244,7 @@ const runSummary = computed(() => {
   const rows = latestRunDecisions.value
   if (!rows.length) return ''
   const filled = rows.filter((r) => r.execStatus === 'EXECUTED').length
+  const ordered = rows.filter((r) => r.execStatus === 'ORDERED').length
   const skipped = rows.filter((r) => r.execStatus === 'SKIPPED').length
   const pending = rows.filter((r) => r.execStatus === 'PENDING').length
   const reasons = new Map<string, number>()
@@ -255,6 +256,7 @@ const runSummary = computed(() => {
     })
   const reasonText = [...reasons.entries()].map(([k, v]) => `${k}×${v}`).join('、')
   const parts = [`最近一轮：${rows.length} 条决策`, `成交 ${filled}`, `未成交 ${skipped}`]
+  if (ordered) parts.push(`待成交 ${ordered}`)
   if (pending) parts.push(`待确认 ${pending}`)
   return `${parts.join(' · ')}${reasonText ? `（${reasonText}）` : ''}`
 })
@@ -336,10 +338,10 @@ async function onCancelOrder(id: string) {
   try {
     await paperTradeApi.cancelOrder(id)
     ElMessage.success('已取消待成交订单')
-    await refresh()
+    await Promise.all([refresh(), loadDecisions()])
   } catch (e: unknown) {
     ElMessage.error(e instanceof Error ? e.message : '取消失败')
-    await refresh()
+    await Promise.all([refresh(), loadDecisions()])
   }
 }
 

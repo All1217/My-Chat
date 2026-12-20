@@ -32,7 +32,9 @@ public class PaperSqlExportService {
             "paper_research_note",
             "paper_warehouse_analyst_run",
             "paper_warehouse_cleanup_run",
-            "paper_trade_evaluator_run");
+            "paper_trade_evaluator_run",
+            "paper_trade_fill",
+            "paper_cash_ledger");
 
     private final DataSource dataSource;
 

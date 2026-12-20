@@ -58,7 +58,7 @@ public final class PaperTradePricing {
         }
         long cap = (long) Math.floor(tradableShares * participationPct);
         int fill = (int) Math.min(requestedQty, cap);
-        if (cn) {
+        if (cn && "BUY".equalsIgnoreCase(side)) {
             if (fill < 100) {
                 return 0;
             }

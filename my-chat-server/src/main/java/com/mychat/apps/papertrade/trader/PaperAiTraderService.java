@@ -568,9 +568,10 @@ public class PaperAiTraderService {
         // 模型常把「没有持仓、这轮不买」写成 hold；无持仓时归一为 flat（空仓观望），
         // 否则前端动作列会显示成「持有」，与 AI 说的「不买入」自相矛盾。
         String action = rd.action == null ? "HOLD" : rd.action.trim().toUpperCase(Locale.ROOT);
-        d.setAction(normalizeAction(action, hasPosition(symbol)));
+        String normalized = normalizeAction(action, hasPosition(symbol));
+        d.setAction(normalized);
         d.setName(rd.name);
-        d.setQty(resolveQty(rd));
+        d.setQty(resolveQty(rd, normalized));
         d.setRefPrice(rd.referencePrice == null ? null : BigDecimal.valueOf(rd.referencePrice).setScale(4, RoundingMode.HALF_UP));
         // 风控参数由 PaperRiskGuard / 账本按品种平台策略写入，AI 输出一律忽略
         d.setTakeProfitPct(null);
@@ -629,9 +630,11 @@ public class PaperAiTraderService {
         }
     }
 
-    private Integer resolveQty(RawDecision rd) {
+    private Integer resolveQty(RawDecision rd, String action) {
+        boolean sell = PaperAiDecision.ACTION_SELL.equals(action);
         if (rd.quantity != null && rd.quantity > 0) {
-            return floorLot(rd.quantity);
+            // 卖出允许零股（公司行为可能产生非整手持仓），买入仍按整手
+            return sell ? rd.quantity : floorLot(rd.quantity);
         }
         if (rd.capitalRatio != null && rd.referencePrice != null && rd.referencePrice > 0) {
             BigDecimal cash = tradeService.requireAccount().getCash();
@@ -640,7 +643,7 @@ public class PaperAiTraderService {
             }
             double spend = cash.doubleValue() * rd.capitalRatio;
             int raw = (int) Math.floor(spend / rd.referencePrice);
-            return floorLot(raw);
+            return sell ? raw : floorLot(raw);
         }
         return null;
     }

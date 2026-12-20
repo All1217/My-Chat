@@ -12,15 +12,21 @@ import com.mychat.apps.papertrade.risk.PaperRiskSettingsService;
 import com.mychat.apps.papertrade.ledger.entity.dto.PaperOrderRequest;
 import com.mychat.apps.papertrade.ledger.entity.po.PaperAccount;
 import com.mychat.apps.papertrade.ledger.entity.po.PaperCooldown;
+import com.mychat.apps.papertrade.ledger.entity.po.PaperCashLedger;
 import com.mychat.apps.papertrade.ledger.entity.po.PaperOrder;
 import com.mychat.apps.papertrade.ledger.entity.po.PaperPosition;
+import com.mychat.apps.papertrade.ledger.entity.po.PaperTradeFill;
+import com.mychat.apps.papertrade.corporate.entity.po.PaperCorporateActionApply;
 import com.mychat.apps.papertrade.ledger.entity.vo.PaperAccountVO;
 import com.mychat.apps.papertrade.ledger.entity.vo.PaperOrderVO;
 import com.mychat.apps.papertrade.ledger.entity.vo.PaperPositionVO;
 import com.mychat.apps.papertrade.ledger.mapper.PaperAccountMapper;
+import com.mychat.apps.papertrade.ledger.mapper.PaperCashLedgerMapper;
 import com.mychat.apps.papertrade.ledger.mapper.PaperCooldownMapper;
 import com.mychat.apps.papertrade.ledger.mapper.PaperOrderMapper;
 import com.mychat.apps.papertrade.ledger.mapper.PaperPositionMapper;
+import com.mychat.apps.papertrade.ledger.mapper.PaperTradeFillMapper;
+import com.mychat.apps.papertrade.corporate.mapper.PaperCorporateActionApplyMapper;
 import com.mychat.apps.papertrade.trader.entity.po.PaperAiDecision;
 import com.mychat.apps.papertrade.trader.mapper.PaperAiDecisionMapper;
 import org.slf4j.Logger;
@@ -65,6 +71,9 @@ public class PaperTradeService {
     private final PaperRiskPolicy riskPolicy;
     private final PaperTradingSessionGuard sessionGuard;
     private final PaperAiDecisionMapper decisionMapper;
+    private final PaperTradeFillMapper fillMapper;
+    private final PaperCashLedgerMapper cashLedgerMapper;
+    private final PaperCorporateActionApplyMapper corporateApplyMapper;
 
     /** 注入账本 Mapper 与行情客户端。 */
     public PaperTradeService(PaperAccountMapper accountMapper,
@@ -76,7 +85,10 @@ public class PaperTradeService {
                              @Lazy PaperRiskSettingsService riskSettingsService,
                              PaperRiskPolicy riskPolicy,
                              PaperTradingSessionGuard sessionGuard,
-                             PaperAiDecisionMapper decisionMapper) {
+                             PaperAiDecisionMapper decisionMapper,
+                             PaperTradeFillMapper fillMapper,
+                             PaperCashLedgerMapper cashLedgerMapper,
+                             PaperCorporateActionApplyMapper corporateApplyMapper) {
         this.accountMapper = accountMapper;
         this.positionMapper = positionMapper;
         this.orderMapper = orderMapper;
@@ -87,6 +99,9 @@ public class PaperTradeService {
         this.riskPolicy = riskPolicy;
         this.sessionGuard = sessionGuard;
         this.decisionMapper = decisionMapper;
+        this.fillMapper = fillMapper;
+        this.cashLedgerMapper = cashLedgerMapper;
+        this.corporateApplyMapper = corporateApplyMapper;
     }
 
     /** 返回默认模拟账户，并按持仓市值估算权益。 */
@@ -251,7 +266,7 @@ public class PaperTradeService {
             throw new IllegalArgumentException("数量必须为正整数");
         }
         ResolvedSymbol resolved = MarketSymbolParser.parse(request.getSymbol());
-        if (resolved.cn() && qty % 100 != 0) {
+        if (resolved.cn() && PaperOrder.SIDE_BUY.equals(side) && qty % 100 != 0) {
             throw new IllegalArgumentException("A 股数量须为 100 股整数倍");
         }
         String source = StringUtils.hasText(request.getSource())
@@ -309,9 +324,13 @@ public class PaperTradeService {
         if (!PaperOrder.STATUS_PENDING.equals(order.getStatus())) {
             throw new IllegalStateException("仅待成交订单可以取消");
         }
+        String reason = "USER_CANCELLED：用户取消待成交订单";
+        int updated = orderMapper.markCancelled(order.getId(), reason);
+        if (updated == 0) {
+            throw new IllegalStateException("订单状态已变化，取消失败");
+        }
         order.setStatus(PaperOrder.STATUS_CANCELLED);
-        order.setRejectReason("USER_CANCELLED：用户取消待成交订单");
-        orderMapper.updateById(order);
+        order.setRejectReason(reason);
         if (StringUtils.hasText(order.getDecisionId())) {
             PaperAiDecision decision = decisionMapper.selectByIdForUpdate(order.getDecisionId());
             if (decision != null && (PaperAiDecision.EXEC_PENDING.equals(decision.getExecStatus())
@@ -371,6 +390,12 @@ public class PaperTradeService {
                 .eq(PaperOrder::getAccountId, accountId));
         cooldownMapper.delete(new LambdaQueryWrapper<PaperCooldown>()
                 .eq(PaperCooldown::getAccountId, accountId));
+        fillMapper.delete(new LambdaQueryWrapper<PaperTradeFill>()
+                .eq(PaperTradeFill::getAccountId, accountId));
+        cashLedgerMapper.delete(new LambdaQueryWrapper<PaperCashLedger>()
+                .eq(PaperCashLedger::getAccountId, accountId));
+        corporateApplyMapper.delete(new LambdaQueryWrapper<PaperCorporateActionApply>()
+                .eq(PaperCorporateActionApply::getAccountId, accountId));
     }
 
     /** 现金与风控字段回到初始态。 */
@@ -593,13 +618,13 @@ public class PaperTradeService {
     }
 
     void applyBuy(PaperAccount account, ResolvedSymbol resolved, PaperPosition pos, int qty,
-                          BigDecimal price, BigDecimal notional, BigDecimal fee) {
+                  BigDecimal price, BigDecimal notional, BigDecimal fee, LocalDate tradeDate) {
         account.setCash(account.getCash().subtract(notional).subtract(fee)
                 .setScale(4, RoundingMode.HALF_UP));
         accountMapper.updateById(account);
 
-        LocalDateTime now = LocalDateTime.now(CN_ZONE);
-        LocalDate today = now.toLocalDate();
+        LocalDateTime openedAt = tradeDate.atTime(15, 0);
+        LocalDate today = tradeDate;
         PaperRiskPolicy.ExitPolicy policy = riskPolicy.policyFor(resolved.symbol(), null);
         if (pos == null) {
             pos = new PaperPosition();
@@ -613,7 +638,7 @@ public class PaperTradeService {
             pos.setAvailableQty(0);
             pos.setAvgCost(price.add(fee.divide(BigDecimal.valueOf(qty), 6, RoundingMode.HALF_UP))
                     .setScale(4, RoundingMode.HALF_UP));
-            pos.setOpenedAt(now);
+            pos.setOpenedAt(openedAt);
             pos.setTakeProfitPct(policy.takeProfitPct());
             pos.setStopLossPct(policy.stopLossPct());
             pos.setMaxHoldDays(policy.maxHoldDays());
@@ -631,7 +656,7 @@ public class PaperTradeService {
         pos.setLockedQty(newLocked);
         pos.setLockedBuyDate(today);
         pos.setAvgCost(avg);
-        pos.setOpenedAt(now);
+        // 加仓不重置首次开仓日，避免影响公司行为持有资格
         pos.setTakeProfitPct(policy.takeProfitPct());
         pos.setStopLossPct(policy.stopLossPct());
         pos.setMaxHoldDays(policy.maxHoldDays());

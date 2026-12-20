@@ -67,43 +67,35 @@ public class PaperOrderSettlementService {
     /** 扫描全部 PENDING 订单并按账户 FIFO 结算。 */
     @Transactional
     public SettlementStatsVO settleDue() {
+        // 1. 先锁账户，再读取待结算订单，避免与取消/重置并发时使用过期快照
+        PaperAccount account = tradeService.requireAccountForUpdate();
         List<PaperOrder> pending = orderMapper.selectList(new LambdaQueryWrapper<PaperOrder>()
                 .eq(PaperOrder::getStatus, PaperOrder.STATUS_PENDING)
+                .eq(PaperOrder::getAccountId, account.getId())
                 .orderByAsc(PaperOrder::getCreatedAt)
                 .orderByAsc(PaperOrder::getId));
         if (pending.isEmpty()) {
-            return new SettlementStatsVO(0, 0, 0, 0, 0);
-        }
-        Map<String, List<PaperOrder>> byAccount = new LinkedHashMap<>();
-        for (PaperOrder order : pending) {
-            byAccount.computeIfAbsent(order.getAccountId(), k -> new ArrayList<>()).add(order);
+            // 没有挂单也要应用到期公司行为（分红/送转/拆股/配股）
+            int events = corporateActionService.applyDueForAccount(account, LocalDate.now(CN_ZONE));
+            return new SettlementStatsVO(0, 0, 0, 0, events);
         }
         int processed = 0;
         int filled = 0;
         int rejected = 0;
         int stillPending = 0;
-        int eventsApplied = 0;
-        for (Map.Entry<String, List<PaperOrder>> group : byAccount.entrySet()) {
-            PaperAccount account = tradeService.requireAccountForUpdate();
-            if (!account.getId().equals(group.getKey())) {
-                log.warn("跳过未知账户的待结算订单 accountId={}", group.getKey());
-                continue;
+        for (PaperOrder order : pending) {
+            processed++;
+            Outcome outcome = settleOne(account, order);
+            if (outcome == Outcome.FILLED) {
+                filled++;
+            } else if (outcome == Outcome.REJECTED) {
+                rejected++;
+            } else {
+                stillPending++;
             }
-            for (PaperOrder order : group.getValue()) {
-                processed++;
-                Outcome outcome = settleOne(account, order);
-                if (outcome == Outcome.FILLED) {
-                    filled++;
-                } else if (outcome == Outcome.REJECTED) {
-                    rejected++;
-                } else {
-                    stillPending++;
-                }
-            }
-            // 处理没有待结算订单的到期公司行为
-            eventsApplied += corporateActionService.applyDueForAccount(account,
-                    LocalDate.now(CN_ZONE));
         }
+        // 2. 处理剩余到期公司行为（含没有订单的持仓）
+        int eventsApplied = corporateActionService.applyDueForAccount(account, LocalDate.now(CN_ZONE));
         return new SettlementStatsVO(processed, filled, rejected, stillPending, eventsApplied);
     }
 
@@ -113,9 +105,11 @@ public class PaperOrderSettlementService {
             return Outcome.PENDING;
         }
         ResolvedSymbol resolved = MarketSymbolParser.parse(order.getSymbol());
+        LocalDate marketToday = LocalDate.now(CN_ZONE);
+        String range = rangeFor(order.getEarliestTradeDate(), marketToday);
         MarketQuoteVO quote;
         try {
-            quote = quoteClient.fetchFresh(resolved.symbol(), "1M");
+            quote = quoteClient.fetchFresh(resolved.symbol(), range);
         } catch (Exception e) {
             log.warn("结算行情失败，订单保持 PENDING order={}: {}", order.getId(), e.getMessage());
             return Outcome.PENDING;
@@ -126,17 +120,16 @@ public class PaperOrderSettlementService {
         }
         LocalDate tradeDate = target.date();
         KlinePointVO bar = target.bar();
-        order.setTradeDate(tradeDate);
+        // 当日 K 线未收盘前视为未完成，避免用形成中的高点/成交量
+        if (!isBarFinal(resolved, tradeDate)) {
+            return Outcome.PENDING;
+        }
         // 除权日 <= 成交日的公司行为先于开盘结算应用
         corporateActionService.applyDueForAccount(account, tradeDate);
-        if (bar.getOpen() == null || bar.getHigh() == null || bar.getLow() == null
-                || bar.getOpen() <= 0) {
-            return reject(account, order, "QUOTE_UNAVAILABLE：目标交易日开盘价无效");
+        if (!validBar(bar)) {
+            return reject(account, order, "QUOTE_UNAVAILABLE：目标交易日行情无效");
         }
-        if (bar.getVolume() == null) {
-            return reject(account, order, "QUOTE_UNAVAILABLE：目标交易日成交量缺失");
-        }
-        if (bar.getVolume() <= 0) {
+        if (bar.getVolume() == 0) {
             return reject(account, order, "SUSPENDED：目标交易日停牌或无成交");
         }
         BigDecimal open = BigDecimal.valueOf(bar.getOpen());
@@ -172,7 +165,6 @@ public class PaperOrderSettlementService {
             if (startCash.compareTo(need) < 0) {
                 return reject(account, order, "INSUFFICIENT_CASH：现金不足，需要 " + need + "，可用 " + startCash);
             }
-            tradeService.applyBuy(account, resolved, pos, fillQty, fillPrice, notional, fee.total());
         } else {
             if (pos == null) {
                 return reject(account, order, "NO_POSITION：无持仓可卖");
@@ -185,18 +177,27 @@ public class PaperOrderSettlementService {
             BigDecimal avgCost = pos.getAvgCost() == null ? BigDecimal.ZERO : pos.getAvgCost();
             realized = fillPrice.subtract(avgCost).multiply(BigDecimal.valueOf(fillQty))
                     .subtract(fee.total()).setScale(4, RoundingMode.HALF_UP);
+        }
+        // 3. 先做 PENDING→FILLED 条件终态迁移，再产生任何账本副作用
+        order.setFilledQty(fillQty);
+        order.setFillPrice(fillPrice);
+        order.setFee(fee.total());
+        order.setRealizedPnl(realized);
+        order.setTradeDate(tradeDate);
+        order.setRejectReason(null);
+        if (orderMapper.markFilled(order) == 0) {
+            return Outcome.PENDING;
+        }
+        order.setStatus(PaperOrder.STATUS_FILLED);
+        // 4. 写持仓、成交与现金流水
+        if (PaperOrder.SIDE_BUY.equals(order.getSide())) {
+            tradeService.applyBuy(account, resolved, pos, fillQty, fillPrice, notional, fee.total(), tradeDate);
+        } else {
             tradeService.applySell(account, pos, fillQty, notional, fee.total(), tradeDate);
             tradeService.updateLossStreak(account, exitReasonOf(order), tradeDate);
         }
         writeFill(order, tradeDate, target, fillQty, fillPrice, fee, realized);
         writeCashLedger(account.getId(), order, startCash, notional, fee, tradeDate);
-        order.setStatus(PaperOrder.STATUS_FILLED);
-        order.setFilledQty(fillQty);
-        order.setFillPrice(fillPrice);
-        order.setFee(fee.total());
-        order.setRealizedPnl(realized);
-        order.setRejectReason(null);
-        orderMapper.updateById(order);
         updateDecision(order, true);
         if (PaperOrder.SIDE_BUY.equals(order.getSide())) {
             researchService.applyFillValueTier(order.getSymbol(), "BUY");
@@ -210,11 +211,14 @@ public class PaperOrderSettlementService {
 
     /** 写拒绝订单并回写决策。 */
     private Outcome reject(PaperAccount account, PaperOrder order, String reason) {
+        if (orderMapper.markRejected(order.getId(), reason) == 0) {
+            return Outcome.PENDING;
+        }
         order.setStatus(PaperOrder.STATUS_REJECTED);
         order.setRejectReason(reason);
         order.setFilledQty(null);
         order.setFillPrice(null);
-        orderMapper.updateById(order);
+        order.setTradeDate(null);
         updateDecision(order, false);
         log.info("挂单拒绝 {} {} reason={}", order.getSide(), order.getSymbol(), reason);
         return Outcome.REJECTED;
@@ -324,6 +328,45 @@ public class PaperOrderSettlementService {
             return order.getExitReason();
         }
         return PaperOrder.EXIT_MANUAL;
+    }
+
+    /** 目标日越早取数窗口越大，避免超过 1M 后误用窗口内最旧日 K。 */
+    static String rangeFor(LocalDate earliest, LocalDate today) {
+        if (earliest == null || !earliest.isBefore(today.minusMonths(1))) {
+            return "1M";
+        }
+        if (!earliest.isBefore(today.minusMonths(6))) {
+            return "6M";
+        }
+        return "1Y";
+    }
+
+    /** 只有目标交易日已收盘（A 股 15:05 / 美股 16:05）才视为最终日 K。 */
+    static boolean isBarFinal(ResolvedSymbol resolved, LocalDate tradeDate) {
+        ZoneId zone = resolved.cn() ? CN_ZONE : ZoneId.of("America/New_York");
+        var local = LocalDateTime.now(CN_ZONE).atZone(CN_ZONE).withZoneSameInstant(zone);
+        LocalDate today = local.toLocalDate();
+        if (tradeDate.isBefore(today)) {
+            return true;
+        }
+        if (tradeDate.isAfter(today)) {
+            return false;
+        }
+        var ready = resolved.cn() ? java.time.LocalTime.of(15, 5) : java.time.LocalTime.of(16, 5);
+        return !local.toLocalTime().isBefore(ready);
+    }
+
+    /** 日 K 数值合法性：价格为正、最高不低于最低、成交量非负。 */
+    private static boolean validBar(KlinePointVO bar) {
+        Double open = bar.getOpen();
+        Double high = bar.getHigh();
+        Double low = bar.getLow();
+        Long volume = bar.getVolume();
+        if (open == null || high == null || low == null || volume == null
+                || !Double.isFinite(open) || !Double.isFinite(high) || !Double.isFinite(low)) {
+            return false;
+        }
+        return open > 0 && high > 0 && low > 0 && high >= low && volume >= 0;
     }
 
     /** 找 date >= earliest 的第一根日 K。 */

@@ -26,6 +26,7 @@ import org.mockito.ArgumentCaptor;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -43,6 +44,7 @@ import static org.mockito.Mockito.when;
 /** 次日开盘结算：目标日/滑点/缩量/费用/流水/拒单/FIFO。 */
 class PaperOrderSettlementServiceTest {
 
+    private static final LocalDate YESTERDAY = LocalDate.now(ZoneId.of("Asia/Shanghai")).minusDays(1);
     private PaperTradeService tradeService;
     private PaperOrderMapper orderMapper;
     private PaperTradeFillMapper fillMapper;
@@ -79,22 +81,24 @@ class PaperOrderSettlementServiceTest {
         service = new PaperOrderSettlementService(tradeService, orderMapper, fillMapper,
                 cashLedgerMapper, positionMapper, accountMapper, quoteClient, props,
                 new PaperFeeCalculator(props), decisionMapper, researchService, corporateActionService);
+        when(orderMapper.markFilled(any(PaperOrder.class))).thenReturn(1);
+        when(orderMapper.markRejected(anyString(), anyString())).thenReturn(1);
     }
 
     @Test
     void fillsAtTargetOpenWithSlippageFeesAndCashLedger() {
         PaperAccount account = account("100000");
-        PaperOrder order = pending("BUY", 100, "2026-12-21", null);
+        PaperOrder order = pending("BUY", 100, YESTERDAY.toString(), null);
         when(orderMapper.selectList(any())).thenReturn(List.of(order));
         when(tradeService.requireAccountForUpdate()).thenReturn(account);
-        when(tradeService.isInCooldown("default", "600519", LocalDate.of(2026, 12, 21))).thenReturn(false);
+        when(tradeService.isInCooldown("default", "600519", YESTERDAY)).thenReturn(false);
         when(positionMapper.selectByAccountAndSymbolForUpdate("default", "600519")).thenReturn(null);
-        when(quoteClient.fetchFresh("600519", "1M")).thenReturn(quote("2026-12-21", 10, 11, 9, 1_000_000L, 10_000_000d));
+        when(quoteClient.fetchFresh("600519", "1M")).thenReturn(quote(YESTERDAY.toString(), 10, 11, 9, 1_000_000L, 10_000_000d));
         doAnswer(inv -> {
             account.setCash(account.getCash().subtract((BigDecimal) inv.getArgument(5))
                     .subtract((BigDecimal) inv.getArgument(6)));
             return null;
-        }).when(tradeService).applyBuy(any(), any(), any(), anyInt(), any(), any(), any());
+        }).when(tradeService).applyBuy(any(), any(), any(), anyInt(), any(), any(), any(), any());
 
         SettlementStatsVO stats = service.settleDue();
 
@@ -102,7 +106,7 @@ class PaperOrderSettlementServiceTest {
         assertThat(order.getStatus()).isEqualTo(PaperOrder.STATUS_FILLED);
         assertThat(order.getFilledQty()).isEqualTo(100);
         assertThat(order.getFillPrice()).isEqualByComparingTo("10.0060");
-        assertThat(order.getTradeDate()).isEqualTo(LocalDate.of(2026, 12, 21));
+        assertThat(order.getTradeDate()).isEqualTo(YESTERDAY);
         // 买入费用：佣金最低 5 + 过户费 0.0100
         assertThat(order.getFee()).isEqualByComparingTo("5.0100");
         ArgumentCaptor<PaperTradeFill> fillCap = ArgumentCaptor.forClass(PaperTradeFill.class);
@@ -122,16 +126,17 @@ class PaperOrderSettlementServiceTest {
     @Test
     void volumeCapShrinksFilledQuantity() {
         PaperAccount account = account("100000");
-        PaperOrder order = pending("BUY", 500, "2026-12-21", null);
+        PaperOrder order = pending("BUY", 500, YESTERDAY.toString(), null);
         when(orderMapper.selectList(any())).thenReturn(List.of(order));
         when(tradeService.requireAccountForUpdate()).thenReturn(account);
         when(positionMapper.selectByAccountAndSymbolForUpdate("default", "600519")).thenReturn(null);
         // amount/close = 10000 shares, 1% = 100 shares
-        when(quoteClient.fetchFresh("600519", "1M")).thenReturn(quote("2026-12-21", 10, 11, 9, 100_000L, 100_000d));
+        when(quoteClient.fetchFresh("600519", "1M")).thenReturn(quote(YESTERDAY.toString(), 10, 11, 9, 100_000L, 100_000d));
         props.setMaxVolumeParticipationPct(0.01);
         service = new PaperOrderSettlementService(tradeService, orderMapper, fillMapper,
                 cashLedgerMapper, positionMapper, accountMapper, quoteClient, props,
                 new PaperFeeCalculator(props), decisionMapper, researchService, corporateActionService);
+        when(orderMapper.markFilled(any(PaperOrder.class))).thenReturn(1);
 
         service.settleDue();
 
@@ -143,10 +148,10 @@ class PaperOrderSettlementServiceTest {
     @Test
     void insufficientCashRejectsWithoutFillOrLedger() {
         PaperAccount account = account("500");
-        PaperOrder order = pending("BUY", 100, "2026-12-21", null);
+        PaperOrder order = pending("BUY", 100, YESTERDAY.toString(), null);
         when(orderMapper.selectList(any())).thenReturn(List.of(order));
         when(tradeService.requireAccountForUpdate()).thenReturn(account);
-        when(quoteClient.fetchFresh("600519", "1M")).thenReturn(quote("2026-12-21", 10, 11, 9, 1_000_000L, 10_000_000d));
+        when(quoteClient.fetchFresh("600519", "1M")).thenReturn(quote(YESTERDAY.toString(), 10, 11, 9, 1_000_000L, 10_000_000d));
 
         service.settleDue();
 
@@ -154,29 +159,29 @@ class PaperOrderSettlementServiceTest {
         assertThat(order.getRejectReason()).contains("现金不足");
         verify(fillMapper, never()).insert(any(PaperTradeFill.class));
         verify(cashLedgerMapper, never()).insert(any(PaperCashLedger.class));
-        verify(tradeService, never()).applyBuy(any(), any(), any(), anyInt(), any(), any(), any());
+        verify(tradeService, never()).applyBuy(any(), any(), any(), anyInt(), any(), any(), any(), any());
     }
 
     @Test
     void missingTargetBarStaysPending() {
-        PaperOrder order = pending("BUY", 100, "2026-12-21", null);
+        PaperOrder order = pending("BUY", 100, YESTERDAY.toString(), null);
         when(orderMapper.selectList(any())).thenReturn(List.of(order));
         when(tradeService.requireAccountForUpdate()).thenReturn(account("100000"));
-        when(quoteClient.fetchFresh("600519", "1M")).thenReturn(quote("2026-12-18", 10, 11, 9, 1_000_000L, 10_000_000d));
+        when(quoteClient.fetchFresh("600519", "1M")).thenReturn(quote(YESTERDAY.minusDays(3).toString(), 10, 11, 9, 1_000_000L, 10_000_000d));
 
         var stats = service.settleDue();
 
         assertThat(order.getStatus()).isEqualTo(PaperOrder.STATUS_PENDING);
         assertThat(stats.pending()).isEqualTo(1);
-        verify(orderMapper, never()).updateById(any(PaperOrder.class));
+        verify(orderMapper, never()).markFilled(any(PaperOrder.class));
     }
 
     @Test
     void suspendedBarRejects() {
-        PaperOrder order = pending("BUY", 100, "2026-12-21", null);
+        PaperOrder order = pending("BUY", 100, YESTERDAY.toString(), null);
         when(orderMapper.selectList(any())).thenReturn(List.of(order));
         when(tradeService.requireAccountForUpdate()).thenReturn(account("100000"));
-        when(quoteClient.fetchFresh("600519", "1M")).thenReturn(quote("2026-12-21", 10, 10, 10, 0L, 0d));
+        when(quoteClient.fetchFresh("600519", "1M")).thenReturn(quote(YESTERDAY.toString(), 10, 10, 10, 0L, 0d));
 
         service.settleDue();
 
@@ -187,7 +192,7 @@ class PaperOrderSettlementServiceTest {
     @Test
     void sellUsesTradeDateT1AndWritesRealizedPnl() {
         PaperAccount account = account("1000");
-        PaperOrder order = pending("SELL", 100, "2026-12-21", null);
+        PaperOrder order = pending("SELL", 100, YESTERDAY.toString(), null);
         PaperPosition pos = new PaperPosition();
         pos.setId("pos-1");
         pos.setAccountId("default");
@@ -196,10 +201,10 @@ class PaperOrderSettlementServiceTest {
         pos.setQty(1000);
         pos.setAvgCost(new BigDecimal("10.0000"));
         pos.setLockedQty(100);
-        pos.setLockedBuyDate(LocalDate.of(2026, 12, 21));
+        pos.setLockedBuyDate(YESTERDAY);
         when(orderMapper.selectList(any())).thenReturn(List.of(order));
         when(tradeService.requireAccountForUpdate()).thenReturn(account);
-        when(quoteClient.fetchFresh("600519", "1M")).thenReturn(quote("2026-12-21", 10, 11, 9, 1_000_000L, 10_000_000d));
+        when(quoteClient.fetchFresh("600519", "1M")).thenReturn(quote(YESTERDAY.toString(), 10, 11, 9, 1_000_000L, 10_000_000d));
         when(positionMapper.selectByAccountAndSymbolForUpdate("default", "600519")).thenReturn(pos);
 
         service.settleDue();
@@ -212,19 +217,19 @@ class PaperOrderSettlementServiceTest {
         // realized = 100*(9.994-10) - (5 + 0.4997 + 0.0100)
         assertThat(fillCap.getValue().getRealizedPnl()).isEqualByComparingTo("-6.1097");
         verify(cashLedgerMapper, times(4)).insert(any(PaperCashLedger.class));
-        verify(tradeService).applySell(any(), eq(pos), eq(100), any(), any(), eq(LocalDate.of(2026, 12, 21)));
+        verify(tradeService).applySell(any(), eq(pos), eq(100), any(), any(), eq(YESTERDAY));
     }
 
     @Test
     void sellRejectsWhenTradeDateSharesLocked() {
-        PaperOrder order = pending("SELL", 100, "2026-12-21", null);
+        PaperOrder order = pending("SELL", 100, YESTERDAY.toString(), null);
         PaperPosition pos = new PaperPosition();
         pos.setQty(100);
         pos.setLockedQty(100);
-        pos.setLockedBuyDate(LocalDate.of(2026, 12, 21));
+        pos.setLockedBuyDate(YESTERDAY);
         when(orderMapper.selectList(any())).thenReturn(List.of(order));
         when(tradeService.requireAccountForUpdate()).thenReturn(account("1000"));
-        when(quoteClient.fetchFresh("600519", "1M")).thenReturn(quote("2026-12-21", 10, 11, 9, 1_000_000L, 10_000_000d));
+        when(quoteClient.fetchFresh("600519", "1M")).thenReturn(quote(YESTERDAY.toString(), 10, 11, 9, 1_000_000L, 10_000_000d));
         when(positionMapper.selectByAccountAndSymbolForUpdate("default", "600519")).thenReturn(pos);
 
         service.settleDue();
@@ -236,7 +241,7 @@ class PaperOrderSettlementServiceTest {
     @Test
     void aiPriceCollarCheckedAtSettlement() {
         PaperAccount account = account("100000");
-        PaperOrder order = pending("BUY", 100, "2026-12-21", "decision-1");
+        PaperOrder order = pending("BUY", 100, YESTERDAY.toString(), "decision-1");
         order.setSource(PaperOrder.SOURCE_AI);
         order.setReferencePrice(new BigDecimal("10.0000"));
         PaperAiDecision decision = new PaperAiDecision();
@@ -244,7 +249,7 @@ class PaperOrderSettlementServiceTest {
         decision.setExecStatus(PaperAiDecision.EXEC_ORDERED);
         when(orderMapper.selectList(any())).thenReturn(List.of(order));
         when(tradeService.requireAccountForUpdate()).thenReturn(account);
-        when(quoteClient.fetchFresh("600519", "1M")).thenReturn(quote("2026-12-21", 10.5, 11, 9, 1_000_000L, 10_000_000d));
+        when(quoteClient.fetchFresh("600519", "1M")).thenReturn(quote(YESTERDAY.toString(), 10.5, 11, 9, 1_000_000L, 10_000_000d));
         when(decisionMapper.selectByIdForUpdate("decision-1")).thenReturn(decision);
 
         service.settleDue();
@@ -257,25 +262,39 @@ class PaperOrderSettlementServiceTest {
     @Test
     void fifoRejectsSecondBuyWhenCashExhausted() {
         PaperAccount account = account("1500");
-        PaperOrder first = pending("BUY", 100, "2026-12-21", null);
+        PaperOrder first = pending("BUY", 100, YESTERDAY.toString(), null);
         first.setId("o1");
-        PaperOrder second = pending("BUY", 100, "2026-12-21", null);
+        PaperOrder second = pending("BUY", 100, YESTERDAY.toString(), null);
         second.setId("o2");
         when(orderMapper.selectList(any())).thenReturn(List.of(first, second));
         when(tradeService.requireAccountForUpdate()).thenReturn(account);
         when(positionMapper.selectByAccountAndSymbolForUpdate("default", "600519")).thenReturn(null);
-        when(quoteClient.fetchFresh("600519", "1M")).thenReturn(quote("2026-12-21", 10, 11, 9, 1_000_000L, 10_000_000d));
+        when(quoteClient.fetchFresh("600519", "1M")).thenReturn(quote(YESTERDAY.toString(), 10, 11, 9, 1_000_000L, 10_000_000d));
         doAnswer(inv -> {
             account.setCash(account.getCash().subtract((BigDecimal) inv.getArgument(5))
                     .subtract((BigDecimal) inv.getArgument(6)));
             return null;
-        }).when(tradeService).applyBuy(any(), any(), any(), anyInt(), any(), any(), any());
+        }).when(tradeService).applyBuy(any(), any(), any(), anyInt(), any(), any(), any(), any());
 
         service.settleDue();
 
         assertThat(first.getStatus()).isEqualTo(PaperOrder.STATUS_FILLED);
         assertThat(second.getStatus()).isEqualTo(PaperOrder.STATUS_REJECTED);
         assertThat(second.getRejectReason()).contains("现金不足");
+    }
+
+    @Test
+    void noPendingOrdersStillAppliesDueCorporateActions() {
+        PaperAccount account = account("1000");
+        when(orderMapper.selectList(any())).thenReturn(List.of());
+        when(tradeService.requireAccountForUpdate()).thenReturn(account);
+        when(corporateActionService.applyDueForAccount(account, LocalDate.now(ZoneId.of("Asia/Shanghai"))))
+                .thenReturn(1);
+
+        SettlementStatsVO stats = service.settleDue();
+
+        assertThat(stats.eventsApplied()).isEqualTo(1);
+        verify(corporateActionService).applyDueForAccount(account, LocalDate.now(ZoneId.of("Asia/Shanghai")));
     }
 
     private static PaperAccount account(String cash) {

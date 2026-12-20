@@ -339,6 +339,43 @@
 
     <section class="panel">
       <div class="panel-head">
+        <h2>业绩设置</h2>
+      </div>
+      <p class="hint">基准默认沪深300指数 SH:000300；样本切线日期及之前计入样本内、之后计入样本外；夏普按年化无风险利率计算。</p>
+      <div class="perf-form">
+        <el-input
+          v-model="performanceSettings.benchmarkSymbol"
+          size="small"
+          placeholder="基准代码，如 SH:000300"
+          style="width: 190px"
+        />
+        <el-date-picker
+          v-model="performanceSettings.sampleCutoffDate"
+          size="small"
+          type="date"
+          value-format="YYYY-MM-DD"
+          placeholder="样本切线日期（可空）"
+          clearable
+          style="width: 180px"
+        />
+        <el-input-number
+          v-model="performanceSettings.riskFreeRate"
+          size="small"
+          :min="0"
+          :max="1"
+          :step="0.005"
+          :precision="4"
+          controls-position="right"
+          style="width: 130px"
+        />
+        <el-button size="small" type="primary" :loading="savingPerformance" @click="onSavePerformance">
+          保存业绩设置
+        </el-button>
+      </div>
+    </section>
+
+    <section class="panel">
+      <div class="panel-head">
         <h2>公司行为</h2>
       </div>
       <p class="hint">录入分红、送转、拆股、配股事件；除权日开盘结算前自动应用到持仓与资金流水，同一事件只应用一次。</p>
@@ -353,7 +390,7 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import { paperTradeApi } from '@/apps/paper-trade/api'
 import DipAnalysisSchedulePanel from '@/apps/paper-trade/components/DipAnalysisSchedulePanel.vue'
 import CorporateActionPanel from '@/apps/paper-trade/components/CorporateActionPanel.vue'
-import type { PaperAccount, PaperRiskSettings } from '@/apps/paper-trade/types'
+import type { PaperAccount, PaperPerformanceSettings, PaperRiskSettings } from '@/apps/paper-trade/types'
 import { cronHintLine, DEFAULT_CRONS } from '@/apps/paper-trade/utils/cronZh'
 import { formatMoney } from '@/apps/paper-trade/utils/format'
 
@@ -385,6 +422,12 @@ const risk = reactive<PaperRiskSettings>({
 })
 const savingGeneral = ref(false)
 const savingStrategy = ref(false)
+const savingPerformance = ref(false)
+const performanceSettings = reactive({
+  benchmarkSymbol: 'SH:000300',
+  sampleCutoffDate: '' as string | null,
+  riskFreeRate: 0.02,
+})
 const crawlerProbing = ref(false)
 
 function applyRisk(r?: Partial<PaperRiskSettings> | null) {
@@ -497,10 +540,11 @@ function schedulePayload() {
 }
 
 async function load() {
-  const [a, s, sch] = await Promise.all([
+  const [a, s, sch, perf] = await Promise.all([
     paperTradeApi.account(),
     paperTradeApi.getStrategy(),
     paperTradeApi.getSchedule(),
+    paperTradeApi.getPerformanceSettings(),
   ])
   account.value = a
   initialCash.value = Number(a?.initialCash ?? 20000)
@@ -508,6 +552,36 @@ async function load() {
   customContent.value = s?.customContent ?? s?.content ?? ''
   applyRisk(s?.risk)
   applySchedule(sch)
+  applyPerformanceSettings(perf)
+}
+
+/** 把业绩设置回填到表单。 */
+function applyPerformanceSettings(perf?: Partial<PaperPerformanceSettings> | null) {
+  performanceSettings.benchmarkSymbol = perf?.benchmarkSymbol || 'SH:000300'
+  performanceSettings.sampleCutoffDate = perf?.sampleCutoffDate || ''
+  performanceSettings.riskFreeRate = Number(perf?.riskFreeRate ?? 0.02)
+}
+
+/** 保存业绩设置。 */
+async function onSavePerformance() {
+  if (!performanceSettings.benchmarkSymbol.trim()) {
+    ElMessage.warning('请输入基准代码')
+    return
+  }
+  savingPerformance.value = true
+  try {
+    const saved = await paperTradeApi.savePerformanceSettings({
+      benchmarkSymbol: performanceSettings.benchmarkSymbol.trim(),
+      sampleCutoffDate: performanceSettings.sampleCutoffDate || null,
+      riskFreeRate: Number(performanceSettings.riskFreeRate ?? 0.02),
+    })
+    applyPerformanceSettings(saved)
+    ElMessage.success('业绩设置已保存')
+  } catch (e) {
+    ElMessage.error(e instanceof Error ? e.message : '保存业绩设置失败')
+  } finally {
+    savingPerformance.value = false
+  }
 }
 
 async function onSaveSchedule() {
@@ -874,6 +948,14 @@ onUnmounted(() => {
 </script>
 
 <style scoped lang="less">
+.perf-form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  margin-top: 8px;
+}
+
 .settings {
   width: 100%;
   display: flex;

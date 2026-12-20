@@ -458,6 +458,27 @@ export interface PaperStageSummary {
   maxDrawdown?: number | null
   avgHoldDays?: number | null
   totalFee: number
+  twr?: number | null
+  benchmarkSymbol?: string | null
+  benchmarkReturn?: number | null
+  excessReturn?: number | null
+  sharpe?: number | null
+  volatility?: number | null
+  turnoverRate?: number | null
+  costRatio?: number | null
+  totalTradedNotional?: number | null
+  snapshotCount?: number | null
+  sampleCutoffDate?: string | null
+  inSampleTwr?: number | null
+  inSampleBenchmarkReturn?: number | null
+  inSampleExcessReturn?: number | null
+  inSampleSharpe?: number | null
+  inSampleMaxDrawdown?: number | null
+  outSampleTwr?: number | null
+  outSampleBenchmarkReturn?: number | null
+  outSampleExcessReturn?: number | null
+  outSampleSharpe?: number | null
+  outSampleMaxDrawdown?: number | null
   lossSources?: string | null
   summaryText: string
   createdAt?: string | null
@@ -581,4 +602,76 @@ export interface PaperCorporateActionRequest {
   rightsRatio?: number | null
   subscriptionPrice?: number | null
   note?: string | null
+}
+
+/** 业绩指标块。 */
+export interface PerformanceMetrics {
+  twr?: number | null
+  benchmarkReturn?: number | null
+  excessReturn?: number | null
+  sharpe?: number | null
+  volatility?: number | null
+  maxDrawdown?: number | null
+  turnoverRate?: number | null
+  costRatio?: number | null
+  totalFee?: number | null
+  totalTradedNotional?: number | null
+  snapshotCount?: number | null
+}
+
+/** 净值曲线点。 */
+export interface PaperPerformancePoint {
+  date: string
+  cash?: number | null
+  marketValue?: number | null
+  equity?: number | null
+  benchmarkClose?: number | null
+  equityIndex?: number | null
+  benchmarkIndex?: number | null
+  drawdown?: number | null
+  inSample?: boolean
+}
+
+/** 当前阶段业绩报告。 */
+export interface PaperPerformanceReport {
+  startedAt?: string | null
+  startCash?: number | null
+  endEquity?: number | null
+  lastSnapshotDate?: string | null
+  snapshotCount?: number | null
+  benchmarkSymbol?: string | null
+  sampleCutoffDate?: string | null
+  riskFreeRate?: number | null
+  metrics?: PerformanceMetrics | null
+  inSample?: PerformanceMetrics | null
+  outSample?: PerformanceMetrics | null
+  series: PaperPerformancePoint[]
+  generatedAt?: string | null
+}
+
+/** 每日净值快照。 */
+export interface PaperEquitySnapshot {
+  id: string
+  snapshotDate: string
+  stageStartedAt?: string | null
+  cash: number
+  marketValue: number
+  equity: number
+  benchmarkSymbol?: string | null
+  benchmarkClose?: number | null
+  updatedAt?: string | null
+}
+
+/** 业绩设置。 */
+export interface PaperPerformanceSettings {
+  benchmarkSymbol: string
+  sampleCutoffDate?: string | null
+  riskFreeRate: number
+  updatedAt?: string | null
+}
+
+export interface PaperPerformanceSettingsRequest {
+  benchmarkSymbol: string
+  sampleCutoffDate?: string | null
+  riskFreeRate: number
 }

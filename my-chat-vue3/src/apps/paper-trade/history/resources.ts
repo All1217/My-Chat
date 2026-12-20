@@ -64,6 +64,12 @@ export const historyResources: HistoryResource[] = [
       { prop: 'endEquity', label: '结束权益', width: 100 },
       { prop: 'tradeCount', label: '笔数', width: 70 },
       { prop: 'winRate', label: '胜率', width: 80 },
+      { prop: 'twr', label: 'TWR', width: 90 },
+      { prop: 'benchmarkReturn', label: '基准收益', width: 90 },
+      { prop: 'excessReturn', label: '超额', width: 90 },
+      { prop: 'sharpe', label: '夏普', width: 80 },
+      { prop: 'turnoverRate', label: '换手', width: 90 },
+      { prop: 'costRatio', label: '成本占比', width: 90 },
       { prop: 'summaryText', label: '总结', minWidth: 180, overflow: true },
     ],
     formFields: [

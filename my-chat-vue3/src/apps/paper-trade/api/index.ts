@@ -35,6 +35,10 @@ import type {
   PaperCorporateActionRequest,
   PaperCashLedger,
   PaperTradeFill,
+  PaperEquitySnapshot,
+  PaperPerformanceReport,
+  PaperPerformanceSettings,
+  PaperPerformanceSettingsRequest,
 } from '@/apps/paper-trade/types'
 
 /** 模拟炒股 API：全部走 /ai/apps/paper-trade。 */
@@ -86,6 +90,22 @@ export const paperTradeApi = {
   /** 删除未应用公司行为。 */
   deleteCorporateAction: (id: string) =>
     ragClient.delete<void>(`/ai/apps/paper-trade/corporate-actions/${id}`),
+
+  /** 当前阶段业绩报告。 */
+  performance: () =>
+    ragClient.get<PaperPerformanceReport>('/ai/apps/paper-trade/performance'),
+
+  /** 刷新最新已完成交易日净值快照。 */
+  refreshPerformanceSnapshot: () =>
+    ragClient.post<PaperEquitySnapshot>('/ai/apps/paper-trade/performance/snapshot'),
+
+  /** 读取业绩设置。 */
+  getPerformanceSettings: () =>
+    ragClient.get<PaperPerformanceSettings>('/ai/apps/paper-trade/performance/settings'),
+
+  /** 保存业绩设置。 */
+  savePerformanceSettings: (body: PaperPerformanceSettingsRequest) =>
+    ragClient.put<PaperPerformanceSettings>('/ai/apps/paper-trade/performance/settings', body),
 
   reset: () => ragClient.post<PaperAccount>('/ai/apps/paper-trade/account/reset'),
 

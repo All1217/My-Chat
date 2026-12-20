@@ -37,6 +37,10 @@ public class PaperReplayStore {
     @Transactional
     public void saveResult(PaperReplayRun run, List<PaperReplayVariant> variants,
                            List<VariantResult> results) {
+        PaperReplayRun current = runMapper.selectById(run.getId());
+        if (current == null || !PaperReplayRun.STATUS_RUNNING.equals(current.getStatus())) {
+            throw new IllegalStateException("回放已取消或状态变化，放弃落库");
+        }
         Map<String, PaperReplayVariant> byLabel = new HashMap<>();
         for (PaperReplayVariant v : variants) {
             byLabel.put(v.getLabel(), v);

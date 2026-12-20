@@ -200,11 +200,29 @@ class PaperReplayServiceTest {
         PaperReplayRun done = run();
         done.setStatus(PaperReplayRun.STATUS_SUCCEEDED);
         when(runMapper.selectById("run-1")).thenReturn(done);
+        when(runMapper.deleteFinished("run-1")).thenReturn(1);
         service.delete("run-1");
+        verify(runMapper).deleteFinished("run-1");
         verify(fillMapper).delete(any());
         verify(snapshotMapper).delete(any());
         verify(variantMapper).delete(any());
-        verify(runMapper).deleteById("run-1");
+    }
+
+    @Test
+    void recoverStaleRunsMarksPendingAndRunningFailed() {
+        PaperReplayRun pending = run();
+        PaperReplayRun running = run();
+        running.setId("run-2");
+        running.setStatus(PaperReplayRun.STATUS_RUNNING);
+        when(runMapper.selectList(any())).thenReturn(List.of(pending, running));
+
+        int count = service.recoverStaleRuns();
+
+        assertThat(count).isEqualTo(2);
+        assertThat(pending.getStatus()).isEqualTo(PaperReplayRun.STATUS_FAILED);
+        assertThat(running.getStatus()).isEqualTo(PaperReplayRun.STATUS_FAILED);
+        assertThat(pending.getErrorMessage()).contains("应用重启");
+        verify(runMapper, times(2)).updateById(any(PaperReplayRun.class));
     }
 
     private static PaperReplayRequest request() {

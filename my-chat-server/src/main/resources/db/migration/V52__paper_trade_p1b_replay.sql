@@ -20,6 +20,9 @@ CREATE TABLE IF NOT EXISTS paper_replay_run
 );
 CREATE INDEX IF NOT EXISTS idx_paper_replay_run_created
     ON paper_replay_run (created_at DESC);
+-- 同一时间只允许一个 PENDING/RUNNING 回放；非活动行用 id 保证唯一。
+CREATE UNIQUE INDEX IF NOT EXISTS uk_paper_replay_run_active
+    ON paper_replay_run ((CASE WHEN status IN ('PENDING', 'RUNNING') THEN 'ACTIVE' ELSE id END));
 COMMENT ON TABLE paper_replay_run IS '模拟炒股历史回放运行（不连接实时账户）';
 
 CREATE TABLE IF NOT EXISTS paper_replay_variant

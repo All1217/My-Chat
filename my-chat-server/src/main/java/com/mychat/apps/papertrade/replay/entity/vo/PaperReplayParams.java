@@ -21,6 +21,9 @@ public class PaperReplayParams {
         if (shortMa < 2) {
             throw new IllegalArgumentException("短均线至少 2");
         }
+        if (shortMa > 120 || longMa > 250) {
+            throw new IllegalArgumentException("均线窗口过大（短均线 ≤120，长均线 ≤250）");
+        }
         if (longMa <= shortMa) {
             throw new IllegalArgumentException("长均线必须大于短均线");
         }

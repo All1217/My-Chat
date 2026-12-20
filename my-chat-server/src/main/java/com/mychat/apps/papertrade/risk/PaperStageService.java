@@ -184,11 +184,24 @@ public class PaperStageService {
                         "SELL".equalsIgnoreCase(f.getSide()) ? exitByOrder.get(f.getOrderId()) : null));
             }
             PaperRoundTripCalculator.Summary rt = PaperRoundTripCalculator.calculate(rtFills);
-            tradeCount = rt.roundTrips();
-            winRate = rt.winRate();
-            payoff = rt.payoffRatio();
-            avgHold = rt.avgHoldDays();
             totalFee = fillFee;
+            int sellQty = 0;
+            for (PaperRoundTripCalculator.Fill f : rtFills) {
+                if ("SELL".equalsIgnoreCase(f.side())) {
+                    sellQty += f.qty();
+                }
+            }
+            int matchedQty = rt.details().stream().mapToInt(PaperRoundTripCalculator.RoundTrip::qty).sum();
+            if (matchedQty < sellQty) {
+                // 公司行为（送转/拆股/配股）会改变持仓数量但不产生成交，FIFO 无法完整匹配时回退订单口径
+                log.warn("阶段回合统计 FIFO 未完全匹配（sellQty={} matched={}），回退订单口径",
+                        sellQty, matchedQty);
+            } else {
+                tradeCount = rt.roundTrips();
+                winRate = rt.winRate();
+                payoff = rt.payoffRatio();
+                avgHold = rt.avgHoldDays();
+            }
         }
         LocalDateTime now = LocalDateTime.now();
         PaperStageSummary row = new PaperStageSummary();

@@ -281,13 +281,19 @@ public class PaperReplayEngine {
                     .subtract(fee.total()).setScale(4, RoundingMode.HALF_UP);
             cash = cash.add(notional).subtract(fee.total()).setScale(4, RoundingMode.HALF_UP);
             pos.qty -= fillQty;
-            if (pos.qty <= 0) {
+            boolean partial = pos.qty > 0;
+            if (!partial) {
                 positions.remove(symbol);
             }
             fills.add(new ReplayFill(date, "SELL", symbol, fillQty,
                     BigDecimal.valueOf(bar.getOpen()).setScale(4, RoundingMode.HALF_UP), fillPrice,
                     fee.commission(), fee.stampDuty(), fee.transferFee(), fee.total(), realized, p.reason()));
-            pending.remove(symbol);
+            if (partial) {
+                // 成交量上限导致部分卖出时，剩余仓位下一有效交易日继续卖出
+                pending.put(symbol, new Pending("SELL", p.reason()));
+            } else {
+                pending.remove(symbol);
+            }
             cooldownUntil.put(symbol, index + params.getCooldownBars());
         }
 
@@ -300,7 +306,7 @@ public class PaperReplayEngine {
                 pending.remove(symbol);
                 return;
             }
-            if (index <= cooldownUntil.getOrDefault(symbol, -1)) {
+            if (index < cooldownUntil.getOrDefault(symbol, -1)) {
                 pending.remove(symbol);
                 return;
             }
@@ -319,8 +325,9 @@ public class PaperReplayEngine {
                 return;
             }
             BigDecimal budget = dayStartEquity.multiply(params.getPositionPct()).min(cash);
-            int wanted = budget.divide(fillPrice, 0, RoundingMode.DOWN).intValue();
-            wanted = (wanted / 100) * 100;
+            long wantedLong = budget.divide(fillPrice, 0, RoundingMode.DOWN)
+                    .min(BigDecimal.valueOf(100_000_000L)).longValue();
+            int wanted = (int) ((wantedLong / 100) * 100);
             if (wanted < 100) {
                 pending.remove(symbol);
                 return;
@@ -458,7 +465,7 @@ public class PaperReplayEngine {
                 if (positions.containsKey(symbol) || pending.containsKey(symbol)) {
                     continue;
                 }
-                if (index <= cooldownUntil.getOrDefault(symbol, -1)) {
+                if (index < cooldownUntil.getOrDefault(symbol, -1)) {
                     continue;
                 }
                 int idx = indexOf(symbol, date);

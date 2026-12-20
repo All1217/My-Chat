@@ -40,6 +40,7 @@ import com.mychat.vo.AsyncJobVO;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 
@@ -106,8 +107,8 @@ public class PaperReplayService {
         if (end.isAfter(today)) {
             throw new IllegalArgumentException("回放结束日期不能晚于今天");
         }
-        if (start.isBefore(end.minusYears(3))) {
-            throw new IllegalArgumentException("回放区间最长 3 年（仅日 K）");
+        if (start.isBefore(today.minusYears(3))) {
+            throw new IllegalArgumentException("回放区间超出最近 3 年日 K 数据范围");
         }
         BigDecimal initialCash = req.getInitialCash();
         if (initialCash == null) {
@@ -115,6 +116,9 @@ public class PaperReplayService {
         }
         if (initialCash == null || initialCash.compareTo(BigDecimal.ZERO) <= 0) {
             throw new IllegalArgumentException("初始资金必须大于 0");
+        }
+        if (initialCash.compareTo(new BigDecimal("1000000000")) > 0) {
+            throw new IllegalArgumentException("初始资金过大（上限 10 亿）");
         }
         List<VariantRow> variants = normalizeVariants(req.getVariants());
         lifecycle.requireNoActive(runMapper, q -> q.in(PaperReplayRun::getStatus,
@@ -140,7 +144,11 @@ public class PaperReplayService {
         run.setInitialCash(initialCash.setScale(4, RoundingMode.HALF_UP));
         run.setSampleCutoffDate(cfg.getSampleCutoffDate());
         run.setCreatedAt(LocalDateTime.now());
-        runMapper.insert(run);
+        try {
+            runMapper.insert(run);
+        } catch (DataIntegrityViolationException e) {
+            throw new IllegalStateException("已有进行中的回放，请等待结束后再提交");
+        }
         for (VariantRow vr : variants) {
             PaperReplayVariant row = new PaperReplayVariant();
             row.setId(UUID.randomUUID().toString().replace("-", ""));
@@ -179,6 +187,9 @@ public class PaperReplayService {
         }
         run.setStatus(PaperReplayRun.STATUS_RUNNING);
         try {
+            if (!properties.isReplayEnabled()) {
+                throw new IllegalStateException("历史回放功能已关闭");
+            }
             execute(run);
         } catch (Exception e) {
             run.setStatus(PaperReplayRun.STATUS_FAILED);
@@ -199,7 +210,10 @@ public class PaperReplayService {
         for (String symbol : symbols) {
             MarketQuoteVO quote = quoteClient.fetch(symbol, "3Y");
             List<KlinePointVO> bars = completedBars(quote, effectiveEnd, today, nowCn);
-            if (bars.isEmpty()) {
+            boolean hasInRange = bars.stream().map(PaperReplayService::parseDate)
+                    .anyMatch(d -> d != null && !d.isBefore(run.getStartDate())
+                            && !d.isAfter(effectiveEnd));
+            if (bars.isEmpty() || !hasInRange) {
                 throw new IllegalArgumentException("标的在回放区间内没有有效已收盘日 K: " + symbol);
             }
             symbolData.add(new SymbolData(symbol, bars, quote.getVolumeMultiplier()));
@@ -304,13 +318,36 @@ public class PaperReplayService {
     @Transactional
     public void delete(String id) {
         PaperReplayRun run = requireRun(id);
-        if (PaperReplayRun.STATUS_RUNNING.equals(run.getStatus())) {
-            throw new IllegalStateException("回放运行中，不能删除");
+        if (PaperReplayRun.STATUS_RUNNING.equals(run.getStatus())
+                || PaperReplayRun.STATUS_PENDING.equals(run.getStatus())) {
+            throw new IllegalStateException("回放未结束或运行中，不能删除");
+        }
+        int deleted = runMapper.deleteFinished(id);
+        if (deleted == 0) {
+            throw new IllegalStateException("回放状态已变化，取消失败");
         }
         fillMapper.delete(new LambdaQueryWrapper<PaperReplayFill>().eq(PaperReplayFill::getRunId, id));
         snapshotMapper.delete(new LambdaQueryWrapper<PaperReplaySnapshot>().eq(PaperReplaySnapshot::getRunId, id));
         variantMapper.delete(new LambdaQueryWrapper<PaperReplayVariant>().eq(PaperReplayVariant::getRunId, id));
-        runMapper.deleteById(id);
+    }
+
+    /** 应用启动时把上次进程残留的 PENDING/RUNNING 回放置为失败，解除活动占用。 */
+    @Transactional
+    public int recoverStaleRuns() {
+        List<PaperReplayRun> active = runMapper.selectList(new LambdaQueryWrapper<PaperReplayRun>()
+                .in(PaperReplayRun::getStatus, PaperReplayRun.STATUS_PENDING, PaperReplayRun.STATUS_RUNNING));
+        int count = 0;
+        for (PaperReplayRun run : active) {
+            run.setStatus(PaperReplayRun.STATUS_FAILED);
+            run.setErrorMessage("应用重启，回放已终止，请重新提交");
+            run.setFinishedAt(LocalDateTime.now());
+            runMapper.updateById(run);
+            count++;
+        }
+        if (count > 0) {
+            log.warn("启动恢复：终止残留回放 {} 条", count);
+        }
+        return count;
     }
 
     private PaperReplayRun requireRun(String id) {

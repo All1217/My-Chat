@@ -140,7 +140,9 @@
         <el-table-column label="操作" width="130" fixed="right">
           <template #default="{ row }">
             <el-button link type="primary" @click="openRun(row)">查看</el-button>
-            <el-button link type="danger" @click="onDelete(row)">删除</el-button>
+            <el-button link type="danger" :disabled="row.status === 'RUNNING' || row.status === 'PENDING'" @click="onDelete(row)">
+              删除
+            </el-button>
           </template>
         </el-table-column>
       </el-table>
@@ -164,6 +166,9 @@
       />
       <el-table :data="selectedRun.variants" size="small" stripe empty-text="等待结果">
         <el-table-column prop="label" label="参数组" width="90" />
+        <el-table-column label="参数" min-width="230" show-overflow-tooltip>
+          <template #default="{ row }">{{ paramText(row.params) }}</template>
+        </el-table-column>
         <el-table-column label="最终权益" width="110">
           <template #default="{ row }">{{ formatMoney(row.finalEquity) }}</template>
         </el-table-column>
@@ -197,6 +202,9 @@
         <el-table-column label="盈亏比" width="82">
           <template #default="{ row }">{{ num(row.payoffRatio, 2) }}</template>
         </el-table-column>
+        <el-table-column label="平均持有" width="86">
+          <template #default="{ row }">{{ row.avgHoldDays == null ? '—' : Number(row.avgHoldDays).toFixed(1) }}</template>
+        </el-table-column>
         <el-table-column label="操作" width="90" fixed="right">
           <template #default="{ row }">
             <el-button link type="primary" :loading="variantLoadingId === row.id" @click="openVariant(row)">
@@ -209,7 +217,10 @@
       <template v-if="variantDetail">
         <div class="detail-head">
           <h3>参数组 {{ variantDetail.variant.label }} · 净值曲线</h3>
-          <span class="meta">起点 = 100</span>
+          <span class="meta">
+            {{ paramText(variantDetail.variant.params) }} · 起点 = 100
+            · 样本切线 {{ selectedRun.sampleCutoffDate || '未设置（全部样本内）' }}
+          </span>
         </div>
         <div v-if="variantDetail.series?.length" ref="chartEl" class="chart" />
         <div v-else class="chart-empty">暂无曲线</div>
@@ -223,9 +234,12 @@
           </div>
           <div class="sample-card">
             <h3>样本外</h3>
-            <div v-for="item in blockRows(variantDetail.variant.outSample)" :key="item.label" class="sample-row">
-              <span>{{ item.label }}</span><strong>{{ item.value }}</strong>
-            </div>
+            <template v-if="selectedRun.sampleCutoffDate">
+              <div v-for="item in blockRows(variantDetail.variant.outSample)" :key="item.label" class="sample-row">
+                <span>{{ item.label }}</span><strong>{{ item.value }}</strong>
+              </div>
+            </template>
+            <p v-else class="sample-empty">未设置样本切线（全部计入样本内）</p>
           </div>
         </div>
 
@@ -234,7 +248,9 @@
         </div>
         <el-table :data="variantDetail.fills" size="small" stripe max-height="300" empty-text="无成交">
           <el-table-column prop="tradeDate" label="日期" width="100" />
-          <el-table-column prop="side" label="方向" width="70" />
+          <el-table-column label="方向" width="70">
+            <template #default="{ row }">{{ row.side === 'BUY' ? '买入' : row.side === 'SELL' ? '卖出' : row.side }}</template>
+          </el-table-column>
           <el-table-column prop="symbol" label="代码" width="85" />
           <el-table-column prop="qty" label="数量" width="70" />
           <el-table-column label="开盘价" width="85">
@@ -262,6 +278,7 @@ import * as echarts from 'echarts'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { paperTradeApi } from '@/apps/paper-trade/api'
 import type {
+  PaperReplayParams,
   PaperReplayRun,
   PaperReplayVariant,
   PaperReplayVariantDetail,
@@ -284,7 +301,18 @@ interface VariantForm {
 function todayStr(offsetDays = 0) {
   const d = new Date()
   d.setDate(d.getDate() + offsetDays)
-  return d.toISOString().slice(0, 10)
+  const y = d.getFullYear()
+  const m = String(d.getMonth() + 1).padStart(2, '0')
+  const day = String(d.getDate()).padStart(2, '0')
+  return `${y}-${m}-${day}`
+}
+
+/** 参数摘要，便于历史运行复核/复现。 */
+function paramText(p?: PaperReplayParams | null) {
+  if (!p) return '—'
+  return `MA${p.shortMa}/${p.longMa} · 最多${p.maxPositions}只 · 仓位${(Number(p.positionPct) * 100).toFixed(0)}%`
+    + ` · 止盈${(Number(p.takeProfitPct) * 100).toFixed(0)}% · 止损${(Number(p.stopLossPct) * 100).toFixed(0)}%`
+    + ` · 最长${p.maxHoldBars}日 · 冷却${p.cooldownBars}日`
 }
 
 function defaultVariant(label: string, shortMa: number, longMa: number): VariantForm {
@@ -303,6 +331,7 @@ const variantDetail = ref<PaperReplayVariantDetail | null>(null)
 const chartEl = ref<HTMLElement | null>(null)
 let chart: echarts.ECharts | null = null
 let pollTimer: ReturnType<typeof setTimeout> | null = null
+let pollFailures = 0
 
 const form = reactive({
   name: '',
@@ -383,9 +412,11 @@ async function onSubmit() {
 
 function pollRun(id: string) {
   stopPoll()
+  pollFailures = 0
   const tick = async () => {
     try {
       const run = await paperTradeApi.replayDetail(id)
+      pollFailures = 0
       selectedRun.value = run
       if (run.status === 'PENDING' || run.status === 'RUNNING') {
         pollTimer = setTimeout(tick, 2000)
@@ -398,6 +429,11 @@ function pollRun(id: string) {
         }
       }
     } catch {
+      pollFailures++
+      if (pollFailures >= 5) {
+        ElMessage.error('回放状态查询失败，请刷新页面重试')
+        return
+      }
       pollTimer = setTimeout(tick, 3000)
     }
   }
@@ -644,5 +680,11 @@ onUnmounted(() => {
   font-size: 12px;
   color: #475569;
   strong { color: #0f172a; }
+}
+
+.sample-empty {
+  margin: 8px 0;
+  font-size: 12px;
+  color: #94a3b8;
 }
 </style>

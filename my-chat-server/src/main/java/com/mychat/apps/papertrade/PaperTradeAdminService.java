@@ -69,6 +69,11 @@ public class PaperTradeAdminService {
     /** 清空业务数据并重置账户，保留策略与账户行；自选研究卡片不删。 */
     @Transactional
     public PaperAccountVO wipeTraining() {
+        Long activeReplays = replayRunMapper.selectCount(new LambdaQueryWrapper<PaperReplayRun>()
+                .in(PaperReplayRun::getStatus, PaperReplayRun.STATUS_PENDING, PaperReplayRun.STATUS_RUNNING));
+        if (activeReplays != null && activeReplays > 0) {
+            throw new IllegalStateException("有进行中的历史回放，请等待结束或重启应用后再注销");
+        }
         // 1. 清历史业务表（策略 paper_strategy 不动；watchlist=true 的研究卡保留）
         decisionMapper.delete(new LambdaQueryWrapper<PaperAiDecision>().isNotNull(PaperAiDecision::getId));
         aiRunMapper.delete(new LambdaQueryWrapper<PaperAiRun>().isNotNull(PaperAiRun::getId));

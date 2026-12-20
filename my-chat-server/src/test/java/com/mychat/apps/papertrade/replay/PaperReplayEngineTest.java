@@ -87,6 +87,28 @@ class PaperReplayEngineTest {
     }
 
     @Test
+    void stopLossSellsNextOpenWithPriority() {
+        RunInput base = input(cutoff(null), params("0.5", "0.05"));
+        List<KlinePointVO> bars = baseBars();
+        bars.set(5, bar("2026-12-06", 13, 12, 13, 12, 1_000_000L, 1_000_000_000d));
+        bars.set(6, bar("2026-12-07", 11.5, 11.5, 12, 11, 1_000_000L, 1_000_000_000d));
+        RunInput run = new RunInput(List.of(new SymbolData("600519", bars, 1)), benchmarkBars(),
+                LocalDate.of(2026, 12, 1), LocalDate.of(2026, 12, 7), new BigDecimal("10000"),
+                null, BigDecimal.ZERO, base.variants());
+
+        VariantResult r = engine.run(run).get(0);
+
+        assertThat(r.fills()).hasSize(2);
+        ReplayFill sell = r.fills().get(1);
+        assertThat(sell.side()).isEqualTo("SELL");
+        assertThat(sell.tradeDate()).isEqualTo(LocalDate.of(2026, 12, 7));
+        assertThat(sell.exitReason()).isEqualTo("STOP_LOSS");
+        assertThat(sell.realizedPnl()).isEqualByComparingTo("-1050.0000");
+        assertThat(r.roundTrips().roundTrips()).isEqualTo(1);
+        assertThat(r.roundTrips().winRate()).isEqualByComparingTo("0.000000");
+    }
+
+    @Test
     void volumeCapShrinksBuyToAvailableLots() {
         props.setMaxVolumeParticipationPct(0.1);
         engine = new PaperReplayEngine(props, new PaperFeeCalculator(props));

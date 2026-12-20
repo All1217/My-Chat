@@ -79,6 +79,36 @@ class PaperStageServiceTest {
         assertThat(row.getLossSources()).contains("TAKE_PROFIT");
     }
 
+    @Test
+    void insertSummaryFallsBackToOrdersWhenFifoUnmatchedAfterCorporateAction() {
+        PaperAccount account = new PaperAccount();
+        account.setId("default");
+        account.setInitialCash(new BigDecimal("10000"));
+        account.setCash(new BigDecimal("5000"));
+        account.setMaxDrawdown(BigDecimal.ZERO);
+        account.setStageStartedAt(LocalDateTime.of(2026, 11, 1, 10, 0));
+        PaperOrder sell = new PaperOrder();
+        sell.setId("ord-sell");
+        sell.setSide("SELL");
+        sell.setSymbol("600519");
+        sell.setStatus(PaperOrder.STATUS_FILLED);
+        sell.setExitReason("MA_DEATH_CROSS");
+        sell.setRealizedPnl(new BigDecimal("90"));
+        sell.setFee(new BigDecimal("5"));
+        when(tradeService.requireAccount()).thenReturn(account);
+        when(orderMapper.selectList(any())).thenReturn(List.of(sell));
+        when(summaryMapper.selectOne(any())).thenReturn(null);
+        // 10 送 10 后持仓 200 股：只有 100 股买入成交，卖出 200 股无法完全 FIFO 匹配
+        when(fillMapper.selectList(any())).thenReturn(List.of(
+                fill("f1", "ord-buy", "BUY", 100, "10", "0", "2026-12-01"),
+                fill("f2", "ord-sell", "SELL", 200, "5.5", "0", "2026-12-03")));
+
+        PaperStageSummary row = service.insertSummary(new BigDecimal("5000"), null);
+
+        assertThat(row.getTradeCount()).isEqualTo(1);
+        assertThat(row.getWinRate()).isEqualByComparingTo("1.000000");
+    }
+
     private static PaperTradeFill fill(String id, String orderId, String side, int qty,
                                        String price, String fee, String date) {
         PaperTradeFill f = new PaperTradeFill();

@@ -14,17 +14,22 @@
         </div>
       </div>
       <div class="rp-session-head-right">
-        <el-button
-          text
-          :disabled="detail?.session.status === 'ENDED'"
-          @click="openArcDialog"
-        >
-          篇章：{{ arcLabel(sessionArc?.storyArc) }}
+        <template v-if="!isLocked">
+          <el-button
+            text
+            :disabled="isLocked"
+            @click="openArcDialog"
+          >
+            篇章：{{ arcLabel(sessionArc?.storyArc) }}
+          </el-button>
+          <el-button text @click="openKnowledgeDialog">
+            知识库{{ effectiveKbNames.length ? `（${effectiveKbNames.length}）` : '' }}
+          </el-button>
+          <el-button :disabled="isStreaming" @click="endSession" :loading="ending">结束并评估</el-button>
+        </template>
+        <el-button v-else type="primary" size="small" :loading="startingNew" @click="newConversation">
+          新开对话
         </el-button>
-        <el-button text @click="openKnowledgeDialog">
-          知识库{{ effectiveKbNames.length ? `（${effectiveKbNames.length}）` : '' }}
-        </el-button>
-        <el-button :disabled="isStreaming" @click="endSession" :loading="ending">结束并评估</el-button>
       </div>
     </header>
 
@@ -89,7 +94,7 @@
             :actions="[]"
           />
         </div>
-        <div class="rp-composer">
+        <div v-if="!isLocked" class="rp-composer">
           <textarea
             ref="composerRef"
             v-model="inputText"
@@ -101,6 +106,20 @@
             <el-button v-if="isStreaming" @click="stopCurrent">停止</el-button>
             <el-button type="primary" :disabled="!inputText.trim() || isStreaming" @click="sendCurrent">
               发送
+            </el-button>
+          </div>
+        </div>
+        <div v-else class="rp-locked-bar">
+          <div class="rp-locked-info">
+            <b>{{ endTitle }}</b>
+            <p>{{ endSummaryText }}</p>
+          </div>
+          <div class="rp-locked-actions">
+            <el-button :loading="ending" @click="endSession">
+              {{ detail?.session.evaluationId ? '查看复盘' : '生成复盘' }}
+            </el-button>
+            <el-button type="primary" :loading="startingNew" @click="newConversation">
+              新开对话
             </el-button>
           </div>
         </div>
@@ -189,7 +208,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref } from 'vue'
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { knowledgeApi } from '@/api/knowledge'
@@ -207,6 +226,7 @@ const router = useRouter()
 const detail = ref<RoleplaySessionDetail | null>(null)
 const composerRef = ref<HTMLTextAreaElement | null>(null)
 const ending = ref(false)
+const startingNew = ref(false)
 const citationsExpanded = ref(false)
 const knowledgeDialogVisible = ref(false)
 const allKnowledgeBases = ref<Array<{ id: string; name: string }>>([])
@@ -219,11 +239,28 @@ const arcDialogVisible = ref(false)
 const editingArc = ref('ALL')
 const savingArc = ref(false)
 const {
-  messages, citations, inputText, isStreaming, streamingContent, load, send, stop,
+  messages, citations, inputText, isStreaming, streamingContent, ended, endInfo,
+  load, send, stop,
 } = useRoleplayStream()
 
 const sessionId = computed(() => String(route.params.sessionId || ''))
 const isCompanion = computed(() => detail.value?.session.conversationMode === 'COMPANION')
+/** 会话已结束（手动结束或角色主动结束）→ 只读历史、锁定输入 */
+const isLocked = computed(() => detail.value?.session.status === 'ENDED' || ended.value)
+const endedByCharacter = computed(() => detail.value?.session.endedBy === 'CHARACTER' || !!endInfo.value)
+const endTitle = computed(() => {
+  if (!isLocked.value) return ''
+  const reason = endInfo.value?.endType || detail.value?.session.endReason
+  if (reason === 'BOUNDARY_EXIT') return '对方结束了这次对话'
+  return endedByCharacter.value ? '对话已结束' : '会话已结束'
+})
+const endSummaryText = computed(() => {
+  const summary = endInfo.value?.summary || detail.value?.session.endSummary
+  if (summary) return summary
+  return endedByCharacter.value
+    ? '对方已经离开，本次对话到此结束。你可以观看历史对话，或新开一场对话。'
+    : '本次对话已结束，可查看历史或新开对话。'
+})
 const effectiveKbNames = computed(() =>
   (knowledge.value?.effective ?? []).map(
     item => `${item.kbName}${item.arc && item.arc !== 'ALL' ? `（${item.arc}）` : '（通用）'}`,
@@ -249,7 +286,7 @@ async function init() {
   try {
     detail.value = await roleplayApi.getSession(sessionId.value)
     await Promise.all([load(sessionId.value), loadKnowledge(), loadArc()])
-    if (isCompanion.value) {
+    if (isCompanion.value && !isLocked.value) {
       await nextTick()
       composerRef.value?.focus()
     }
@@ -400,6 +437,64 @@ async function endSession() {
     ending.value = false
   }
 }
+
+/** 角色主动结束事件到达后刷新会话，同步 endedBy/endSummary 等持久化状态。 */
+async function refreshSessionDetail() {
+  try {
+    detail.value = await roleplayApi.getSession(sessionId.value)
+  } catch {
+    // 事件已带结束摘要，刷新失败时仍保持锁定
+  }
+}
+
+/** 新开对话：陪伴直接新开同模式；剧情回到角色页预填上次身份供修改。 */
+async function newConversation() {
+  const session = detail.value?.session
+  if (!session) return
+  if (!isCompanion.value) {
+    const persona = session.userPersona
+    router.push({
+      name: 'app-roleplay-character',
+      params: { characterId: session.characterId },
+      query: {
+        start: 'STORY',
+        name: persona?.name || '',
+        identity: persona?.identity || '',
+        relationship: persona?.relationship || '',
+        background: persona?.background || '',
+        appearance: persona?.appearance || '',
+      },
+    })
+    return
+  }
+  startingNew.value = true
+  try {
+    const created = await roleplayApi.startSession(session.characterId, {
+      conversationMode: 'COMPANION',
+    })
+    router.replace({ name: 'app-roleplay-session', params: { sessionId: created.session.id } })
+  } catch (error) {
+    ElMessage.error((error as Error).message)
+  } finally {
+    startingNew.value = false
+  }
+}
+
+watch(ended, async (value) => {
+  if (value) {
+    await refreshSessionDetail()
+  }
+})
+
+// 同一路由组件切换到新会话（如新开对话）时重新加载，避免复用旧会话状态
+watch(sessionId, async (id) => {
+  if (!id) return
+  ended.value = false
+  endInfo.value = null
+  detail.value = null
+  messages.value = []
+  await init()
+})
 
 /** 返回角色详情。 */
 function back() {
@@ -711,5 +806,41 @@ onMounted(init)
   color: #5b3b8c;
   font-size: 22px;
   font-weight: 700;
+}
+
+.rp-locked-bar {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 12px 16px;
+  background: #faf8ff;
+  border-top: 1px solid #e8e4f1;
+
+  .rp-locked-info {
+    min-width: 0;
+
+    b {
+      display: block;
+      margin-bottom: 4px;
+      font-size: 13px;
+      color: #3d2a6c;
+    }
+
+    p {
+      margin: 0;
+      font-size: 12px;
+      line-height: 1.5;
+      color: #7d7590;
+      word-break: break-all;
+    }
+  }
+
+  .rp-locked-actions {
+    display: flex;
+    flex-shrink: 0;
+    gap: 8px;
+  }
 }
 </style>

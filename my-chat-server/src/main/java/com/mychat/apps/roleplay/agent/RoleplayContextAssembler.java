@@ -78,6 +78,14 @@ public class RoleplayContextAssembler implements TurnContextAssembler {
             不要替用户说话、行动或做决定，不要虚构用户未提供的经历；保持角色人格、说话节奏与边界稳定。
             """;
 
+    /** 自然结束对话的可选引导：角色可以在有明确理由时离场/告别，由回合结束判定器确认。 */
+    static final String ENDING_OPTION = """
+            【自然结束对话｜可选】
+            当你（角色）在当前情境下确实要离开、去办事、结束会面，或用户持续冒犯、越过你的底线让你不愿继续时，
+            可以在本轮回复中自然告别/离开/拒绝，并用一句明确的离场或告别收尾；系统会据此结束本次对话并锁定窗口。
+            不要为了结束而结束；普通分歧、纠正设定、追问、剧情冲突不要离场；不要替用户决定行动。
+            """;
+
     private final ContextAssembler assembler;
     private final RoleplaySessionService sessionService;
     private final RoleplayKnowledgeService knowledgeService;
@@ -149,6 +157,8 @@ public class RoleplayContextAssembler implements TurnContextAssembler {
             add(blocks, "system.companion", ContextBlock.Role.SYSTEM, 99, 1_200,
                     COMPANION_INSTRUCTION, ContextBlock.Source.READ_ONLY);
         }
+        add(blocks, "system.ending", ContextBlock.Role.SYSTEM, 98, 900,
+                ENDING_OPTION, ContextBlock.Source.READ_ONLY);
         add(blocks, "system.safety", ContextBlock.Role.SYSTEM, 100, 1_500,
                 SAFETY, ContextBlock.Source.READ_ONLY);
         add(blocks, "system.knowledge_boundary", ContextBlock.Role.SYSTEM, 100, 700,

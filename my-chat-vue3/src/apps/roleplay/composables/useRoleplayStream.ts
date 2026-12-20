@@ -5,7 +5,7 @@ import { streamRoleplay } from '@/apps/roleplay/api/stream'
 import { MessageType } from '@/types/AiModule/enums'
 import type { Message } from '@/types/AiModule/types'
 import type { ChatStreamEvent } from '@/types/AiModule/streamEvents'
-import type { RoleplayCitation } from '@/apps/roleplay/types'
+import type { RoleplayCitation, RoleplayEndInfo } from '@/apps/roleplay/types'
 
 /** 角色扮演对话状态：加载历史、发送、流式归约、停止。 */
 export function useRoleplayStream() {
@@ -15,6 +15,8 @@ export function useRoleplayStream() {
   const isStreaming = ref(false)
   const streamingContent = ref('')
   const loading = ref(false)
+  const ended = ref(false)
+  const endInfo = ref<RoleplayEndInfo | null>(null)
 
   let stopFn: (() => void) | null = null
 
@@ -41,6 +43,8 @@ export function useRoleplayStream() {
     inputText.value = ''
     streamingContent.value = ''
     citations.value = []
+    ended.value = false
+    endInfo.value = null
     isStreaming.value = true
 
     stopFn = streamRoleplay(sessionId, text, {
@@ -54,6 +58,15 @@ export function useRoleplayStream() {
           if (Array.isArray(args?.citations)) {
             citations.value = args.citations
           }
+        }
+        if (event.type === 'roleplay_end') {
+          const args = (event.args || {}) as { endType?: string; reason?: string; summary?: string }
+          endInfo.value = {
+            endType: String(args.endType || event.name || 'NATURAL_EXIT'),
+            reason: String(args.reason || ''),
+            summary: String(args.summary || event.message || ''),
+          }
+          ended.value = true
         }
         if (event.type === 'error' && event.message) {
           ElMessage.warning(event.message)
@@ -97,5 +110,8 @@ export function useRoleplayStream() {
     streamingContent.value = ''
   }
 
-  return { messages, citations, inputText, isStreaming, streamingContent, loading, load, send, stop }
+  return {
+    messages, citations, inputText, isStreaming, streamingContent, loading,
+    ended, endInfo, load, send, stop,
+  }
 }

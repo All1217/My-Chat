@@ -10,6 +10,7 @@ export type ChatStreamEventType =
   | 'route'
   | 'step'
   | 'usage'
+  | 'roleplay_end'
   | 'error'
   | 'done'
 

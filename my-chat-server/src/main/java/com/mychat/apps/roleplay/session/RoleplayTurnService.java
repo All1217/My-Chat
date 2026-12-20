@@ -10,6 +10,7 @@ import reactor.core.publisher.Flux;
 import reactor.core.publisher.SignalType;
 
 import java.util.Map;
+import java.util.List;
 
 /** 角色扮演单轮对话：输入 guard → 场景管道 → 回合计数。 */
 @Service
@@ -19,16 +20,19 @@ public class RoleplayTurnService {
     private final RoleplayInputGuard inputGuard;
     private final RoleplayEventService eventService;
     private final ChatTurnPipeline pipeline;
+    private final RoleplayEndDecisionStage endDecisionStage;
 
     /** 注入会话服务、输入 guard、事件账本与共享管道。 */
     public RoleplayTurnService(RoleplaySessionService sessionService,
                                RoleplayInputGuard inputGuard,
                                RoleplayEventService eventService,
-                               ChatTurnPipeline pipeline) {
+                               ChatTurnPipeline pipeline,
+                               RoleplayEndDecisionStage endDecisionStage) {
         this.sessionService = sessionService;
         this.inputGuard = inputGuard;
         this.eventService = eventService;
         this.pipeline = pipeline;
+        this.endDecisionStage = endDecisionStage;
     }
 
     /** 流式跑一轮；命中输入 guard 直接抛 422。 */
@@ -41,7 +45,8 @@ public class RoleplayTurnService {
                     Map.of("rule", exception.rule(), "message", exception.getMessage()));
             throw exception;
         }
-        return pipeline.streamRoleplay(prompt, prompt, prompt, session.getId())
+        return pipeline.streamRoleplay(prompt, prompt, prompt, session.getId(),
+                        List.of(endDecisionStage))
                 .doFinally(signal -> {
                     if (signal == SignalType.ON_COMPLETE) {
                         sessionService.touchTurn(sessionId);

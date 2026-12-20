@@ -340,3 +340,11 @@ roleplay:
     reduce-model-id: ""
     reviewer-model-id: ""
     inline: false
+  # 会话级角色主动结束对话判定（自然离场/边界退出；超时或失败不结束）
+  session:
+    end:
+      enabled: true
+      min-turns: 2
+      confidence-threshold: 0.8
+      judge-timeout-seconds: 15
+      max-dialogue-chars: 6000

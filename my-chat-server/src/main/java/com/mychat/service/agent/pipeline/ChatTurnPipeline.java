@@ -103,10 +103,24 @@ public class ChatTurnPipeline {
             String memoryUserText,
             String originalPrompt,
             String chatId) {
+        return streamRoleplay(agentInput, memoryUserText, originalPrompt, chatId, List.of());
+    }
+
+    /** 角色扮演路（可附加回合级 Stage，例如角色主动结束判定）。 */
+    public Flux<String> streamRoleplay(
+            String agentInput,
+            String memoryUserText,
+            String originalPrompt,
+            String chatId,
+            List<ChatTurnStage> extraStages) {
         ChatTurnContext ctx = ChatTurnContext.openFor(
                 AgentScenarioId.ROLEPLAY, agentInput, memoryUserText, originalPrompt,
                 chatId, null, false, null);
-        return drive(ctx, roleplayStages);
+        List<ChatTurnStage> selected = new java.util.ArrayList<>(roleplayStages);
+        if (extraStages != null) {
+            selected.addAll(extraStages);
+        }
+        return drive(ctx, selected);
     }
 
     /** 抽出驱动逻辑，主聊天与角色扮演共用 sink / Finalizer。 */

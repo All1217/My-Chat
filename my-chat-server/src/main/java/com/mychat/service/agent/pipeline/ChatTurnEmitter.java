@@ -46,6 +46,13 @@ public final class ChatTurnEmitter {
         NdjsonStreamSupport.emitError(ctx.getSink(), ctx.getTurnId(), ctx.getSeq(), e, ctx.getAccumulated());
     }
 
+    /** 推角色主动结束对话事件。 */
+    public static void emitRoleplayEnd(ChatTurnContext ctx, String endType,
+                                       String reason, String summary) {
+        emit(ctx, ChatStreamEvent.roleplayEnd(ctx.getTurnId(), ctx.getSeq(),
+                endType, reason, summary));
+    }
+
     /**
      * 推成功结束的 done（仅 Finalizer 在 ON_COMPLETE 时调用）。
      */

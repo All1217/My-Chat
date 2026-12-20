@@ -60,6 +60,8 @@ public record ChatStreamEvent(
     public static final String TYPE_STEP = "step";
     /** 本轮上下文用量快照（含四类拆分、窗口占比、压缩状态）。 */
     public static final String TYPE_USAGE = "usage";
+    /** 角色主动结束对话（自然离场/边界退出）：args 含 endType/reason/summary，随后锁定输入。 */
+    public static final String TYPE_ROLEPLAY_END = "roleplay_end";
     public static final String TYPE_ERROR = "error";
     public static final String TYPE_DONE = "done";
 
@@ -228,6 +230,18 @@ public record ChatStreamEvent(
         return new ChatStreamEvent(VERSION, TYPE_ERROR, turnId, seq.incrementAndGet(),
                 null, null, null, null, null, null, null, message,
                 null, null, null, "FAILED", "执行失败", "public", null, null);
+    }
+
+    /** 角色主动结束对话事件；args: endType / reason / summary。 */
+    public static ChatStreamEvent roleplayEnd(String turnId, AtomicInteger seq,
+                                              String endType, String reason, String summary) {
+        Map<String, Object> args = new LinkedHashMap<>();
+        args.put("endType", endType == null ? "" : endType);
+        args.put("reason", reason == null ? "" : reason);
+        args.put("summary", summary == null ? "" : summary);
+        return new ChatStreamEvent(VERSION, TYPE_ROLEPLAY_END, turnId, seq.incrementAndGet(),
+                null, null, endType, args, true, null, null, summary,
+                null, null, null, "SUCCEEDED", "对话结束", "public", null, null);
     }
 
     public static ChatStreamEvent done(String turnId, AtomicInteger seq) {

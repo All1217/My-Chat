@@ -46,8 +46,21 @@ export interface RoleplaySession {
   evaluationId?: string | null
   conversationMode?: RoleplayConversationMode | null
   userPersona?: RoleplayUserPersona | null
+  /** 结束方：USER=手动结束/生成复盘；CHARACTER=角色主动结束 */
+  endedBy?: string | null
+  /** 结束原因：USER_MANUAL / NATURAL_EXIT / BOUNDARY_EXIT */
+  endReason?: string | null
+  /** 角色主动结束时给用户看的摘要 */
+  endSummary?: string | null
   startedAt?: string
   endedAt?: string | null
+}
+
+/** 角色主动结束对话事件载荷。 */
+export interface RoleplayEndInfo {
+  endType: string
+  reason?: string
+  summary?: string
 }
 
 /** 会话级对话模式：剧情演绎（场景+开场白+必填用户身份）/ 自由陪伴（无开场白/无身份）。 */

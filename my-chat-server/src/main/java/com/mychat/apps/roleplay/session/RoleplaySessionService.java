@@ -196,11 +196,43 @@ public class RoleplaySessionService {
         if (ACTIVE.equals(session.getStatus())) {
             session.setStatus(ENDED);
             session.setEndedAt(LocalDateTime.now());
+            session.setEndedBy(RoleplaySessionEnd.ENDED_BY_USER);
+            session.setEndReason(RoleplaySessionEnd.REASON_USER_MANUAL);
+            session.setEndSummary(null);
             mapper.updateById(session);
             eventService.record(sessionId, RoleplayEventService.SESSION_ENDED,
-                    session.getTurnCount(), Map.of());
+                    session.getTurnCount(), Map.of(
+                            "endedBy", RoleplaySessionEnd.ENDED_BY_USER,
+                            "endReason", RoleplaySessionEnd.REASON_USER_MANUAL));
         }
         return toVO(session);
+    }
+
+    /**
+     * 角色主动结束对话：自然离场或边界退出；只允许 ACTIVE → ENDED 一次，幂等。
+     *
+     * @return true=本次成功锁定会话；false=会话已结束/不存在
+     */
+    public boolean endByCharacter(String sessionId, String endType, String summary) {
+        RoleplaySession session = require(sessionId);
+        if (!ACTIVE.equals(session.getStatus())) {
+            return false;
+        }
+        String reason = RoleplaySessionEnd.normalizeCharacterExitType(endType);
+        String cleanSummary = truncateText(summary, 300);
+        session.setStatus(ENDED);
+        session.setEndedAt(LocalDateTime.now());
+        session.setEndedBy(RoleplaySessionEnd.ENDED_BY_CHARACTER);
+        session.setEndReason(reason);
+        session.setEndSummary(StringUtils.hasText(cleanSummary) ? cleanSummary : "对方结束了这次对话");
+        mapper.updateById(session);
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("endedBy", RoleplaySessionEnd.ENDED_BY_CHARACTER);
+        payload.put("endReason", reason);
+        payload.put("endSummary", session.getEndSummary());
+        eventService.record(sessionId, RoleplayEventService.SESSION_ENDED,
+                session.getTurnCount(), payload);
+        return true;
     }
 
     /** 一轮结束后累加 turn_count。 */
@@ -276,8 +308,20 @@ public class RoleplaySessionService {
                 session.getEvaluationId(),
                 conversationMode(session),
                 userPersona(session),
+                session.getEndedBy(),
+                session.getEndReason(),
+                session.getEndSummary(),
                 session.getStartedAt(),
                 session.getEndedAt());
+    }
+
+    /** 截断结束摘要。 */
+    private String truncateText(String value, int max) {
+        if (value == null) {
+            return "";
+        }
+        String text = value.trim();
+        return text.length() <= max ? text : text.substring(0, max);
     }
 
     /** 序列化用户身份；null 返回 null（JSONB 列存 NULL）。 */

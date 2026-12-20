@@ -61,6 +61,18 @@ public class RoleplaySession {
     @TableField(value = "user_persona", typeHandler = JsonbStringTypeHandler.class)
     private String userPersona;
 
+    /** 结束方：USER / CHARACTER。 */
+    @TableField("ended_by")
+    private String endedBy;
+
+    /** 结束原因：USER_MANUAL / NATURAL_EXIT / BOUNDARY_EXIT。 */
+    @TableField("end_reason")
+    private String endReason;
+
+    /** 角色主动结束时给用户看的摘要。 */
+    @TableField("end_summary")
+    private String endSummary;
+
     @TableField(value = "started_at", fill = FieldFill.INSERT)
     @JsonFormat(pattern = "yyyy-MM-dd HH:mm:ss", timezone = "GMT+8")
     private LocalDateTime startedAt;

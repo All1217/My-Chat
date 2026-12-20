@@ -109,7 +109,7 @@
       </section>
     </div>
 
-    <el-empty v-else-if="!evaluation" description="还没有评估结果；结束会话后会自动生成。" />
+      <el-empty v-else-if="!evaluation" description="还没有评估结果；可点右上角「重新评估」生成。" />
   </div>
 </template>
 

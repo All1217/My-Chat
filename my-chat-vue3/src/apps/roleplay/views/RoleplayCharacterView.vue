@@ -88,11 +88,12 @@
               <div class="rp-session-meta">
                 {{ session.conversationMode === 'COMPANION' ? '自由陪伴' : '剧情演绎' }} ·
                 {{ session.turnCount }} 轮 · {{ session.status === 'ACTIVE' ? '进行中' : '已结束' }}
+                <span v-if="session.endedBy === 'CHARACTER'"> · 角色主动结束</span>
                 <span v-if="session.evaluationId"> · 已评估</span>
               </div>
             </div>
             <el-tag size="small" :type="session.status === 'ACTIVE' ? 'success' : 'info'">
-              {{ session.status === 'ACTIVE' ? '继续' : '复盘' }}
+              {{ session.status === 'ACTIVE' ? '继续' : (session.endedBy === 'CHARACTER' ? '历史' : '复盘') }}
             </el-tag>
           </article>
         </div>
@@ -276,6 +277,11 @@ async function submitStart() {
 /** 打开会话；已结束且有评估直接进复盘。 */
 function openSession(session: RoleplaySession) {
   if (session.status === 'ENDED') {
+    // 角色主动结束的会话：进入只读历史页（可新开对话/手动生成复盘）
+    if (session.endedBy === 'CHARACTER') {
+      router.push({ name: 'app-roleplay-session', params: { sessionId: session.id } })
+      return
+    }
     router.push({ name: 'app-roleplay-review', params: { sessionId: session.id } })
     return
   }
@@ -308,7 +314,28 @@ async function archive() {
   }
 }
 
-onMounted(load)
+/** 读取 query 字段（仅字符串）。 */
+function queryText(key: string): string {
+  const value = route.query[key]
+  return typeof value === 'string' ? value : ''
+}
+
+/** 从已结束剧情会话「新开对话」进入时，预填上次身份并打开开聊设置。 */
+function openStartFromQuery() {
+  if (queryText('start') !== 'STORY') return
+  startMode.value = 'STORY'
+  personaForm.name = queryText('name')
+  personaForm.identity = queryText('identity')
+  personaForm.relationship = queryText('relationship')
+  personaForm.background = queryText('background')
+  personaForm.appearance = queryText('appearance')
+  startDialogVisible.value = true
+}
+
+onMounted(async () => {
+  await load()
+  openStartFromQuery()
+})
 </script>
 
 <style scoped lang="less">

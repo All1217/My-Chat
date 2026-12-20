@@ -17,6 +17,7 @@ import java.util.List;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -152,6 +153,44 @@ class RoleplaySessionServiceTest {
         assertThatThrownBy(() -> service.updateStoryArc("s2", "chapter020"))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("会话已结束");
+    }
+
+    /** 角色主动结束：写入 endedBy/endReason/endSummary，仅 ACTIVE 生效一次。 */
+    @Test
+    void shouldEndByCharacterWithMetadataAndBeIdempotent() {
+        RoleplaySession active = session("ACTIVE", "ALL");
+        when(mapper.selectById("s2")).thenReturn(active);
+        when(mapper.updateById(any(RoleplaySession.class))).thenReturn(1);
+
+        assertThat(service.endByCharacter("s2", "NATURAL_EXIT", "昴决定去酒馆找力工")).isTrue();
+
+        assertThat(active.getStatus()).isEqualTo("ENDED");
+        assertThat(active.getEndedBy()).isEqualTo(RoleplaySessionEnd.ENDED_BY_CHARACTER);
+        assertThat(active.getEndReason()).isEqualTo(RoleplaySessionEnd.REASON_NATURAL_EXIT);
+        assertThat(active.getEndSummary()).isEqualTo("昴决定去酒馆找力工");
+        assertThat(service.endByCharacter("s2", "BOUNDARY_EXIT", "再次")).isFalse();
+        assertThat(active.getEndReason()).isEqualTo(RoleplaySessionEnd.REASON_NATURAL_EXIT);
+        verify(eventService).record(eq("s2"), eq(RoleplayEventService.SESSION_ENDED),
+                any(), any());
+    }
+
+    /** 用户手动结束：记录 USER_MANUAL；非法角色结束类型拒绝。 */
+    @Test
+    void shouldMarkManualEndAndRejectInvalidCharacterExitType() {
+        RoleplaySession active = session("ACTIVE", "ALL");
+        when(mapper.selectById("s2")).thenReturn(active);
+        when(mapper.updateById(any(RoleplaySession.class))).thenReturn(1);
+
+        service.end("s2");
+
+        assertThat(active.getEndedBy()).isEqualTo(RoleplaySessionEnd.ENDED_BY_USER);
+        assertThat(active.getEndReason()).isEqualTo(RoleplaySessionEnd.REASON_USER_MANUAL);
+
+        RoleplaySession another = session("ACTIVE", "ALL");
+        when(mapper.selectById("s3")).thenReturn(another);
+        assertThatThrownBy(() -> service.endByCharacter("s3", "NOPE", "x"))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("NATURAL_EXIT");
     }
 
     /** 会话行。 */

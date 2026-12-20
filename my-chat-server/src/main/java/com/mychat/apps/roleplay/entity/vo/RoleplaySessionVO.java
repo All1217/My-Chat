@@ -17,6 +17,9 @@ public record RoleplaySessionVO(
         String evaluationId,
         String conversationMode,
         RoleplayUserPersona userPersona,
+        String endedBy,
+        String endReason,
+        String endSummary,
         @JsonFormat(pattern = "yyyy-MM-dd HH:mm:ss", timezone = "GMT+8") LocalDateTime startedAt,
         @JsonFormat(pattern = "yyyy-MM-dd HH:mm:ss", timezone = "GMT+8") LocalDateTime endedAt) {
 
@@ -27,5 +30,15 @@ public record RoleplaySessionVO(
             LocalDateTime startedAt, LocalDateTime endedAt) {
         this(id, characterId, characterName, title, status, turnCount, openingMessage, evaluationId,
                 "STORY", null, startedAt, endedAt);
+    }
+
+    /** 兼容 V43 构造：无结束元数据时按旧行为处理。 */
+    public RoleplaySessionVO(
+            String id, String characterId, String characterName, String title, String status,
+            Integer turnCount, String openingMessage, String evaluationId,
+            String conversationMode, RoleplayUserPersona userPersona,
+            LocalDateTime startedAt, LocalDateTime endedAt) {
+        this(id, characterId, characterName, title, status, turnCount, openingMessage, evaluationId,
+                conversationMode, userPersona, null, null, null, startedAt, endedAt);
     }
 }

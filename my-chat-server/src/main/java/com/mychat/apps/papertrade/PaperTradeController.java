@@ -1,8 +1,13 @@
 package com.mychat.apps.papertrade;
 
 import com.mychat.apps.papertrade.ledger.PaperQuoteService;
+import com.mychat.apps.papertrade.ledger.PaperLedgerQueryService;
+import com.mychat.apps.papertrade.ledger.PaperOrderSettlementService;
 import com.mychat.apps.papertrade.ledger.PaperTradeService;
 import com.mychat.apps.papertrade.ledger.entity.dto.PaperOrderRequest;
+import com.mychat.apps.papertrade.ledger.entity.vo.PaperCashLedgerVO;
+import com.mychat.apps.papertrade.ledger.entity.vo.PaperTradeFillVO;
+import com.mychat.apps.papertrade.ledger.entity.vo.SettlementStatsVO;
 import com.mychat.apps.papertrade.research.PaperCrawlerClient;
 import com.mychat.apps.papertrade.research.PaperResearchService;
 import com.mychat.apps.papertrade.research.entity.vo.PaperCrawlerProbeVO;
@@ -68,6 +73,8 @@ public class PaperTradeController {
     private final PaperWarehouseAnalystService analystService;
     private final PaperTradeEvaluatorService evaluatorService;
     private final PaperMailService mailService;
+    private final PaperOrderSettlementService settlementService;
+    private final PaperLedgerQueryService ledgerQueryService;
 
     /** 看板行情（折线 + 基础指标）；默认 range=1M。 */
     @GetMapping("/quote")
@@ -110,6 +117,36 @@ public class PaperTradeController {
         } catch (IllegalArgumentException e) {
             return Result.fail(400, e.getMessage());
         }
+    }
+
+    /** 取消 PENDING 订单。 */
+    @PostMapping("/orders/{id}/cancel")
+    public Result<PaperOrderVO> cancelOrder(@PathVariable String id) {
+        try {
+            return Result.ok(paperTradeService.cancelOrder(id));
+        } catch (IllegalArgumentException e) {
+            return Result.fail(404, e.getMessage());
+        } catch (IllegalStateException e) {
+            return Result.fail(409, e.getMessage());
+        }
+    }
+
+    /** 手动触发一轮挂单结算。 */
+    @PostMapping("/orders/settle")
+    public Result<SettlementStatsVO> settleOrders() {
+        return Result.ok(settlementService.settleDue());
+    }
+
+    /** 成交流水。 */
+    @GetMapping("/fills")
+    public Result<List<PaperTradeFillVO>> fills(@RequestParam(defaultValue = "50") int limit) {
+        return Result.ok(ledgerQueryService.fills(limit));
+    }
+
+    /** 资金流水。 */
+    @GetMapping("/cash-ledger")
+    public Result<List<PaperCashLedgerVO>> cashLedger(@RequestParam(defaultValue = "50") int limit) {
+        return Result.ok(ledgerQueryService.cashLedger(limit));
     }
 
     /** 清空持仓与订单，现金回到初始值。 */

@@ -3,6 +3,7 @@ package com.mychat.apps.papertrade.schedule;
 import com.mychat.apps.papertrade.analysis.PaperDipAnalysisService;
 import com.mychat.apps.papertrade.analysis.entity.po.PaperWatchlistAnalysisRun;
 import com.mychat.apps.papertrade.evaluator.PaperTradeEvaluatorService;
+import com.mychat.apps.papertrade.ledger.PaperOrderSettlementService;
 import com.mychat.apps.papertrade.research.PaperResearchService;
 import com.mychat.apps.papertrade.schedule.entity.po.PaperScheduleSettings;
 import com.mychat.apps.papertrade.trader.PaperAiTraderService;
@@ -41,6 +42,7 @@ public class PaperScheduleManager implements ApplicationRunner {
     private final PaperWarehouseAnalystService analystService;
     private final PaperTradeEvaluatorService evaluatorService;
     private final PaperDipAnalysisService analysisService;
+    private final PaperOrderSettlementService settlementService;
     private final ThreadPoolTaskScheduler paperTradeTaskScheduler;
 
     private final AtomicReference<ScheduledFuture<?>> researchFuture = new AtomicReference<>();
@@ -49,6 +51,7 @@ public class PaperScheduleManager implements ApplicationRunner {
     private final AtomicReference<ScheduledFuture<?>> analystFuture = new AtomicReference<>();
     private final AtomicReference<ScheduledFuture<?>> evaluatorFuture = new AtomicReference<>();
     private final AtomicReference<ScheduledFuture<?>> analysisFuture = new AtomicReference<>();
+    private final AtomicReference<ScheduledFuture<?>> settlementFuture = new AtomicReference<>();
 
     @Override
     public void run(ApplicationArguments args) {
@@ -70,6 +73,7 @@ public class PaperScheduleManager implements ApplicationRunner {
         cancel(analystFuture);
         cancel(evaluatorFuture);
         cancel(analysisFuture);
+        cancel(settlementFuture);
         if (Boolean.TRUE.equals(cfg.getResearchEnabled())) {
             ScheduledFuture<?> f = paperTradeTaskScheduler.schedule(
                     this::runResearch,
@@ -133,6 +137,12 @@ public class PaperScheduleManager implements ApplicationRunner {
         } else {
             log.info("自选股低点分析定时已关闭");
         }
+        // 挂单结算：每 15 分钟扫描一次，无待结算订单时快速返回
+        ScheduledFuture<?> settlement = paperTradeTaskScheduler.schedule(
+                this::runSettlement,
+                new CronTrigger("0 */15 * * * *", zone));
+        settlementFuture.set(settlement);
+        log.info("挂单结算定时已挂载 cron=0 */15 * * * * zone={}", cfg.getZoneId());
     }
 
     void runResearch() {
@@ -191,6 +201,19 @@ public class PaperScheduleManager implements ApplicationRunner {
         }
     }
 
+    /** 定时结算 PENDING 订单与到期公司行为。 */
+    void runSettlement() {
+        try {
+            var stats = settlementService.settleDue();
+            if (stats.processed() > 0 || stats.eventsApplied() > 0) {
+                log.info("挂单结算 processed={} filled={} rejected={} pending={} events={}",
+                        stats.processed(), stats.filled(), stats.rejected(), stats.pending(), stats.eventsApplied());
+            }
+        } catch (Exception e) {
+            log.warn("挂单结算失败: {}", e.getMessage());
+        }
+    }
+
     private void warnIfIntraday() {
         try {
             PaperScheduleSettings cfg = scheduleService.requireSettings();
@@ -223,5 +246,6 @@ public class PaperScheduleManager implements ApplicationRunner {
         cancel(analystFuture);
         cancel(evaluatorFuture);
         cancel(analysisFuture);
+        cancel(settlementFuture);
     }
 }

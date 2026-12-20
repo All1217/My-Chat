@@ -3,6 +3,9 @@ package com.mychat.apps.papertrade.risk;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.mychat.apps.papertrade.ledger.PaperTradeCalendar;
 import com.mychat.apps.papertrade.ledger.PaperTradeService;
+import com.mychat.apps.papertrade.ledger.PaperRoundTripCalculator;
+import com.mychat.apps.papertrade.ledger.entity.po.PaperTradeFill;
+import com.mychat.apps.papertrade.ledger.mapper.PaperTradeFillMapper;
 import com.mychat.apps.papertrade.ledger.entity.po.PaperAccount;
 import com.mychat.apps.papertrade.ledger.entity.po.PaperOrder;
 import com.mychat.apps.papertrade.risk.entity.po.PaperStageSummary;
@@ -40,6 +43,7 @@ public class PaperStageService {
     private final PaperOrderMapper orderMapper;
     private final PaperStageSummaryMapper summaryMapper;
     private final PaperPerformanceService performanceService;
+    private final PaperTradeFillMapper fillMapper;
 
     /** 最近一条总结正文；没有则返回 null。 */
     public String latestText() {
@@ -82,13 +86,19 @@ public class PaperStageService {
         List<PaperOrder> orders = orderMapper.selectList(new LambdaQueryWrapper<PaperOrder>()
                 .eq(PaperOrder::getAccountId, account.getId())
                 .orderByAsc(PaperOrder::getCreatedAt));
+        List<PaperTradeFill> fills = fillMapper.selectList(new LambdaQueryWrapper<PaperTradeFill>()
+                .eq(PaperTradeFill::getAccountId, account.getId())
+                .orderByAsc(PaperTradeFill::getTradeDate)
+                .orderByAsc(PaperTradeFill::getCreatedAt)
+                .orderByAsc(PaperTradeFill::getId));
         PaperPerformanceReportVO perf = null;
         try {
             perf = performanceService.report();
         } catch (Exception e) {
             log.warn("阶段总结读取业绩指标失败，使用既有统计: {}", e.getMessage());
         }
-        PaperStageSummary row = build(account, orders, endEquity == null ? account.getCash() : endEquity, perf);
+        PaperStageSummary row = build(account, orders, fills,
+                endEquity == null ? account.getCash() : endEquity, perf);
         if (StringUtils.hasText(aiSummary)) {
             row.setSummaryText(aiSummary.trim());
         }
@@ -103,10 +113,10 @@ public class PaperStageService {
         tradeService.resetAccount();
     }
 
-    private PaperStageSummary build(PaperAccount account, List<PaperOrder> orders, BigDecimal endEquity,
-                                    PaperPerformanceReportVO perf) {
+    private PaperStageSummary build(PaperAccount account, List<PaperOrder> orders, List<PaperTradeFill> fills,
+                                    BigDecimal endEquity, PaperPerformanceReportVO perf) {
         List<PaperOrder> sells = new ArrayList<>();
-        BigDecimal totalFee = BigDecimal.ZERO;
+        BigDecimal orderFee = BigDecimal.ZERO;
         Map<String, Integer> sources = new LinkedHashMap<>();
         Map<String, LocalDateTime> opened = new LinkedHashMap<>();
         List<Integer> holdDays = new ArrayList<>();
@@ -116,7 +126,7 @@ public class PaperStageService {
         int losses = 0;
         for (PaperOrder order : orders) {
             if (order.getFee() != null) {
-                totalFee = totalFee.add(order.getFee());
+                orderFee = orderFee.add(order.getFee());
             }
             if (!PaperOrder.STATUS_FILLED.equals(order.getStatus())) {
                 continue;
@@ -150,6 +160,36 @@ public class PaperStageService {
         BigDecimal avgHold = holdDays.isEmpty() ? null : BigDecimal.valueOf(
                 holdDays.stream().mapToInt(Integer::intValue).average().orElse(0))
                 .setScale(2, RoundingMode.HALF_UP);
+        // 有逐笔成交时按 FIFO 完整买卖回合统计；旧阶段无成交则回退订单口径
+        int tradeCount = sells.size();
+        BigDecimal totalFee = orderFee;
+        if (fills != null && !fills.isEmpty()) {
+            Map<String, String> exitByOrder = new LinkedHashMap<>();
+            for (PaperOrder o : orders) {
+                if (o.getId() != null) {
+                    exitByOrder.put(o.getId(), o.getExitReason());
+                }
+            }
+            List<PaperRoundTripCalculator.Fill> rtFills = new ArrayList<>();
+            BigDecimal fillFee = BigDecimal.ZERO;
+            for (PaperTradeFill f : fills) {
+                if (f.getTradeDate() == null || f.getSymbol() == null || f.getQty() == null
+                        || f.getFillPrice() == null) {
+                    continue;
+                }
+                BigDecimal fee = f.getTotalFee() == null ? BigDecimal.ZERO : f.getTotalFee();
+                fillFee = fillFee.add(fee);
+                rtFills.add(new PaperRoundTripCalculator.Fill(f.getTradeDate(), f.getSymbol(),
+                        f.getSide(), f.getQty(), f.getFillPrice(), fee,
+                        "SELL".equalsIgnoreCase(f.getSide()) ? exitByOrder.get(f.getOrderId()) : null));
+            }
+            PaperRoundTripCalculator.Summary rt = PaperRoundTripCalculator.calculate(rtFills);
+            tradeCount = rt.roundTrips();
+            winRate = rt.winRate();
+            payoff = rt.payoffRatio();
+            avgHold = rt.avgHoldDays();
+            totalFee = fillFee;
+        }
         LocalDateTime now = LocalDateTime.now();
         PaperStageSummary row = new PaperStageSummary();
         row.setId(UUID.randomUUID().toString().replace("-", ""));
@@ -158,7 +198,7 @@ public class PaperStageService {
         row.setEndedAt(now);
         row.setStartCash(account.getInitialCash() == null ? BigDecimal.ZERO : account.getInitialCash());
         row.setEndEquity(endEquity.setScale(4, RoundingMode.HALF_UP));
-        row.setTradeCount(sells.size());
+        row.setTradeCount(tradeCount);
         row.setWinRate(winRate);
         row.setPayoffRatio(payoff);
         row.setMaxDrawdown(account.getMaxDrawdown() == null ? BigDecimal.ZERO : account.getMaxDrawdown());
@@ -227,7 +267,7 @@ public class PaperStageService {
         String payoff = row.getPayoffRatio() == null ? "无法计算" : row.getPayoffRatio().toPlainString();
         String hold = row.getAvgHoldDays() == null ? "无" : row.getAvgHoldDays().toPlainString();
         String base = """
-                阶段%d %s 至 %s。起始资金 %s，结束权益 %s。平仓 %d 笔，胜率 %s，盈亏比 %s，最大回撤 %s，平均持有工作日 %s，费用合计 %s（滑点按 0 计）。出场原因 %s。
+                阶段%d %s 至 %s。起始资金 %s，结束权益 %s。完整回合 %d 笔，胜率 %s，盈亏比 %s，最大回撤 %s，平均持有工作日 %s，费用合计 %s（滑点按 0 计）。出场原因 %s。
                 """.formatted(
                 row.getStageNo(),
                 started,

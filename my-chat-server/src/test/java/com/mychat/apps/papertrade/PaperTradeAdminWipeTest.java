@@ -8,6 +8,7 @@ import com.mychat.apps.papertrade.research.entity.po.PaperResearchNote;
 import com.mychat.apps.papertrade.research.mapper.PaperResearchNoteMapper;
 import com.mychat.apps.papertrade.research.mapper.PaperResearchRunMapper;
 import com.mychat.apps.papertrade.risk.mapper.PaperStageSummaryMapper;
+import com.mychat.apps.papertrade.performance.mapper.PaperEquitySnapshotMapper;
 import com.mychat.apps.papertrade.trader.mapper.PaperAiDecisionMapper;
 import com.mychat.apps.papertrade.trader.mapper.PaperAiRunMapper;
 import org.junit.jupiter.api.BeforeEach;
@@ -42,6 +43,8 @@ class PaperTradeAdminWipeTest {
     private PaperResearchNoteMapper researchNoteMapper;
     @Mock
     private AgentRunRepository agentRunRepository;
+    @Mock
+    private PaperEquitySnapshotMapper equitySnapshotMapper;
 
     private PaperTradeAdminService adminService;
 
@@ -54,7 +57,8 @@ class PaperTradeAdminWipeTest {
                 aiRunMapper,
                 researchRunMapper,
                 researchNoteMapper,
-                agentRunRepository);
+                agentRunRepository,
+                equitySnapshotMapper);
     }
 
     @Test

@@ -34,7 +34,8 @@ public class PaperSqlExportService {
             "paper_warehouse_cleanup_run",
             "paper_trade_evaluator_run",
             "paper_trade_fill",
-            "paper_cash_ledger");
+            "paper_cash_ledger",
+            "paper_equity_snapshot");
 
     private final DataSource dataSource;
 

@@ -14,6 +14,8 @@ import com.mychat.apps.papertrade.research.mapper.PaperResearchRunMapper;
 import com.mychat.apps.papertrade.risk.entity.dto.PaperStageSummaryRequest;
 import com.mychat.apps.papertrade.risk.entity.po.PaperStageSummary;
 import com.mychat.apps.papertrade.risk.mapper.PaperStageSummaryMapper;
+import com.mychat.apps.papertrade.performance.entity.po.PaperEquitySnapshot;
+import com.mychat.apps.papertrade.performance.mapper.PaperEquitySnapshotMapper;
 import com.mychat.apps.papertrade.trader.entity.dto.PaperAiDecisionUpdateRequest;
 import com.mychat.apps.papertrade.trader.entity.po.PaperAiDecision;
 import com.mychat.apps.papertrade.trader.entity.po.PaperAiRun;
@@ -49,6 +51,7 @@ public class PaperTradeAdminService {
     private final PaperResearchRunMapper researchRunMapper;
     private final PaperResearchNoteMapper researchNoteMapper;
     private final AgentRunRepository agentRunRepository;
+    private final PaperEquitySnapshotMapper equitySnapshotMapper;
     private final ObjectMapper objectMapper = new ObjectMapper();
 
     /** 清空业务数据并重置账户，保留策略与账户行；自选研究卡片不删。 */
@@ -73,6 +76,8 @@ public class PaperTradeAdminService {
         }
         researchRunMapper.delete(new LambdaQueryWrapper<PaperResearchRun>().isNotNull(PaperResearchRun::getId));
         stageSummaryMapper.delete(new LambdaQueryWrapper<PaperStageSummary>().isNotNull(PaperStageSummary::getId));
+        equitySnapshotMapper.delete(new LambdaQueryWrapper<PaperEquitySnapshot>()
+                .isNotNull(PaperEquitySnapshot::getId));
         // 2. 清持仓/订单/冷却并复位资金（本身不删研究卡）
         return tradeService.resetAccount();
     }

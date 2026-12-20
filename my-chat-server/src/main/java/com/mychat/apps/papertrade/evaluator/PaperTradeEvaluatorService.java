@@ -10,6 +10,9 @@ import com.mychat.apps.papertrade.evaluator.entity.po.PaperTradeEvaluatorRun;
 import com.mychat.apps.papertrade.evaluator.mapper.PaperTradeEvaluatorRunMapper;
 import com.mychat.apps.papertrade.ledger.PaperTradeService;
 import com.mychat.apps.papertrade.mail.PaperMailService;
+import com.mychat.apps.papertrade.performance.PaperPerformanceService;
+import com.mychat.apps.papertrade.performance.entity.vo.PaperPerformanceReportVO;
+import com.mychat.apps.papertrade.performance.entity.vo.PerformanceMetricsVO;
 import com.mychat.apps.papertrade.research.entity.po.PaperResearchNote;
 import com.mychat.apps.papertrade.research.entity.po.PaperResearchRun;
 import com.mychat.apps.papertrade.research.mapper.PaperResearchNoteMapper;
@@ -66,6 +69,7 @@ public class PaperTradeEvaluatorService {
     private final PaperScheduleService scheduleService;
     private final PaperAgentRuntimeAdapter agentRuntime;
     private final PaperMailService mailService;
+    private final PaperPerformanceService performanceService;
     private final ObjectMapper objectMapper = new ObjectMapper();
 
     /** 周更入口。 */
@@ -265,7 +269,44 @@ public class PaperTradeEvaluatorService {
         var acc = tradeService.requireAccount();
         account.put("cash", acc.getCash() == null ? 0 : acc.getCash().doubleValue());
         account.put("initialCash", acc.getInitialCash() == null ? 0 : acc.getInitialCash().doubleValue());
+        try {
+            PaperPerformanceReportVO perf = performanceService.report();
+            ObjectNode pf = root.putObject("performance");
+            pf.put("benchmarkSymbol", perf.getBenchmarkSymbol());
+            pf.put("sampleCutoffDate", perf.getSampleCutoffDate());
+            pf.set("overall", metricsNode(perf.getMetrics()));
+            pf.set("inSample", metricsNode(perf.getInSample()));
+            pf.set("outSample", metricsNode(perf.getOutSample()));
+        } catch (Exception e) {
+            log.debug("评估上下文读取业绩指标失败: {}", e.getMessage());
+        }
         return objectMapper.writerWithDefaultPrettyPrinter().writeValueAsString(root);
+    }
+
+    /** 评估上下文里的紧凑指标节点。 */
+    private ObjectNode metricsNode(PerformanceMetricsVO m) {
+        ObjectNode n = objectMapper.createObjectNode();
+        if (m == null) {
+            return n;
+        }
+        putNum(n, "twr", m.getTwr());
+        putNum(n, "benchmarkReturn", m.getBenchmarkReturn());
+        putNum(n, "excessReturn", m.getExcessReturn());
+        putNum(n, "sharpe", m.getSharpe());
+        putNum(n, "volatility", m.getVolatility());
+        putNum(n, "maxDrawdown", m.getMaxDrawdown());
+        putNum(n, "turnoverRate", m.getTurnoverRate());
+        putNum(n, "costRatio", m.getCostRatio());
+        putNum(n, "totalFee", m.getTotalFee());
+        return n;
+    }
+
+    private static void putNum(ObjectNode n, String key, java.math.BigDecimal v) {
+        if (v == null) {
+            n.putNull(key);
+        } else {
+            n.put(key, v.doubleValue());
+        }
     }
 
     private String prompt(String trigger, String contextJson) {
@@ -275,6 +316,8 @@ public class PaperTradeEvaluatorService {
                 summaryText：阶段总结正文（可含指标解读与主要亏损来源）。
                 strategyAdvice：仅针对「可编辑风格与偏好」的修改建议；禁止建议改锁定风控、value_tier、整手、平台硬约束。
                 emailBody：给用户的邮件正文，含建议要点。
+                上下文 performance 是确定性指标（TWR、基准、超额、夏普、回撤、换手、成本及样本内/外拆分）；
+                请区分“行情好”与“策略有效”，优先引用这些指标而不是只做叙述性复盘。
                 可按需调用只读工具补行情/爬虫证据，非强制。
                 【上下文】
                 %s

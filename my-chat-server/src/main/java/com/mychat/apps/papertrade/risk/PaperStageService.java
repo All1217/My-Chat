@@ -8,6 +8,9 @@ import com.mychat.apps.papertrade.ledger.entity.po.PaperOrder;
 import com.mychat.apps.papertrade.risk.entity.po.PaperStageSummary;
 import com.mychat.apps.papertrade.ledger.entity.vo.PaperAccountVO;
 import com.mychat.apps.papertrade.ledger.mapper.PaperOrderMapper;
+import com.mychat.apps.papertrade.performance.PaperPerformanceService;
+import com.mychat.apps.papertrade.performance.entity.vo.PaperPerformanceReportVO;
+import com.mychat.apps.papertrade.performance.entity.vo.PerformanceMetricsVO;
 import com.mychat.apps.papertrade.risk.mapper.PaperStageSummaryMapper;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -36,6 +39,7 @@ public class PaperStageService {
     private final PaperTradeService tradeService;
     private final PaperOrderMapper orderMapper;
     private final PaperStageSummaryMapper summaryMapper;
+    private final PaperPerformanceService performanceService;
 
     /** 最近一条总结正文；没有则返回 null。 */
     public String latestText() {
@@ -72,11 +76,19 @@ public class PaperStageService {
      */
     @Transactional
     public PaperStageSummary insertSummary(BigDecimal endEquity, String aiSummary) {
+        // 先尝试补最新净值快照，失败不影响总结落库
+        performanceService.refreshSnapshotForEvaluation();
         PaperAccount account = tradeService.requireAccount();
         List<PaperOrder> orders = orderMapper.selectList(new LambdaQueryWrapper<PaperOrder>()
                 .eq(PaperOrder::getAccountId, account.getId())
                 .orderByAsc(PaperOrder::getCreatedAt));
-        PaperStageSummary row = build(account, orders, endEquity == null ? account.getCash() : endEquity);
+        PaperPerformanceReportVO perf = null;
+        try {
+            perf = performanceService.report();
+        } catch (Exception e) {
+            log.warn("阶段总结读取业绩指标失败，使用既有统计: {}", e.getMessage());
+        }
+        PaperStageSummary row = build(account, orders, endEquity == null ? account.getCash() : endEquity, perf);
         if (StringUtils.hasText(aiSummary)) {
             row.setSummaryText(aiSummary.trim());
         }
@@ -91,7 +103,8 @@ public class PaperStageService {
         tradeService.resetAccount();
     }
 
-    private PaperStageSummary build(PaperAccount account, List<PaperOrder> orders, BigDecimal endEquity) {
+    private PaperStageSummary build(PaperAccount account, List<PaperOrder> orders, BigDecimal endEquity,
+                                    PaperPerformanceReportVO perf) {
         List<PaperOrder> sells = new ArrayList<>();
         BigDecimal totalFee = BigDecimal.ZERO;
         Map<String, Integer> sources = new LinkedHashMap<>();
@@ -152,8 +165,52 @@ public class PaperStageService {
         row.setAvgHoldDays(avgHold);
         row.setTotalFee(totalFee.setScale(4, RoundingMode.HALF_UP));
         row.setLossSources(sources.toString());
+        applyPerformance(row, perf);
         row.setSummaryText(render(row, sources));
         return row;
+    }
+
+    /** 把业绩报告写入阶段总结；无快照时保留旧统计。 */
+    private static void applyPerformance(PaperStageSummary row, PaperPerformanceReportVO perf) {
+        if (perf == null) {
+            return;
+        }
+        row.setBenchmarkSymbol(perf.getBenchmarkSymbol());
+        row.setSnapshotCount(perf.getSnapshotCount());
+        if (perf.getSampleCutoffDate() != null) {
+            row.setSampleCutoffDate(java.time.LocalDate.parse(perf.getSampleCutoffDate()));
+        }
+        PerformanceMetricsVO m = perf.getMetrics();
+        if (m != null) {
+            row.setTwr(m.getTwr());
+            row.setBenchmarkReturn(m.getBenchmarkReturn());
+            row.setExcessReturn(m.getExcessReturn());
+            row.setSharpe(m.getSharpe());
+            row.setVolatility(m.getVolatility());
+            row.setMaxDrawdown(m.getMaxDrawdown() == null ? row.getMaxDrawdown() : m.getMaxDrawdown());
+            row.setTurnoverRate(m.getTurnoverRate());
+            row.setCostRatio(m.getCostRatio());
+            row.setTotalTradedNotional(m.getTotalTradedNotional());
+            if (m.getTotalFee() != null) {
+                row.setTotalFee(m.getTotalFee());
+            }
+        }
+        PerformanceMetricsVO in = perf.getInSample();
+        if (in != null) {
+            row.setInSampleTwr(in.getTwr());
+            row.setInSampleBenchmarkReturn(in.getBenchmarkReturn());
+            row.setInSampleExcessReturn(in.getExcessReturn());
+            row.setInSampleSharpe(in.getSharpe());
+            row.setInSampleMaxDrawdown(in.getMaxDrawdown());
+        }
+        PerformanceMetricsVO out = perf.getOutSample();
+        if (out != null) {
+            row.setOutSampleTwr(out.getTwr());
+            row.setOutSampleBenchmarkReturn(out.getBenchmarkReturn());
+            row.setOutSampleExcessReturn(out.getExcessReturn());
+            row.setOutSampleSharpe(out.getSharpe());
+            row.setOutSampleMaxDrawdown(out.getMaxDrawdown());
+        }
     }
 
     private int nextStageNo() {
@@ -169,7 +226,7 @@ public class PaperStageService {
         String win = row.getWinRate() == null ? "无平仓" : row.getWinRate().toPlainString();
         String payoff = row.getPayoffRatio() == null ? "无法计算" : row.getPayoffRatio().toPlainString();
         String hold = row.getAvgHoldDays() == null ? "无" : row.getAvgHoldDays().toPlainString();
-        return """
+        String base = """
                 阶段%d %s 至 %s。起始资金 %s，结束权益 %s。平仓 %d 笔，胜率 %s，盈亏比 %s，最大回撤 %s，平均持有工作日 %s，费用合计 %s（滑点按 0 计）。出场原因 %s。
                 """.formatted(
                 row.getStageNo(),
@@ -185,5 +242,33 @@ public class PaperStageService {
                 row.getTotalFee().toPlainString(),
                 sources.isEmpty() ? "无" : sources.toString()
         ).trim();
+        if (row.getTwr() == null) {
+            return base;
+        }
+        StringBuilder perf = new StringBuilder(base)
+                .append(" 业绩：TWR ").append(pct(row.getTwr()))
+                .append("，基准 ").append(row.getBenchmarkSymbol() == null ? "—" : row.getBenchmarkSymbol())
+                .append(" ").append(pct(row.getBenchmarkReturn()))
+                .append("，超额 ").append(pct(row.getExcessReturn()))
+                .append("，夏普 ").append(row.getSharpe() == null ? "—" : row.getSharpe().toPlainString())
+                .append("，波动 ").append(pct(row.getVolatility()))
+                .append("，换手 ").append(pct(row.getTurnoverRate()))
+                .append("，成本占比 ").append(pct(row.getCostRatio()))
+                .append("。");
+        if (row.getSampleCutoffDate() != null) {
+            perf.append(" 样本切线 ").append(row.getSampleCutoffDate())
+                    .append("：样本内 ").append(pct(row.getInSampleTwr()))
+                    .append(" / 基准 ").append(pct(row.getInSampleBenchmarkReturn()))
+                    .append("；样本外 ").append(pct(row.getOutSampleTwr()))
+                    .append(" / 基准 ").append(pct(row.getOutSampleBenchmarkReturn())).append("。");
+        }
+        return perf.toString();
+    }
+
+    private static String pct(BigDecimal ratio) {
+        if (ratio == null) {
+            return "—";
+        }
+        return ratio.multiply(BigDecimal.valueOf(100)).setScale(2, RoundingMode.HALF_UP).toPlainString() + "%";
     }
 }

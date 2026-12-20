@@ -12,7 +12,6 @@ public final class ScenarioDeclarations {
     private static final List<AgentScenarioDeclaration> ALL = List.of(
             new MainChatScenario(),
             new RoleplayScenario(),
-            new MarketAnalysisScenario(),
             new InterviewerScenario(),
             new PaperResearchScenario(),
             new PaperTraderScenario(),

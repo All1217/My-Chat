@@ -55,9 +55,6 @@
     <section class="panel panel-workflow">
       <div class="panel-head">
         <h2>定时工作流</h2>
-        <el-button size="small" type="primary" plain :loading="savingSchedule" @click="onSaveSchedule">
-          保存工作流
-        </el-button>
       </div>
       <p class="hint schedule-zone">时区：{{ schedule.zoneId || 'Asia/Shanghai' }}（Spring 6 域 cron）</p>
       <div class="sched-row">
@@ -66,6 +63,7 @@
           <p>{{ cronHintLine(DEFAULT_CRONS.research, schedule.researchCron) }}</p>
         </div>
         <div class="sched-ops">
+          <el-button size="small" :loading="savingSchedule" @click="onSaveSchedule">保存</el-button>
           <el-button size="small" :loading="researchRunning" @click="onRunResearch">执行一次</el-button>
           <el-switch v-model="schedule.researchEnabled" />
         </div>
@@ -77,7 +75,8 @@
           <p>{{ cronHintLine(DEFAULT_CRONS.trader, schedule.traderCron) }}</p>
         </div>
         <div class="sched-ops">
-          <el-button size="small" type="primary" :loading="traderRunning" @click="onRunTrader">
+          <el-button size="small" :loading="savingSchedule" @click="onSaveSchedule">保存</el-button>
+          <el-button size="small" :loading="traderRunning" @click="onRunTrader">
             执行一次
           </el-button>
           <el-switch v-model="schedule.traderEnabled" />
@@ -90,6 +89,7 @@
           <p>{{ cronHintLine(DEFAULT_CRONS.analyst, schedule.analystCron) }}</p>
         </div>
         <div class="sched-ops">
+          <el-button size="small" :loading="savingSchedule" @click="onSaveSchedule">保存</el-button>
           <el-button size="small" :loading="analystRunning" @click="onRunAnalyst">执行一次</el-button>
           <el-switch v-model="schedule.analystEnabled" />
         </div>
@@ -101,6 +101,7 @@
           <p>{{ cronHintLine(DEFAULT_CRONS.cleanup, schedule.cleanupCron) }}</p>
         </div>
         <div class="sched-ops">
+          <el-button size="small" :loading="savingSchedule" @click="onSaveSchedule">保存</el-button>
           <el-button size="small" :loading="cleanupRunning" @click="onRunCleanup">执行一次</el-button>
           <el-switch v-model="schedule.cleanupEnabled" />
         </div>
@@ -112,17 +113,20 @@
           <p>{{ cronHintLine(DEFAULT_CRONS.evaluator, schedule.evaluatorCron) }}</p>
         </div>
         <div class="sched-ops">
+          <el-button size="small" :loading="savingSchedule" @click="onSaveSchedule">保存</el-button>
           <el-button size="small" :loading="evaluatorRunning" @click="onRunEvaluator">执行一次</el-button>
           <el-switch v-model="schedule.evaluatorEnabled" />
         </div>
       </div>
       <el-input v-model="schedule.evaluatorCron" placeholder="0 0 10 * * SAT" class="cron-input" />
+      <DipAnalysisSchedulePanel :show-email="false" />
       <div class="sched-row">
         <div class="sched-meta">
-          <strong>评估结果收件人</strong>
+          <strong>报告与提醒收件人</strong>
           <p>空则跳过发信；默认 QQ 邮箱</p>
         </div>
         <div class="sched-ops">
+          <el-button size="small" :loading="savingSchedule" @click="onSaveSchedule">保存</el-button>
           <el-button size="small" :loading="mailTesting" @click="onTestMail">测试发邮件</el-button>
         </div>
       </div>
@@ -339,6 +343,7 @@
 import { onMounted, onUnmounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { paperTradeApi } from '@/apps/paper-trade/api'
+import DipAnalysisSchedulePanel from '@/apps/paper-trade/components/DipAnalysisSchedulePanel.vue'
 import type { PaperAccount, PaperRiskSettings } from '@/apps/paper-trade/types'
 import { cronHintLine, DEFAULT_CRONS } from '@/apps/paper-trade/utils/cronZh'
 import { formatMoney } from '@/apps/paper-trade/utils/format'

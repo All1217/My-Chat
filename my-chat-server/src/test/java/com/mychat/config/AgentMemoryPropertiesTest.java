@@ -41,10 +41,10 @@ class AgentMemoryPropertiesTest {
         properties.setMaxTotalChars(4_000);
         properties.setScenarioBudgets(java.util.Map.of(
                 AgentScenarioId.PAPER_RESEARCH.name(), 3_500));
-        properties.putDerivedBudget(AgentScenarioId.MARKET_ANALYSIS.name(), 2_800);
+        properties.putDerivedBudget(AgentScenarioId.ROLEPLAY.name(), 2_800);
 
         assertThat(properties.budgetFor(AgentScenarioId.PAPER_RESEARCH)).isEqualTo(3_500);
-        assertThat(properties.budgetFor(AgentScenarioId.MARKET_ANALYSIS)).isEqualTo(2_800);
+        assertThat(properties.budgetFor(AgentScenarioId.ROLEPLAY)).isEqualTo(2_800);
         assertThat(properties.budgetFor(AgentScenarioId.MAIN_CHAT)).isEqualTo(4_000);
     }
 

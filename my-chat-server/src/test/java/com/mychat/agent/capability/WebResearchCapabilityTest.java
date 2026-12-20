@@ -11,7 +11,7 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
-/** MARKET_ANALYSIS 并行网页研究能力测试。 */
+/** 并行网页研究能力测试。 */
 class WebResearchCapabilityTest {
 
     /** 最多并行四个查询，并按输入顺序汇总。 */

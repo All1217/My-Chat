@@ -32,17 +32,6 @@ class AgentProfileIsolationTest {
         assertThat(profile.qualityPolicy()).isEqualTo("none");
     }
 
-    /** MARKET_ANALYSIS 只看网页研究，不依赖主聊天 search 动作。 */
-    @Test
-    void marketAnalysisShouldUseDedicatedResearchCapability() {
-        AgentScenarioProfile profile = profile(AgentScenarioId.MARKET_ANALYSIS);
-
-        assertThat(profile.allowedActions()).contains("market_research", "general")
-                .doesNotContain("search", "file", "shell");
-        assertThat(profile.allowedTools()).containsExactly("web-search");
-        assertThat(profile.qualityPolicy()).isEqualTo("explicit-rubric");
-    }
-
     /** 搜集员/交易员可挂写工具；仍隔离文件与通用 MCP。 */
     @Test
     void paperProfilesShouldExposeDomainWriteToolsWithoutFileOrGenericMcp() {

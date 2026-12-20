@@ -163,6 +163,9 @@ export interface PaperScheduleSettings {
   evaluatorCron: string
   /** 评估结果收件人。 */
   evaluatorEmail: string
+  /** 是否启用自选股低点分析定时。 */
+  analysisEnabled: boolean
+  analysisCron: string
   zoneId: string
   /** 是否纳入自选：是则自选优先，否则交易员看不到自选。 */
   includeWatchlist: boolean
@@ -455,4 +458,59 @@ export interface PaperStageSummary {
   lossSources?: string | null
   summaryText: string
   createdAt?: string | null
+}
+
+/** 股市分析自选股。 */
+export interface PaperWatchlistItem {
+  symbol: string
+  name: string
+  createdAt?: string | null
+}
+
+/** 低点判定中的单层指标。 */
+export interface PaperDipLayer {
+  code: string
+  label: string
+  passed: boolean
+  value?: number | null
+  unit?: string | null
+  threshold?: string | null
+  description?: string | null
+}
+
+/** 单只自选股的低点信号。 */
+export interface PaperWatchlistSignal {
+  symbol: string
+  name: string
+  tradeDate?: string | null
+  closePrice?: number | null
+  score: number
+  triggered: boolean
+  dataOk: boolean
+  dataNote?: string | null
+  emailStatus?: string | null
+  layers: PaperDipLayer[]
+}
+
+/** 自选股低点分析轮次。 */
+export interface PaperWatchlistAnalysisRun {
+  id: string
+  jobId?: string | null
+  status: string
+  triggerType?: string | null
+  tradeDate?: string | null
+  analyzedCount?: number | null
+  triggeredCount?: number | null
+  emailStatus?: string | null
+  statsJson?: string | null
+  errorMessage?: string | null
+  createdAt?: string | null
+  finishedAt?: string | null
+}
+
+/** 最近的股市分析结果。 */
+export interface PaperWatchlistLatest {
+  watchlist: PaperWatchlistItem[]
+  signals: PaperWatchlistSignal[]
+  latestRun?: PaperWatchlistAnalysisRun | null
 }

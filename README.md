@@ -1,10 +1,10 @@
 # My-Chat · Agent + RAG 学习实验平台
 
 [![Java](https://img.shields.io/badge/Java-25-orange?logo=openjdk)](https://openjdk.org/)
-[![Spring Boot](https://img.shields.io/badge/Spring%20Boot-4.1-green?logo=springboot)](https://spring.io/projects/spring-boot)
+[![Spring Boot](https://img.shields.io/badge/Spring%20Boot-4.2-green?logo=springboot)](https://spring.io/projects/spring-boot)
 [![Vue 3](https://img.shields.io/badge/Vue%203-3.5-brightgreen?logo=vue.js)](https://vuejs.org/)
 [![PostgreSQL](https://img.shields.io/badge/PostgreSQL-42.7-blue?logo=postgresql)](https://www.postgresql.org/)
-[![Spring AI](https://img.shields.io/badge/Spring%20AI-2.0-purple?logo=spring)](https://spring.io/projects/spring-ai)
+[![Spring AI](https://img.shields.io/badge/Spring%20AI-2.1-purple?logo=spring)](https://spring.io/projects/spring-ai)
 
 ---
 
@@ -27,11 +27,11 @@ My-Chat 是大模型应用平台：在 **Vue 3 + Spring Boot + Spring AI** 上�
 | 技术 | 版本 | 说明 |
 |------|------|------|
 | Java | 25 | 开发语言（虚拟线程已开） |
-| Spring Boot | 4.1.0 | 应用框架 |
-| Spring AI | 2.0.0 | ChatClient / 工具 / pgvector / MCP |
+| Spring Boot | 4.2.0 | 应用框架 |
+| Spring AI | 2.1.0 | ChatClient / 工具 / pgvector / MCP |
 | MyBatis-Plus | 3.5.15 | ORM |
 | PostgreSQL | 42.7.3 | 业务库 + pgvector |
-| Flyway | Boot 托管 | 结构迁移（V1–V17） |
+| Flyway | Boot 托管 | 结构迁移（V1–V47） |
 | Caffeine | Boot 托管 | 进程内缓存（不上 Redis） |
 | Spring AOP / Mail / Actuator | Boot 托管 | 工具审计、评估邮件、运行指标 |
 | PDFBox / Apache POI / jsoup | 2.0.31 / 5.4.0 / 1.18.3 | PDF / Office / HTML 解析 |
@@ -88,21 +88,18 @@ My-Chat 是大模型应用平台：在 **Vue 3 + Spring Boot + Spring AI** 上�
 - 账本：A 股整手、T+1、佣金 / 印花税、冷却、止盈止损 / 到期自动出场
 - 研究卡片：价值等级 0–3、自选、契合 / 证据分、信源层级（A_ONLY / A_PLUS_WEB）、单票补资料
 - AI 操盘：策略半可编辑（锁定硬约束 + 可编辑风格 + 结构化风控）、结构化决策、风控闸门、人工确认
-- 五条定时工作流（账户设置里改 cron / 开关，保存后动态重挂）：
+- 股市分析：代码查行情看板（复用持仓看板）、自选股最多 10 只、四层确定性低点判定；满足 3/4 层（75%）发邮件提醒，不调用 LLM
+- 六条定时工作流（账户设置里改 cron / 开关，保存后动态重挂）：
   - 搜集员（默认每天 09:00，默认关）
   - 交易员盘后（默认工作日 15:35）
   - 票仓分析员（默认每天 18:00，Agent 深搜后调 `updateValueTier`）
   - 票仓清理（默认每天 23:00，无 AI，按滞留天数降级 / 删除）
   - 交易评估员（默认每周六 10:00，写阶段总结 + 发邮件；资金枯竭时唤醒）
+  - 自选股低点分析（默认工作日 09:00，无 AI；同一交易日不重复发信）
 - 可视化工作流：只读蓝图 + 最近一轮 `framework_trace` 高亮
 - 历史表 CRUD / 全表 INSERT.sql 导出；Agent 工具写库审计（`paper_ai_tool_audit`）
-- 本地爬虫连通性探测；评估邮件未配 SMTP 时返回 `SKIPPED`，正文落日志
-
-### 股市分析
-
-- 行情 / K 线、Agent 未来情景推演（异步）
-- 投资策略保存与 AI 评价 / 一键优化
-- 自选股抄底提醒、股灾风险预警、美股指数估值
+- 本地爬虫连通性探测；评估 / 低点提醒邮件未配 SMTP 时返回 `SKIPPED`，正文落日志
+- 旧的独立“股市分析”页面及 AI 预测、策略评价、股灾预警、指数 PE 已下线，只保留公共行情与数据源基础设施
 
 ### MCP / 联网搜索
 
@@ -113,7 +110,7 @@ My-Chat 是大模型应用平台：在 **Vue 3 + Spring Boot + Spring AI** 上�
 
 ### 运维
 
-- Flyway 管理结构（V1–V17），全新空库启动自动迁移
+- Flyway 管理结构（V1–V47），全新空库启动自动迁移
 - `deploy/`：Compose 跑 app + nginx + crawler；Jenkins 发布；Dozzle / Adminer 走 SSH 隧道
 - 云上只常驻 crawler MCP，database MCP / Smithery 默认关闭
 
@@ -130,8 +127,8 @@ my-chat-server/src/main/java/com/mychat/
   service/knowledge/       # RAG 入库 / 检索 / 分段
   service/chat/            # 会话、Memory、时间线回合
   apps/
-    market/                # 股市分析
-    papertrade/            # 模拟炒股（ledger / trader / research / risk / warehouse / evaluator / schedule / workflow / audit / mail）
+    market/                # 公共行情与数据源基础设施（旧股市分析界面已下线）
+    papertrade/            # 模拟炒股（ledger / analysis / trader / research / risk / warehouse / evaluator / schedule / workflow / audit / mail）
     roleplay/              # 角色扮演（角色卡 / 会话 / 三维评估 / 复盘）
   mcp/                     # MCP 桥、Tolerant Provider、运行时开关
   job/                     # 异步任务 + SSE 通知
@@ -140,7 +137,7 @@ my-chat-server/src/main/java/com/mychat/
 
 my-chat-vue3/src/
   views/                   # 聊天、知识库、设置、大厅骨架
-  apps/                    # 可挂应用（registry + paper-trade + market + roleplay）
+  apps/                    # 可挂应用（registry + paper-trade + roleplay）
   components/              # ChatBox、时间线、KB 引用、目录选择器、Markdown 渲染
   composables/             # useChatStream、useFileUpload、useChatScroll
   utils/http/              # ragClient 拦截器（脱壳 + 校验 code）
@@ -178,7 +175,7 @@ docs/                      # 项目介绍、迭代规划、部署、Agent Runtim
 | `BOCHA_API_KEY` / `TAVILY_API_KEY` | 可选；搜索兜底 |
 | `MCP_CRAWLER_URL` | 可选；默认 `http://localhost:8103`，Compose 内为 `http://crawler:8103` |
 | `APP_MCP_ENABLED` / `APP_MCP_DATABASE_ENABLED` / `APP_MCP_CRAWLER_ENABLED` / `APP_MCP_SMITHERY_ENABLED` | 可选；MCP 总开关与分连接开关 |
-| `PAPER_MAIL_HOST` / `PAPER_MAIL_PORT` / `PAPER_MAIL_USER` / `PAPER_MAIL_PASS` | 可选；交易评估员发信（默认 QQ SMTP，未配齐则跳过发信） |
+| `PAPER_MAIL_HOST` / `PAPER_MAIL_PORT` / `PAPER_MAIL_USER` / `PAPER_MAIL_PASS` | 可选；交易评估与自选股低点提醒发信（默认 QQ SMTP，未配齐则跳过发信） |
 
 ### 2. 初始化数据库
 
@@ -203,8 +200,38 @@ docs/                      # 项目介绍、迭代规划、部署、Agent Runtim
 | V15 | `paper_ai_decision.source`（AI / EXIT_SCAN / MANUAL / LEGACY） |
 | V16 | 行情数据源设置 |
 | V17 | Agent 失败码 `failure_code` + `degraded` |
+| V18 | Agent run memory（working set） |
+| V19 | Session Memory |
+| V20 | Agent artifact |
+| V21 | 长期记忆 |
+| V22 | 时间列口径统一 |
+| V23 | 上下文用量与压缩 |
+| V24 | 聊天上传附件 |
+| V25 | Agent 元认知 |
+| V26 | 角色扮演功能包表结构 |
+| V27 | RAG 检索评估用例 / 运行 / 单题结果 |
+| V28 | RAG 评估运行活跃索引 |
+| V29 | RAG 查询重写 |
+| V30 | RAG 评估查询兜底 |
+| V31 | RAG 混合检索 |
+| V32 | RAG 混合评估兜底 |
+| V33 | RAG 重排 |
+| V34 | 文档处理配置 |
+| V35 | 角色扮演知识库绑定 |
+| V36 | 角色扮演世界书条目 |
+| V37 | 角色扮演创作草稿 |
+| V38 | 角色扮演剧情篇章 |
+| V39 | 角色扮演工作区导入 |
+| V40 | 异步任务进度 |
+| V41 | 模型默认最大 token |
+| V42 | 角色扮演单知识库篇章元数据 |
+| V43 | 角色扮演会话模式 |
+| V44 | 角色扮演角色完结会话 |
+| V45 | 角色扮演成长归档 |
+| V46 | 角色扮演角色头像文本 |
+| V47 | 模拟炒股自选股 + 低点分析信号 / 轮次 + 低点分析定时配置 |
 
-全新空库在后端首次启动时自动执行 V1–V17。前置条件是 PostgreSQL 已安装 **pgvector**，且连接用户有权执行 `CREATE EXTENSION`，或管理员已提前创建 `vector`、`uuid-ossp` 扩展。
+全新空库在后端首次启动时自动执行 V1–V47。前置条件是 PostgreSQL 已安装 **pgvector**，且连接用户有权执行 `CREATE EXTENSION`，或管理员已提前创建 `vector`、`uuid-ossp` 扩展。
 
 已有手工初始化的非空库首次接管前先备份，然后仅在第一次启动时设置：
 
@@ -261,7 +288,7 @@ npm run dev
 
 ### 5. Flyway 分步验证
 
-测试迁移 `src/test/resources/db/flyway-test/V4__create_flyway_smoke_test.sql` 是早期冒烟脚本，只在显式加入测试 classpath 和 migration location 时执行，不会进入生产包。**注意**：业务迁移现已到 V17，测试脚本仍编号 V4，同时挂载两个 location 会因版本重复而失败；重跑前先把它重命名为 `V18__create_flyway_smoke_test.sql`（并同步下方断言）。请使用独立测试库，不要直接测试当前业务库。
+测试迁移 `src/test/resources/db/flyway-test/V4__create_flyway_smoke_test.sql` 是早期冒烟脚本，只在显式加入测试 classpath 和 migration location 时执行，不会进入生产包。**注意**：业务迁移现已到 V47，测试脚本仍编号 V4，同时挂载两个 location 会因版本重复而失败；重跑前先把它重命名为 `V48__create_flyway_smoke_test.sql`（并同步下方断言）。请使用独立测试库，不要直接测试当前业务库。
 
 #### 5.1 验证全新空库
 
@@ -292,7 +319,7 @@ SELECT to_regclass('public.users') AS common_table,
 SELECT * FROM flyway_smoke_test;
 ```
 
-预期历史中依次出现 V1–V17 与测试 V18，四个代表表均存在，冒烟表包含 `flyway-v4-applied`。停止后再次执行相同启动命令，历史记录数量应保持不变。
+预期历史中依次出现 V1–V47 与测试 V48，四个代表表均存在，冒烟表包含 `flyway-v4-applied`。停止后再次执行相同启动命令，历史记录数量应保持不变。
 
 #### 5.2 验证已有库接管
 
@@ -308,7 +335,7 @@ cd my-chat-server
 .\mvnw.cmd spring-boot:run "-Dspring-boot.run.useTestClasspath=true"
 ```
 
-3. 查询 `flyway_schema_history`：预期 version 3 是 `BASELINE`，随后执行 V4–V18；V1–V3 不应重复建表。
+3. 查询 `flyway_schema_history`：预期 version 3 是 `BASELINE`，随后执行 V4–V48；V1–V3 不应重复建表。
 4. 停止应用，执行 `Remove-Item Env:FLYWAY_BASELINE_ON_MIGRATE`，再次启动并确认没有重复迁移。
 5. 验证完成后删除两个独立测试数据库，并清除 `SPRING_DATASOURCE_URL`、`SPRING_FLYWAY_LOCATIONS` 等测试环境变量。
 

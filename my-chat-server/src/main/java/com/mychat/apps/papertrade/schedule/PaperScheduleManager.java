@@ -1,5 +1,7 @@
 package com.mychat.apps.papertrade.schedule;
 
+import com.mychat.apps.papertrade.analysis.PaperDipAnalysisService;
+import com.mychat.apps.papertrade.analysis.entity.po.PaperWatchlistAnalysisRun;
 import com.mychat.apps.papertrade.evaluator.PaperTradeEvaluatorService;
 import com.mychat.apps.papertrade.research.PaperResearchService;
 import com.mychat.apps.papertrade.schedule.entity.po.PaperScheduleSettings;
@@ -38,6 +40,7 @@ public class PaperScheduleManager implements ApplicationRunner {
     private final PaperWarehouseCleanupService cleanupService;
     private final PaperWarehouseAnalystService analystService;
     private final PaperTradeEvaluatorService evaluatorService;
+    private final PaperDipAnalysisService analysisService;
     private final ThreadPoolTaskScheduler paperTradeTaskScheduler;
 
     private final AtomicReference<ScheduledFuture<?>> researchFuture = new AtomicReference<>();
@@ -45,6 +48,7 @@ public class PaperScheduleManager implements ApplicationRunner {
     private final AtomicReference<ScheduledFuture<?>> cleanupFuture = new AtomicReference<>();
     private final AtomicReference<ScheduledFuture<?>> analystFuture = new AtomicReference<>();
     private final AtomicReference<ScheduledFuture<?>> evaluatorFuture = new AtomicReference<>();
+    private final AtomicReference<ScheduledFuture<?>> analysisFuture = new AtomicReference<>();
 
     @Override
     public void run(ApplicationArguments args) {
@@ -65,6 +69,7 @@ public class PaperScheduleManager implements ApplicationRunner {
         cancel(cleanupFuture);
         cancel(analystFuture);
         cancel(evaluatorFuture);
+        cancel(analysisFuture);
         if (Boolean.TRUE.equals(cfg.getResearchEnabled())) {
             ScheduledFuture<?> f = paperTradeTaskScheduler.schedule(
                     this::runResearch,
@@ -116,6 +121,18 @@ public class PaperScheduleManager implements ApplicationRunner {
         } else {
             log.info("交易评估员定时已关闭");
         }
+        // 自选股低点分析无 AI，按工作日盘前运行
+        if (cfg.getAnalysisEnabled() == null || Boolean.TRUE.equals(cfg.getAnalysisEnabled())) {
+            String cron = cfg.getAnalysisCron() == null || cfg.getAnalysisCron().isBlank()
+                    ? PaperScheduleService.DEFAULT_ANALYSIS_CRON : cfg.getAnalysisCron();
+            ScheduledFuture<?> f = paperTradeTaskScheduler.schedule(
+                    this::runAnalysis,
+                    new CronTrigger(cron, zone));
+            analysisFuture.set(f);
+            log.info("自选股低点分析定时已挂载 cron={} zone={}", cron, cfg.getZoneId());
+        } else {
+            log.info("自选股低点分析定时已关闭");
+        }
     }
 
     void runResearch() {
@@ -164,6 +181,16 @@ public class PaperScheduleManager implements ApplicationRunner {
         }
     }
 
+    /** 定时触发自选股低点分析；与手工运行互斥由服务层保证。 */
+    void runAnalysis() {
+        try {
+            log.info("定时触发 paper_watchlist_dip_analysis");
+            analysisService.submitRun(PaperWatchlistAnalysisRun.TRIGGER_SCHEDULED);
+        } catch (Exception e) {
+            log.warn("自选股低点分析提交失败: {}", e.getMessage());
+        }
+    }
+
     private void warnIfIntraday() {
         try {
             PaperScheduleSettings cfg = scheduleService.requireSettings();
@@ -195,5 +222,6 @@ public class PaperScheduleManager implements ApplicationRunner {
         cancel(cleanupFuture);
         cancel(analystFuture);
         cancel(evaluatorFuture);
+        cancel(analysisFuture);
     }
 }

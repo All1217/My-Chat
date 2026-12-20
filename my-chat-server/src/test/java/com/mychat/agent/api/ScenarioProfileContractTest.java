@@ -25,8 +25,6 @@ class ScenarioProfileContractTest {
                 "MAIN_CHAT|phase4-v1|file,general,read_artifact,recall,retrieve_kb,search,search_evidence,shell|file,mcp,shell,web-search|6|8|text|main-chat|orchestrator-workers|main-conversation|main-chat|main-chat");
         assertThat(legacy(profile(AgentScenarioId.ROLEPLAY))).isEqualTo(
                 "ROLEPLAY|phase5-v1|roleplay||4|1|text|roleplay|orchestrator-workers|isolated-conversation|roleplay|none");
-        assertThat(legacy(profile(AgentScenarioId.MARKET_ANALYSIS))).isEqualTo(
-                "MARKET_ANALYSIS|phase5-v1|general,market_research,recall|web-search|6|6|market_analysis|market-evidence|orchestrator-workers|ephemeral|market-analysis|explicit-rubric");
         assertThat(legacy(profile(AgentScenarioId.INTERVIEWER))).isEqualTo(
                 "INTERVIEWER|phase5-v1|interview||5|4|interview_assessment|interview-score|orchestrator-workers|isolated-conversation|interviewer|score-review");
         assertThat(legacy(profile(AgentScenarioId.PAPER_RESEARCH))).isEqualTo(

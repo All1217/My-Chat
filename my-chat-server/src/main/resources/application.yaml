@@ -138,11 +138,6 @@ app:
       max-chars-per-step: 8000
       # text 缺失时是否退用 summary（OpenAI Responses 只给摘要）
       prefer-summary: true
-  market:
-    strategy-file: ./data/market-strategy.json
-    watchlist-file: ./data/market-watchlist.json
-    crash-risk-file: ./data/market-crash-risk.json
-    index-pe-file: ./data/market-index-pe.json
   paper-trade:
     # 模拟盘初始资金（虚拟，非实盘）
     initial-cash: 20000
@@ -286,7 +281,6 @@ agent:
       - PAPER_WAREHOUSE_ANALYST
       - PAPER_TRADER
       - PAPER_TRADE_EVALUATOR
-      - MARKET_ANALYSIS
       - WORKSPACE_AUDIT
       - MAIN_CHAT
     shadow-scenarios: []

@@ -32,7 +32,7 @@ class ActionScenarioBindingTest {
     void fileActionShouldUseRequestScenario() {
         ProfileToolCapability capability = capability();
         assertBinding(new FileActionHandler(capability), capability,
-                AgentScenarioId.MARKET_ANALYSIS);
+                AgentScenarioId.MAIN_CHAT);
     }
 
     /** 搜索动作使用请求场景。 */
@@ -89,7 +89,7 @@ class ActionScenarioBindingTest {
                 new ObjectMapper(), codec,
                 mock(PaperAiDecisionMapper.class));
 
-        assertBinding(handler, capability, AgentScenarioId.MARKET_ANALYSIS);
+        assertBinding(handler, capability, AgentScenarioId.MAIN_CHAT);
     }
 
     /** 执行一次动作并断言 capability 收到的是请求场景。 */

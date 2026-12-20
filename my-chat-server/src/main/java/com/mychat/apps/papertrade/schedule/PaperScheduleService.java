@@ -23,6 +23,7 @@ public class PaperScheduleService {
     private static final DateTimeFormatter TS = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
     public static final String DEFAULT_EVALUATOR_EMAIL = "3116459510@qq.com";
     public static final String DEFAULT_EVALUATOR_CRON = "0 0 10 * * SAT";
+    public static final String DEFAULT_ANALYSIS_CRON = "0 0 9 * * MON-FRI";
 
     private final PaperScheduleSettingsMapper mapper;
     private final PaperTradeProperties properties;
@@ -61,12 +62,15 @@ public class PaperScheduleService {
         seed.setEvaluatorEnabled(true);
         seed.setEvaluatorCron(DEFAULT_EVALUATOR_CRON);
         seed.setEvaluatorEmail(DEFAULT_EVALUATOR_EMAIL);
+        seed.setAnalysisEnabled(true);
+        seed.setAnalysisCron(DEFAULT_ANALYSIS_CRON);
         seed.setUpdatedAt(LocalDateTime.now());
         validateCron(seed.getResearchCron());
         validateCron(seed.getTraderCron());
         validateCron(seed.getCleanupCron());
         validateCron(seed.getAnalystCron());
         validateCron(seed.getEvaluatorCron());
+        validateCron(seed.getAnalysisCron());
         validateZone(seed.getZoneId());
         mapper.insert(seed);
         return seed;
@@ -145,6 +149,14 @@ public class PaperScheduleService {
         if (req.getEvaluatorEmail() != null) {
             row.setEvaluatorEmail(req.getEvaluatorEmail().trim());
         }
+        if (req.getAnalysisEnabled() != null) {
+            row.setAnalysisEnabled(req.getAnalysisEnabled());
+        }
+        if (req.getAnalysisCron() != null) {
+            String cron = req.getAnalysisCron().trim();
+            validateCron(cron);
+            row.setAnalysisCron(cron);
+        }
         row.setUpdatedAt(LocalDateTime.now());
         mapper.updateById(row);
         return row;
@@ -192,6 +204,8 @@ public class PaperScheduleService {
         vo.setEvaluatorEnabled(row.getEvaluatorEnabled() == null || Boolean.TRUE.equals(row.getEvaluatorEnabled()));
         vo.setEvaluatorCron(blankTo(row.getEvaluatorCron(), DEFAULT_EVALUATOR_CRON));
         vo.setEvaluatorEmail(blankTo(row.getEvaluatorEmail(), DEFAULT_EVALUATOR_EMAIL));
+        vo.setAnalysisEnabled(row.getAnalysisEnabled() == null || Boolean.TRUE.equals(row.getAnalysisEnabled()));
+        vo.setAnalysisCron(blankTo(row.getAnalysisCron(), DEFAULT_ANALYSIS_CRON));
         if (row.getUpdatedAt() != null) {
             vo.setUpdatedAt(row.getUpdatedAt().format(TS));
         }

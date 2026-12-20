@@ -36,7 +36,7 @@ class ScenarioAgentServiceRetryTest {
         actionRegistry = mock(ActionRegistry.class);
         handler = mock(AgentActionHandler.class);
         ScenarioProfileRegistry profiles = mock(ScenarioProfileRegistry.class);
-        when(profiles.require(AgentScenarioId.MARKET_ANALYSIS)).thenReturn(profile());
+        when(profiles.require(AgentScenarioId.ROLEPLAY)).thenReturn(profile());
         when(actionRegistry.contains("market_research")).thenReturn(true);
         when(actionRegistry.require("market_research")).thenReturn(handler);
         when(handler.action()).thenReturn(new AgentAction("market_research", "research", "{}",
@@ -93,7 +93,7 @@ class ScenarioAgentServiceRetryTest {
     private static ScenarioAgentService.ScenarioRunCommand command(
             ScenarioAgentService.Retry retry) {
         return new ScenarioAgentService.ScenarioRunCommand(
-                AgentScenarioId.MARKET_ANALYSIS, "分析市场", "chat", null, "job-1", null,
+                AgentScenarioId.ROLEPLAY, "分析市场", "chat", null, "job-1", null,
                 "证据可追溯", Map.of(), retry);
     }
 
@@ -118,7 +118,7 @@ class ScenarioAgentServiceRetryTest {
 
     /** 测试用场景声明。 */
     private static AgentScenarioProfile profile() {
-        return AgentScenarioProfile.builder(AgentScenarioId.MARKET_ANALYSIS)
+        return AgentScenarioProfile.builder(AgentScenarioId.ROLEPLAY)
                 .allowedActions(Set.of("market_research"))
                 .allowedTools(Set.of())
                 .maxSteps(3)

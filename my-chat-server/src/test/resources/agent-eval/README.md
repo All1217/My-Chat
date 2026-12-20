@@ -41,7 +41,7 @@ git diff -- src/test/resources/agent-eval/baseline.json
 ```json
 {
   "id": "唯一 id",
-  "scenario": "MAIN_CHAT | MARKET_ANALYSIS | ROLEPLAY | INTERVIEWER | PAPER_RESEARCH | PAPER_TRADER | PAPER_WAREHOUSE_ANALYST | PAPER_TRADE_EVALUATOR",
+  "scenario": "MAIN_CHAT | ROLEPLAY | INTERVIEWER | PAPER_RESEARCH | PAPER_TRADER | PAPER_WAREHOUSE_ANALYST | PAPER_TRADE_EVALUATOR",
   "layer": "L1",
   "goal": "一句话说明用例意图",
   "actions": ["允许的动作 id，对应 AgentScenarioProfile.allowedActions"],

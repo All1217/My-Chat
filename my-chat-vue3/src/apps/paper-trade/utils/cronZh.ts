@@ -10,6 +10,7 @@ export const DEFAULT_CRONS: Record<string, string> = {
   analyst: '0 0 18 * * *',
   cleanup: '0 0 23 * * *',
   evaluator: '0 0 10 * * SAT',
+  analysis: '0 0 9 * * MON-FRI',
 }
 
 const DOW_NAME: Record<string, string> = {

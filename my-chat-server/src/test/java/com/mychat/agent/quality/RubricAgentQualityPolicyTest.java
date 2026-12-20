@@ -24,7 +24,7 @@ class RubricAgentQualityPolicyTest {
         AgentRunRequest request = new AgentRunRequest(
                 "goal",
                 new AgentRunContext(
-                        "run-1", AgentScenarioId.MARKET_ANALYSIS, "chat-1",
+                        "run-1", AgentScenarioId.ROLEPLAY, "chat-1",
                         null, null, null, null, Map.of()),
                 Map.of());
         AgentRunResult result = new AgentRunResult(

@@ -69,6 +69,14 @@ public class PaperScheduleSettings {
     @TableField("evaluator_email")
     private String evaluatorEmail;
 
+    /** 是否启用自选股低点分析定时。 */
+    @TableField("analysis_enabled")
+    private Boolean analysisEnabled;
+
+    /** 自选股低点分析 cron，默认工作日 09:00。 */
+    @TableField("analysis_cron")
+    private String analysisCron;
+
     @TableField(value = "updated_at", fill = FieldFill.INSERT_UPDATE)
     @JsonFormat(pattern = "yyyy-MM-dd HH:mm:ss", timezone = "GMT+8")
     private LocalDateTime updatedAt;

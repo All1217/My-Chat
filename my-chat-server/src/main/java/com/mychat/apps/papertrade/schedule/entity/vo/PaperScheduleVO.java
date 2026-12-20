@@ -20,5 +20,7 @@ public class PaperScheduleVO {
     private Boolean evaluatorEnabled;
     private String evaluatorCron;
     private String evaluatorEmail;
+    private Boolean analysisEnabled;
+    private String analysisCron;
     private String updatedAt;
 }

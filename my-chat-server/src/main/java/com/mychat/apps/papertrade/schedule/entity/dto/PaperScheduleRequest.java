@@ -26,4 +26,9 @@ public class PaperScheduleRequest {
     private Boolean evaluatorEnabled;
     private String evaluatorCron;
     private String evaluatorEmail;
+
+    /** 是否启用自选股低点分析定时。 */
+    private Boolean analysisEnabled;
+    /** 自选股低点分析 cron。 */
+    private String analysisCron;
 }

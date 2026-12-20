@@ -28,6 +28,9 @@ import type {
   PaperDataSourceItem,
   PaperDataSourceUpdate,
   PaperDataSourceTestResult,
+  PaperWatchlistAnalysisRun,
+  PaperWatchlistItem,
+  PaperWatchlistLatest,
 } from '@/apps/paper-trade/types'
 
 /** 模拟炒股 API：全部走 /ai/apps/paper-trade。 */
@@ -66,6 +69,32 @@ export const paperTradeApi = {
 
   saveSchedule: (body: Partial<PaperScheduleSettings>) =>
     ragClient.put<PaperScheduleSettings>('/ai/apps/paper-trade/schedule', body),
+
+  /** 股市分析：自选股列表。 */
+  watchlist: () => ragClient.get<PaperWatchlistItem[]>('/ai/apps/paper-trade/watchlist'),
+
+  /** 股市分析：新增自选股。 */
+  addWatchlist: (symbol: string) =>
+    ragClient.post<PaperWatchlistItem[]>('/ai/apps/paper-trade/watchlist', { symbol }),
+
+  /** 股市分析：删除自选股。 */
+  removeWatchlist: (symbol: string) =>
+    ragClient.delete<PaperWatchlistItem[]>(
+      `/ai/apps/paper-trade/watchlist/${encodeURIComponent(symbol)}`,
+    ),
+
+  /** 股市分析：最近一次低点分析结果。 */
+  dipLatest: () =>
+    ragClient.get<PaperWatchlistLatest>('/ai/apps/paper-trade/watchlist/analysis/latest'),
+
+  /** 股市分析：手动执行一次低点分析。 */
+  dipRun: () => ragClient.post<PaperAiSubmit>('/ai/apps/paper-trade/watchlist/analysis/run'),
+
+  /** 股市分析：查询分析轮次状态。 */
+  dipRunDetail: (id: string) =>
+    ragClient.get<PaperWatchlistAnalysisRun>(
+      `/ai/apps/paper-trade/watchlist/analysis/runs/${id}`,
+    ),
 
   /** 向当前输入的收件人发测试信。 */
   testMail: (to: string) =>

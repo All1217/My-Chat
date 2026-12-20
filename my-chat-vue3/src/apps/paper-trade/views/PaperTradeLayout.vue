@@ -38,6 +38,7 @@ const activeMenu = computed(() => route.path)
 
 const menuItems = [
   { label: '持仓状况', route: '/app/paper-trade/positions' },
+  { label: '股市分析', route: '/app/paper-trade/analysis' },
   { label: '运行监测', route: '/app/paper-trade/monitor' },
   { label: '历史记录', route: '/app/paper-trade/history' },
   { label: '可视化工作流', route: '/app/paper-trade/workflow' },

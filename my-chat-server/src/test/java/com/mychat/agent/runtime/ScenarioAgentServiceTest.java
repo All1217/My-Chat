@@ -26,7 +26,7 @@ class ScenarioAgentServiceTest {
         AgentRuntime runtime = mock(AgentRuntime.class);
         ScenarioProfileRegistry profiles = mock(ScenarioProfileRegistry.class);
         AgentScenarioProfile profile = new AgentScenarioProfile(
-                AgentScenarioId.MARKET_ANALYSIS,
+                AgentScenarioId.ROLEPLAY,
                 "test",
                 Set.of("market_research"),
                 Set.of("web-search"),
@@ -38,7 +38,7 @@ class ScenarioAgentServiceTest {
                 "ephemeral",
                 "market-analysis",
                 "explicit-rubric");
-        when(profiles.require(AgentScenarioId.MARKET_ANALYSIS)).thenReturn(profile);
+        when(profiles.require(AgentScenarioId.ROLEPLAY)).thenReturn(profile);
         when(runtime.run(org.mockito.ArgumentMatchers.any())).thenReturn(
                 new AgentRunResult(
                         AgentRunResult.Status.SUCCEEDED, "ok", List.of(), null, Map.of()));
@@ -47,7 +47,7 @@ class ScenarioAgentServiceTest {
                 new com.mychat.config.AgentBudgetProperties(), mock(ActionRegistry.class));
 
         service.run(new ScenarioAgentService.ScenarioRunCommand(
-                AgentScenarioId.MARKET_ANALYSIS,
+                AgentScenarioId.ROLEPLAY,
                 "分析市场",
                 "market-chat",
                 null,

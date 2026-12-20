@@ -5,10 +5,16 @@
         <h1>在下方聊天框输入您想问的问题……</h1>
       </div>
 
-      <MessageItem v-for="(msg, index) in messages" :key="index" :message="msg" :actions="actions"
-        @action="(id, m) => $emit('action', id, m)" />
+      <template v-for="(msg, index) in messages" :key="index">
+        <slot name="message" :message="msg" :index="index">
+          <MessageItem :message="msg" :actions="actions"
+            @action="(id, m) => $emit('action', id, m)" />
+        </slot>
+      </template>
 
-      <MessageItem v-if="isStreaming" :message="streamingMessage" :actions="[]" :streaming="true" />
+      <slot v-if="isStreaming" name="streaming" :message="streamingMessage">
+        <MessageItem :message="streamingMessage" :actions="[]" :streaming="true" />
+      </slot>
     </div>
 
     <div v-if="showScrollbar" class="custom-scrollbar" @mousedown="startDrag">
@@ -100,7 +106,8 @@ function onScroll() {
   updateThumb()
 }
 
-watch(() => props.messages.length, () => nextTick(updateThumb))
+watch(() => [props.messages.length, props.streamingContent.length],
+  () => nextTick(updateThumb))
 onMounted(() => {
   scrollEl.value?.addEventListener('scroll', onScroll)
   nextTick(updateThumb)

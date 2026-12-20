@@ -88,6 +88,16 @@ public class RoleplayContextAssembler implements TurnContextAssembler {
             不要为了结束而结束；普通分歧、纠正设定、追问、剧情冲突不要离场；不要替用户决定行动。
             """;
 
+    /** 多气泡输出格式：每个自然段一个气泡；动作/神态与台词分段落；用户消息标记说明。 */
+    static final String BUBBLE_FORMAT = """
+            【消息气泡格式｜必须遵守】
+            你的回复会按空行拆成多个聊天气泡。每个气泡只写一个动作/神态/背景或一段台词，不要把整轮回复写成一大段。
+            动作/神态/背景单独成段，不加引号；台词单独成段，用「」包裹；可按“动作→台词→动作→台词”交替。
+            不要输出 JSON、Markdown 列表、气泡编号或角色名标签。
+            用户消息可能出现行首【话语】或【动作/背景】标记，它们表示该行是用户的气泡类型，不是用户台词内容；
+            不要复述这些标记，不要替用户说话或行动。
+            """;
+
     private final ContextAssembler assembler;
     private final RoleplaySessionService sessionService;
     private final RoleplayKnowledgeService knowledgeService;
@@ -164,6 +174,8 @@ public class RoleplayContextAssembler implements TurnContextAssembler {
         }
         add(blocks, "system.ending", ContextBlock.Role.SYSTEM, 98, 900,
                 ENDING_OPTION, ContextBlock.Source.READ_ONLY);
+        add(blocks, "system.bubble_format", ContextBlock.Role.SYSTEM, 97, 1_000,
+                BUBBLE_FORMAT, ContextBlock.Source.READ_ONLY);
         add(blocks, "system.safety", ContextBlock.Role.SYSTEM, 100, 1_500,
                 SAFETY, ContextBlock.Source.READ_ONLY);
         add(blocks, "system.knowledge_boundary", ContextBlock.Role.SYSTEM, 100, 700,

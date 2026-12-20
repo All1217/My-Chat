@@ -10,11 +10,17 @@ export interface RoleplayStreamHandlers {
 export function streamRoleplay(
   sessionId: string,
   prompt: string,
+  supplement: string,
+  supplementFirst: boolean,
   handlers: RoleplayStreamHandlers,
 ): () => void {
   const controller = new AbortController()
   const form = new FormData()
   form.append('prompt', prompt)
+  if (supplement.trim()) {
+    form.append('supplement', supplement)
+  }
+  form.append('supplementFirst', supplementFirst ? 'true' : 'false')
   form.append('format', 'ndjson')
 
   fetch(`/rag/ai/apps/roleplay/sessions/${encodeURIComponent(sessionId)}/chat?format=ndjson`, {

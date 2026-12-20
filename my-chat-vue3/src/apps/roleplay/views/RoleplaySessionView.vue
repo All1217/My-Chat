@@ -92,19 +92,45 @@
             :streaming-content="streamingContent"
             :streaming-parts="[]"
             :actions="[]"
-          />
+          >
+            <template #message="{ message }">
+              <RoleplayMessageBubbles
+                :role="message.messageType === MessageType.USER ? 'USER' : 'ASSISTANT'"
+                :text="message.text || ''"
+              />
+            </template>
+            <template #streaming>
+              <RoleplayMessageBubbles role="ASSISTANT" :text="streamingContent" streaming />
+            </template>
+          </ChatMessageList>
         </div>
         <div v-if="!isLocked" class="rp-composer">
           <textarea
             ref="composerRef"
             v-model="inputText"
             rows="2"
-            :placeholder="isCompanion ? `和${detail?.card.name || '角色'}说点什么……（Enter 发送，Shift+Enter 换行）` : '以你的身份说点什么……（Enter 发送，Shift+Enter 换行）'"
+            :placeholder="isCompanion ? `和${detail?.card.name || '角色'}说点什么……` : '以你的身份说点什么……'"
             @keydown.enter.exact.prevent="sendCurrent"
           />
+          <div class="rp-supplement">
+            <div class="rp-supplement-head">
+              <span class="rp-supplement-label">动作 / 背景（可选，一行一个气泡）</span>
+              <el-radio-group v-model="supplementFirst" size="small">
+                <el-radio-button :value="true">放在话语前</el-radio-button>
+                <el-radio-button :value="false">放在话语后</el-radio-button>
+              </el-radio-group>
+            </div>
+            <textarea
+              v-model="supplementText"
+              rows="1"
+              placeholder="例如：我下意识退了半步，攥紧衣角"
+              @keydown.enter.exact.prevent="sendCurrent"
+            />
+          </div>
           <div class="rp-composer-actions">
+            <span class="rp-composer-hint">主输入=话语；一行一个气泡；Enter 发送，Shift+Enter 换行</span>
             <el-button v-if="isStreaming" @click="stopCurrent">停止</el-button>
-            <el-button type="primary" :disabled="!inputText.trim() || isStreaming" @click="sendCurrent">
+            <el-button type="primary" :disabled="!canSend" @click="sendCurrent">
               发送
             </el-button>
           </div>
@@ -214,6 +240,8 @@ import { ElMessage } from 'element-plus'
 import { knowledgeApi } from '@/api/knowledge'
 import ChatMessageList from '@/components/ChatMessageList.vue'
 import { roleplayApi } from '@/apps/roleplay/api'
+import RoleplayMessageBubbles from '@/apps/roleplay/components/RoleplayMessageBubbles.vue'
+import { MessageType } from '@/types/AiModule/enums'
 import type {
   RoleplaySessionArc,
   RoleplaySessionDetail,
@@ -239,12 +267,16 @@ const arcDialogVisible = ref(false)
 const editingArc = ref('ALL')
 const savingArc = ref(false)
 const {
-  messages, citations, inputText, isStreaming, streamingContent, ended, endInfo,
+  messages, citations, inputText, supplementText, supplementFirst,
+  isStreaming, streamingContent, ended, endInfo,
   load, send, stop,
 } = useRoleplayStream()
 
 const sessionId = computed(() => String(route.params.sessionId || ''))
 const isCompanion = computed(() => detail.value?.session.conversationMode === 'COMPANION')
+const canSend = computed(() =>
+  !isStreaming.value && (!!inputText.value.trim() || !!supplementText.value.trim()),
+)
 /** 会话已结束（手动结束或角色主动结束）→ 只读历史、锁定输入 */
 const isLocked = computed(() => detail.value?.session.status === 'ENDED' || ended.value)
 const endedByCharacter = computed(() => detail.value?.session.endedBy === 'CHARACTER' || !!endInfo.value)
@@ -635,9 +667,54 @@ onMounted(init)
 
 .rp-composer-actions {
   display: flex;
+  align-items: center;
   justify-content: flex-end;
   gap: 8px;
   margin-top: 8px;
+}
+
+.rp-composer-hint {
+  margin-right: auto;
+  color: #a19aad;
+  font-size: 11px;
+}
+
+.rp-supplement {
+  margin-top: 8px;
+  padding: 8px 10px;
+  background: #faf8ff;
+  border: 1px solid #eee6fa;
+  border-radius: 10px;
+
+  .rp-supplement-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 6px;
+  }
+
+  .rp-supplement-label {
+    color: #8a8498;
+    font-size: 11px;
+  }
+
+  textarea {
+    width: 100%;
+    padding: 7px 9px;
+    font-size: 12px;
+    line-height: 1.6;
+    background: #fff;
+    border: 1px solid #e2d9f2;
+    border-radius: 8px;
+    resize: none;
+    outline: none;
+    font-family: inherit;
+
+    &:focus {
+      border-color: #9d48ff;
+    }
+  }
 }
 
 .rp-citations {

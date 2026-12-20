@@ -283,10 +283,13 @@ public class RoleplayController {
     @PostMapping("/sessions/{id}/chat")
     public Flux<String> chat(@PathVariable String id,
                              @RequestParam("prompt") String prompt,
+                             @RequestParam(value = "supplement", required = false) String supplement,
+                             @RequestParam(value = "supplementFirst", defaultValue = "true")
+                             boolean supplementFirst,
                              HttpServletResponse response) {
         response.setCharacterEncoding(StandardCharsets.UTF_8.name());
         response.setContentType("application/x-ndjson;charset=UTF-8");
-        return turnService.stream(id, prompt);
+        return turnService.stream(id, prompt, supplement, supplementFirst);
     }
 
     /** 会话消息。 */

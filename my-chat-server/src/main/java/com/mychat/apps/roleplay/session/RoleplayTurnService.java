@@ -37,21 +37,28 @@ public class RoleplayTurnService {
 
     /** 流式跑一轮；命中输入 guard 直接抛 422。 */
     public Flux<String> stream(String sessionId, String prompt) {
+        return stream(sessionId, prompt, null, true);
+    }
+
+    /** 流式跑一轮：主输入为话语，可选补充为动作/背景（一行一个气泡）。 */
+    public Flux<String> stream(String sessionId, String prompt, String supplement,
+                               boolean supplementFirst) {
         RoleplaySession session = sessionService.requireActive(sessionId);
+        String composed = RoleplayUserTurnComposer.compose(prompt, supplement, supplementFirst);
         try {
-            inputGuard.check(prompt);
+            inputGuard.check(composed);
         } catch (RoleplayGuardException exception) {
             eventService.record(sessionId, RoleplayEventService.GUARDRAIL_INPUT, null,
                     Map.of("rule", exception.rule(), "message", exception.getMessage()));
             throw exception;
         }
-        return pipeline.streamRoleplay(prompt, prompt, prompt, session.getId(),
+        return pipeline.streamRoleplay(composed, composed, composed, session.getId(),
                         List.of(endDecisionStage))
                 .doFinally(signal -> {
                     if (signal == SignalType.ON_COMPLETE) {
                         sessionService.touchTurn(sessionId);
                         eventService.record(sessionId, RoleplayEventService.TURN_COMPLETED, null,
-                                Map.of("chars", prompt.length()));
+                                Map.of("chars", composed.length()));
                     }
                 });
     }

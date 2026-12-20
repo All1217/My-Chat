@@ -221,6 +221,8 @@ class RoleplayContextAssemblerKnowledgeTest {
                 .contains("【system.companion】")
                 .contains("自由陪伴模式")
                 .contains("动作与少量动作/神态描写")
+                .contains("system.bubble_format")
+                .contains("按空行拆成多个聊天气泡")
                 .contains("日常陪伴交流")
                 .doesNotContain("不该注入的舞台场景")
                 .doesNotContain("system.user_persona")

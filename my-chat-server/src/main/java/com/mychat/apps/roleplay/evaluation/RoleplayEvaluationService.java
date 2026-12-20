@@ -502,6 +502,7 @@ public class RoleplayEvaluationService {
                 【本会话检索到的设定】中出现的 chunkId / lore:条目ID，没有就留空，不得编造。
                 若【会话模式】为自由陪伴（COMPANION），不要求推进固定剧情或场景任务，communication_effect
                 按是否接住用户话题、回应情绪、延续自然对话来评分；不得因没有剧情推进而扣分。
+                用户消息行首的【话语】/【动作/背景】是气泡类型标记，不是用户台词内容；引用用户原句时不要引用标记本身。
                 """ + "\n" + RoleplayRubric.promptSection();
     }
 

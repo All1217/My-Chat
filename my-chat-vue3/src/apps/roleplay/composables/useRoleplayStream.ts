@@ -6,12 +6,15 @@ import { MessageType } from '@/types/AiModule/enums'
 import type { Message } from '@/types/AiModule/types'
 import type { ChatStreamEvent } from '@/types/AiModule/streamEvents'
 import type { RoleplayCitation, RoleplayEndInfo } from '@/apps/roleplay/types'
+import { composeUserMessageText } from '@/apps/roleplay/utils/bubbles'
 
 /** 角色扮演对话状态：加载历史、发送、流式归约、停止。 */
 export function useRoleplayStream() {
   const messages = ref<Message[]>([])
   const citations = ref<RoleplayCitation[]>([])
   const inputText = ref('')
+  const supplementText = ref('')
+  const supplementFirst = ref(true)
   const isStreaming = ref(false)
   const streamingContent = ref('')
   const loading = ref(false)
@@ -37,17 +40,20 @@ export function useRoleplayStream() {
 
   /** 发送本轮输入。 */
   function send(sessionId: string) {
-    const text = inputText.value.trim()
-    if (!text || isStreaming.value) return
-    messages.value.push({ messageType: MessageType.USER, text })
+    const speech = inputText.value.trim()
+    const supplement = supplementText.value.trim()
+    if ((!speech && !supplement) || isStreaming.value) return
+    const composed = composeUserMessageText(speech, supplement, supplementFirst.value)
+    messages.value.push({ messageType: MessageType.USER, text: composed })
     inputText.value = ''
+    supplementText.value = ''
     streamingContent.value = ''
     citations.value = []
     ended.value = false
     endInfo.value = null
     isStreaming.value = true
 
-    stopFn = streamRoleplay(sessionId, text, {
+    stopFn = streamRoleplay(sessionId, speech, supplement, supplementFirst.value, {
       onEvent: (event: ChatStreamEvent) => {
         if (event.type === 'text_delta' && event.text) {
           streamingContent.value += event.text
@@ -111,7 +117,8 @@ export function useRoleplayStream() {
   }
 
   return {
-    messages, citations, inputText, isStreaming, streamingContent, loading,
+    messages, citations, inputText, supplementText, supplementFirst,
+    isStreaming, streamingContent, loading,
     ended, endInfo, load, send, stop,
   }
 }

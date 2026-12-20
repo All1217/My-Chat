@@ -5,6 +5,7 @@ import com.mychat.apps.market.MarketQuoteClient;
 import com.mychat.apps.market.entity.vo.KlinePointVO;
 import com.mychat.apps.market.entity.vo.MarketQuoteVO;
 import com.mychat.apps.papertrade.PaperTradeProperties;
+import com.mychat.apps.papertrade.corporate.PaperCorporateActionService;
 import com.mychat.apps.papertrade.ledger.entity.po.PaperAccount;
 import com.mychat.apps.papertrade.ledger.entity.po.PaperCashLedger;
 import com.mychat.apps.papertrade.ledger.entity.po.PaperOrder;
@@ -51,6 +52,7 @@ class PaperOrderSettlementServiceTest {
     private MarketQuoteClient quoteClient;
     private PaperAiDecisionMapper decisionMapper;
     private PaperResearchService researchService;
+    private PaperCorporateActionService corporateActionService;
     private PaperTradeProperties props;
     private PaperOrderSettlementService service;
 
@@ -65,6 +67,7 @@ class PaperOrderSettlementServiceTest {
         quoteClient = mock(MarketQuoteClient.class);
         decisionMapper = mock(PaperAiDecisionMapper.class);
         researchService = mock(PaperResearchService.class);
+        corporateActionService = mock(PaperCorporateActionService.class);
         props = new PaperTradeProperties();
         props.setCommissionRate(new BigDecimal("0.0003"));
         props.setMinCommission(new BigDecimal("5"));
@@ -75,7 +78,7 @@ class PaperOrderSettlementServiceTest {
         props.setMaxVolumeParticipationPct(1.0);
         service = new PaperOrderSettlementService(tradeService, orderMapper, fillMapper,
                 cashLedgerMapper, positionMapper, accountMapper, quoteClient, props,
-                new PaperFeeCalculator(props), decisionMapper, researchService);
+                new PaperFeeCalculator(props), decisionMapper, researchService, corporateActionService);
     }
 
     @Test
@@ -128,7 +131,7 @@ class PaperOrderSettlementServiceTest {
         props.setMaxVolumeParticipationPct(0.01);
         service = new PaperOrderSettlementService(tradeService, orderMapper, fillMapper,
                 cashLedgerMapper, positionMapper, accountMapper, quoteClient, props,
-                new PaperFeeCalculator(props), decisionMapper, researchService);
+                new PaperFeeCalculator(props), decisionMapper, researchService, corporateActionService);
 
         service.settleDue();
 

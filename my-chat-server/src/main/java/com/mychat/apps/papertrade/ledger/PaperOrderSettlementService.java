@@ -8,6 +8,7 @@ import com.mychat.apps.market.ResolvedSymbol;
 import com.mychat.apps.market.entity.vo.KlinePointVO;
 import com.mychat.apps.market.entity.vo.MarketQuoteVO;
 import com.mychat.apps.papertrade.PaperTradeProperties;
+import com.mychat.apps.papertrade.corporate.PaperCorporateActionService;
 import com.mychat.apps.papertrade.ledger.entity.po.PaperAccount;
 import com.mychat.apps.papertrade.ledger.entity.po.PaperCashLedger;
 import com.mychat.apps.papertrade.ledger.entity.po.PaperOrder;
@@ -61,6 +62,7 @@ public class PaperOrderSettlementService {
     private final PaperFeeCalculator feeCalculator;
     private final PaperAiDecisionMapper decisionMapper;
     private final PaperResearchService researchService;
+    private final PaperCorporateActionService corporateActionService;
 
     /** 扫描全部 PENDING 订单并按账户 FIFO 结算。 */
     @Transactional
@@ -80,6 +82,7 @@ public class PaperOrderSettlementService {
         int filled = 0;
         int rejected = 0;
         int stillPending = 0;
+        int eventsApplied = 0;
         for (Map.Entry<String, List<PaperOrder>> group : byAccount.entrySet()) {
             PaperAccount account = tradeService.requireAccountForUpdate();
             if (!account.getId().equals(group.getKey())) {
@@ -97,8 +100,11 @@ public class PaperOrderSettlementService {
                     stillPending++;
                 }
             }
+            // 处理没有待结算订单的到期公司行为
+            eventsApplied += corporateActionService.applyDueForAccount(account,
+                    LocalDate.now(CN_ZONE));
         }
-        return new SettlementStatsVO(processed, filled, rejected, stillPending, 0);
+        return new SettlementStatsVO(processed, filled, rejected, stillPending, eventsApplied);
     }
 
     /** 结算单笔订单；未到目标日返回 PENDING。 */
@@ -121,6 +127,8 @@ public class PaperOrderSettlementService {
         LocalDate tradeDate = target.date();
         KlinePointVO bar = target.bar();
         order.setTradeDate(tradeDate);
+        // 除权日 <= 成交日的公司行为先于开盘结算应用
+        corporateActionService.applyDueForAccount(account, tradeDate);
         if (bar.getOpen() == null || bar.getHigh() == null || bar.getLow() == null
                 || bar.getOpen() <= 0) {
             return reject(account, order, "QUOTE_UNAVAILABLE：目标交易日开盘价无效");

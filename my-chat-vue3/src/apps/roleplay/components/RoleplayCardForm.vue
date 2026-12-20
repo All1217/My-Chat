@@ -7,7 +7,7 @@
       </div>
       <div class="rp-avatar-meta">
         <div class="rp-avatar-actions">
-          <el-button size="small" :loading="uploading" @click="pickAvatar">上传头像</el-button>
+          <el-button size="small" @click="pickAvatar">上传头像</el-button>
           <el-button v-if="form.avatarUrl" size="small" text @click="removeAvatar">移除</el-button>
           <input
             ref="fileInput"
@@ -17,7 +17,7 @@
             @change="onAvatarChange"
           />
         </div>
-        <p>支持 PNG / JPG / WebP，≤5MB；自动居中裁剪为方形并压缩，用作角色卡片与聊天中角色回复的头像。</p>
+        <p>支持 PNG / JPG / WebP，≤5MB；选择后可拖动/缩放，在 1:1 窗口裁剪为 192×192 头像。</p>
       </div>
     </div>
 
@@ -85,17 +85,25 @@
       <el-input v-model="tagsText" placeholder="用逗号分隔，例如：日常, 校园, 治愈" />
     </el-form-item>
   </el-form>
+  <RoleplayAvatarCropDialog
+    :visible="cropVisible"
+    :source="cropSource"
+    @update:visible="cropVisible = $event"
+    @confirm="onAvatarCropped"
+  />
 </template>
 
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { ElMessage } from 'element-plus'
-import { fileToAvatarDataUrl } from '@/apps/roleplay/utils/avatar'
+import RoleplayAvatarCropDialog from '@/apps/roleplay/components/RoleplayAvatarCropDialog.vue'
+import { readAvatarSource } from '@/apps/roleplay/utils/avatar'
 import type { RoleplayCardRequest } from '@/apps/roleplay/types'
 
 const form = defineModel<RoleplayCardRequest>({ required: true })
 const fileInput = ref<HTMLInputElement | null>(null)
-const uploading = ref(false)
+const cropVisible = ref(false)
+const cropSource = ref('')
 const avatarInitial = computed(() => form.value.name?.trim().slice(0, 1) || '角')
 
 /** 打开系统文件选择器。 */
@@ -103,21 +111,25 @@ function pickAvatar() {
   fileInput.value?.click()
 }
 
-/** 选择图片后裁剪压缩写回角色卡；保存角色时随表单提交。 */
+/** 选择图片后打开 1:1 裁剪弹窗；确认后才写回角色卡。 */
 async function onAvatarChange(event: Event) {
   const input = event.target as HTMLInputElement
   const file = input.files?.[0]
   input.value = ''
   if (!file) return
-  uploading.value = true
   try {
-    form.value.avatarUrl = await fileToAvatarDataUrl(file)
-    ElMessage.success('头像已更新，保存角色后生效')
+    cropSource.value = await readAvatarSource(file)
+    cropVisible.value = true
   } catch (error) {
-    ElMessage.error((error as Error)?.message || '头像处理失败')
-  } finally {
-    uploading.value = false
+    ElMessage.error((error as Error)?.message || '读取图片失败')
   }
+}
+
+/** 裁剪确认：写回压缩后的头像；保存角色时随表单提交。 */
+function onAvatarCropped(dataUrl: string) {
+  form.value.avatarUrl = dataUrl
+  cropVisible.value = false
+  ElMessage.success('头像已更新，保存角色后生效')
 }
 
 /** 清除头像，恢复文字首字占位。 */

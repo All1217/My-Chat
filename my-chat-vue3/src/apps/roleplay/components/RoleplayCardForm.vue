@@ -1,5 +1,26 @@
 <template>
   <el-form label-position="top" class="rp-form">
+    <div class="rp-avatar-editor">
+      <div class="rp-avatar-preview">
+        <img v-if="form.avatarUrl" :src="form.avatarUrl" alt="角色头像" />
+        <span v-else>{{ avatarInitial }}</span>
+      </div>
+      <div class="rp-avatar-meta">
+        <div class="rp-avatar-actions">
+          <el-button size="small" :loading="uploading" @click="pickAvatar">上传头像</el-button>
+          <el-button v-if="form.avatarUrl" size="small" text @click="removeAvatar">移除</el-button>
+          <input
+            ref="fileInput"
+            class="rp-avatar-input"
+            type="file"
+            accept="image/png,image/jpeg,image/webp"
+            @change="onAvatarChange"
+          />
+        </div>
+        <p>支持 PNG / JPG / WebP，≤5MB；自动居中裁剪为方形并压缩，用作角色卡片与聊天中角色回复的头像。</p>
+      </div>
+    </div>
+
     <div class="rp-form-grid">
       <el-form-item label="角色名 *">
         <el-input v-model="form.name" maxlength="100" show-word-limit placeholder="例如：林小满" />
@@ -67,10 +88,42 @@
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
+import { ElMessage } from 'element-plus'
+import { fileToAvatarDataUrl } from '@/apps/roleplay/utils/avatar'
 import type { RoleplayCardRequest } from '@/apps/roleplay/types'
 
 const form = defineModel<RoleplayCardRequest>({ required: true })
+const fileInput = ref<HTMLInputElement | null>(null)
+const uploading = ref(false)
+const avatarInitial = computed(() => form.value.name?.trim().slice(0, 1) || '角')
+
+/** 打开系统文件选择器。 */
+function pickAvatar() {
+  fileInput.value?.click()
+}
+
+/** 选择图片后裁剪压缩写回角色卡；保存角色时随表单提交。 */
+async function onAvatarChange(event: Event) {
+  const input = event.target as HTMLInputElement
+  const file = input.files?.[0]
+  input.value = ''
+  if (!file) return
+  uploading.value = true
+  try {
+    form.value.avatarUrl = await fileToAvatarDataUrl(file)
+    ElMessage.success('头像已更新，保存角色后生效')
+  } catch (error) {
+    ElMessage.error((error as Error)?.message || '头像处理失败')
+  } finally {
+    uploading.value = false
+  }
+}
+
+/** 清除头像，恢复文字首字占位。 */
+function removeAvatar() {
+  form.value.avatarUrl = null
+}
 
 /** 标签输入框与 tags 数组互转；逗号/中文逗号分隔。 */
 const tagsText = computed({
@@ -90,6 +143,61 @@ const tagsText = computed({
   border: 1px solid #e8e4f1;
   border-radius: 12px;
   padding: 18px;
+}
+
+.rp-avatar-editor {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-bottom: 16px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid #f0ebf8;
+}
+
+.rp-avatar-preview {
+  flex-shrink: 0;
+  width: 64px;
+  height: 64px;
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+  background: linear-gradient(135deg, #9d48ff, #6f8cff);
+  border-radius: 50%;
+  color: #fff;
+  font-size: 24px;
+  font-weight: 700;
+
+  img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+  }
+}
+
+.rp-avatar-meta {
+  min-width: 0;
+
+  p {
+    margin: 6px 0 0;
+    color: #8a8498;
+    font-size: 12px;
+    line-height: 1.6;
+  }
+}
+
+.rp-avatar-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+
+  :deep(.el-button + .el-button) {
+    margin-left: 0;
+  }
+}
+
+.rp-avatar-input {
+  display: none;
 }
 
 .rp-form-grid {

@@ -75,7 +75,10 @@
       <section class="rp-chat">
         <div class="rp-messages">
           <div v-if="isCompanion && messages.length === 0 && !isStreaming" class="rp-companion-empty">
-            <div class="rp-companion-avatar">{{ detail?.card.name?.slice(0, 1) || '角' }}</div>
+            <div class="rp-companion-avatar">
+              <img v-if="detail?.card.avatarUrl" :src="detail.card.avatarUrl" alt="角色头像" />
+              <template v-else>{{ detail?.card.name?.slice(0, 1) || '角' }}</template>
+            </div>
             <h3>{{ detail?.card.name }}</h3>
             <p>{{ detail?.card.tagline || '自由陪伴模式' }}</p>
             <span>没有开场白，由你先开口。说点什么吧。</span>
@@ -92,10 +95,18 @@
               <RoleplayMessageBubbles
                 :role="message.messageType === MessageType.USER ? 'USER' : 'ASSISTANT'"
                 :text="message.text || ''"
+                :avatar-url="detail?.card.avatarUrl"
+                :character-name="detail?.card.name"
               />
             </template>
             <template #streaming>
-              <RoleplayMessageBubbles role="ASSISTANT" :text="streamingContent" streaming />
+              <RoleplayMessageBubbles
+                role="ASSISTANT"
+                :text="streamingContent"
+                :avatar-url="detail?.card.avatarUrl"
+                :character-name="detail?.card.name"
+                streaming
+              />
             </template>
           </ChatMessageList>
         </div>
@@ -893,6 +904,13 @@ onMounted(init)
   color: #5b3b8c;
   font-size: 22px;
   font-weight: 700;
+
+  img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+  }
 }
 
 .rp-locked-bar {

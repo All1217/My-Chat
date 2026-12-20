@@ -213,6 +213,7 @@ function emptyCard(): RoleplayCardRequest {
     exampleDialogue: '',
     systemPrompt: '',
     tags: [],
+    avatarUrl: null,
   }
 }
 
@@ -359,6 +360,7 @@ function applyDraft(current: RoleplayCreationDraft) {
   form.exampleDialogue = card.exampleDialogue || ''
   form.systemPrompt = card.systemPrompt || ''
   form.tags = Array.isArray(card.tags) ? [...card.tags] : []
+  form.avatarUrl = card.avatarUrl || null
   entries.value = (payload.lorebookEntries || []).map(item => ({
     keysText: (item.keys || []).join(', '),
     content: item.content || '',

@@ -204,7 +204,8 @@ public class RoleplayCharacterService {
         character.setName(request.name().trim());
         character.setSummary(summary(request.description()));
         character.setTags(writeJson(request.tags() == null ? List.of() : request.tags()));
-        character.setAvatarUrl(request.avatarUrl());
+        character.setAvatarUrl(StringUtils.hasText(request.avatarUrl())
+                ? request.avatarUrl().trim() : null);
         character.setCardJson(writeCard(request));
         character.setSchemaVersion(SCHEMA_VERSION);
     }

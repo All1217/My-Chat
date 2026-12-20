@@ -33,7 +33,10 @@
           class="rp-card"
           @click="openCharacter(card.id)"
         >
-          <div class="rp-avatar">{{ card.name.slice(0, 1) }}</div>
+          <div class="rp-avatar">
+            <img v-if="card.avatarUrl" :src="card.avatarUrl" alt="" />
+            <template v-else>{{ card.name.slice(0, 1) }}</template>
+          </div>
           <div class="rp-card-body">
             <div class="rp-card-name">{{ card.name }}</div>
             <div class="rp-card-tagline">{{ card.tagline || card.summary }}</div>
@@ -56,7 +59,10 @@
       </div>
       <div class="rp-grid">
         <article v-for="card in templates" :key="card.id" class="rp-card template">
-          <div class="rp-avatar">{{ card.name.slice(0, 1) }}</div>
+          <div class="rp-avatar">
+            <img v-if="card.avatarUrl" :src="card.avatarUrl" alt="" />
+            <template v-else>{{ card.name.slice(0, 1) }}</template>
+          </div>
           <div class="rp-card-body">
             <div class="rp-card-name">{{ card.name }}</div>
             <div class="rp-card-tagline">{{ card.tagline }}</div>
@@ -213,6 +219,7 @@ onMounted(load)
   flex-shrink: 0;
   width: 44px;
   height: 44px;
+  overflow: hidden;
   border-radius: 50%;
   display: grid;
   place-items: center;
@@ -220,6 +227,13 @@ onMounted(load)
   color: #fff;
   font-weight: 700;
   font-size: 18px;
+
+  img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+  }
 }
 
 .rp-card-body {

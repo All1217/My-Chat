@@ -402,7 +402,7 @@ const progressPercent = computed(() => {
 function emptyCard(): RoleplayCardRequest {
   return {
     name: '', tagline: '', description: '', personality: '', scenario: '',
-    firstMessage: '', exampleDialogue: '', systemPrompt: '', tags: [],
+    firstMessage: '', exampleDialogue: '', systemPrompt: '', tags: [], avatarUrl: null,
   }
 }
 
@@ -542,6 +542,7 @@ function openPreview(result?: RoleplayWorkspacePayload | null) {
   form.exampleDialogue = card.exampleDialogue || ''
   form.systemPrompt = card.systemPrompt || ''
   form.tags = Array.isArray(card.tags) ? [...card.tags] : []
+  form.avatarUrl = card.avatarUrl || null
   entries.value = (result.lorebookEntries || []).map(item => ({
     keysText: (item.keys || []).join(', '),
     content: item.content || '',

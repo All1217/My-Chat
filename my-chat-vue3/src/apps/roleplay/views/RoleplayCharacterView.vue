@@ -2,7 +2,10 @@
   <div v-loading="loading" class="rp-character">
     <div class="rp-character-head">
       <div class="rp-character-identity">
-        <div class="rp-avatar-lg">{{ card?.name?.slice(0, 1) || '角' }}</div>
+        <div class="rp-avatar-lg">
+          <img v-if="card?.avatarUrl" :src="card.avatarUrl" alt="角色头像" />
+          <template v-else>{{ card?.name?.slice(0, 1) || '角' }}</template>
+        </div>
         <div>
           <h2>{{ card?.name || '角色' }}</h2>
           <p>{{ card?.tagline || card?.summary }}</p>
@@ -463,6 +466,7 @@ onMounted(async () => {
 .rp-avatar-lg {
   width: 64px;
   height: 64px;
+  overflow: hidden;
   border-radius: 18px;
   display: grid;
   place-items: center;
@@ -470,6 +474,13 @@ onMounted(async () => {
   color: #fff;
   font-size: 26px;
   font-weight: 700;
+
+  img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+  }
 }
 
 .rp-character-body {

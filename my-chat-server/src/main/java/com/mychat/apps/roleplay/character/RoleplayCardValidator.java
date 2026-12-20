@@ -27,6 +27,7 @@ public class RoleplayCardValidator {
         optional(request.scenario(), "初始场景", 1500);
         optional(request.exampleDialogue(), "示例对话", 4000);
         optional(request.systemPrompt(), "系统提示", 2000);
+        checkAvatar(request.avatarUrl());
         List<String> tags = request.tags();
         if (tags != null && tags.size() > 10) {
             throw new IllegalArgumentException("标签最多 10 个");
@@ -70,6 +71,24 @@ public class RoleplayCardValidator {
             if (!"char".equals(key) && !"user".equals(key)) {
                 throw new IllegalArgumentException("不支持的占位符：{{" + key + "}}，仅支持 {{char}} / {{user}}");
             }
+        }
+    }
+
+    /** 头像只允许上传裁剪后的 data URL（PNG/JPEG/WebP）或 http(s) 地址，限制体积避免超大请求。 */
+    private void checkAvatar(String avatarUrl) {
+        if (!StringUtils.hasText(avatarUrl)) {
+            return;
+        }
+        String value = avatarUrl.trim();
+        if (value.length() > 200_000) {
+            throw new IllegalArgumentException("头像图片过大，请重新上传更小的图片");
+        }
+        boolean dataImage = value.startsWith("data:image/png;base64,")
+                || value.startsWith("data:image/jpeg;base64,")
+                || value.startsWith("data:image/webp;base64,");
+        boolean httpUrl = value.startsWith("http://") || value.startsWith("https://");
+        if (!dataImage && !httpUrl) {
+            throw new IllegalArgumentException("头像仅支持 PNG/JPG/WebP 图片或 http(s) 地址");
         }
     }
 }

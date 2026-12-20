@@ -172,6 +172,7 @@ const form = reactive<RoleplayCardRequest>({
   exampleDialogue: '',
   systemPrompt: '',
   tags: [],
+  avatarUrl: null,
 })
 
 /** 切换知识库选中状态；选中顺序即检索优先级；新增默认取当前角色篇章。 */
@@ -232,6 +233,7 @@ async function load() {
     form.exampleDialogue = card.exampleDialogue
     form.systemPrompt = card.systemPrompt
     form.tags = card.tags ?? []
+    form.avatarUrl = card.avatarUrl ?? null
   } catch (error) {
     ElMessage.error((error as Error).message)
   } finally {

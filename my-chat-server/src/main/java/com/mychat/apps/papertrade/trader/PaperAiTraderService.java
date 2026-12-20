@@ -725,22 +725,11 @@ public class PaperAiTraderService {
         if (PaperAiDecision.ACTION_SELL.equals(d.getAction())) {
             req.setExitReason(exitReasonOf(d, source));
         }
-        PaperOrderVO order = tradeService.placeOrder(req);
-        if (PaperOrder.STATUS_FILLED.equals(order.getStatus())) {
-            d.setExecStatus(PaperAiDecision.EXEC_EXECUTED);
+        PaperOrderVO order = tradeService.submitOrder(req);
+        if (PaperOrder.STATUS_PENDING.equals(order.getStatus())) {
+            d.setExecStatus(PaperAiDecision.EXEC_ORDERED);
             d.setOrderId(order.getId());
             d.setSkipReason(null);
-            // BUY→0；整仓 SELL→2（部分卖出仍持仓则保持 0）
-            if (PaperAiDecision.ACTION_BUY.equals(d.getAction())) {
-                researchService.applyFillValueTier(d.getSymbol(), "BUY");
-            } else if (PaperAiDecision.ACTION_SELL.equals(d.getAction())) {
-                boolean stillHeld = tradeService.listPositionEntities().stream()
-                        .anyMatch(p -> p.getSymbol() != null
-                                && p.getSymbol().equalsIgnoreCase(d.getSymbol()));
-                if (!stillHeld) {
-                    researchService.applyFillValueTier(d.getSymbol(), "SELL");
-                }
-            }
         } else {
             d.setExecStatus(PaperAiDecision.EXEC_REJECTED);
             d.setOrderId(order.getId());

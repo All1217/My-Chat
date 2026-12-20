@@ -22,6 +22,7 @@ public class PaperAiDecision {
     public static final String ACTION_FLAT = "FLAT";
 
     public static final String EXEC_PENDING = "PENDING";
+    public static final String EXEC_ORDERED = "ORDERED";
     public static final String EXEC_EXECUTED = "EXECUTED";
     public static final String EXEC_SKIPPED = "SKIPPED";
     public static final String EXEC_REJECTED = "REJECTED";

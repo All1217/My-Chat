@@ -98,11 +98,11 @@ public class PaperTradeController {
         return Result.ok(paperTradeService.listOrders());
     }
 
-    /** 市价买入或卖出；拒单时仍返回订单体（status=REJECTED）。 */
+    /** 提交下一交易日开盘成交的挂单；返回 PENDING 或立即拒绝。 */
     @PostMapping("/orders")
     public Result<PaperOrderVO> place(@RequestBody PaperOrderRequest request) {
         try {
-            PaperOrderVO order = paperTradeService.placeOrder(request);
+            PaperOrderVO order = paperTradeService.submitOrder(request);
             if ("REJECTED".equals(order.getStatus())) {
                 return Result.fail(400, order.getRejectReason() == null ? "下单被拒绝" : order.getRejectReason());
             }

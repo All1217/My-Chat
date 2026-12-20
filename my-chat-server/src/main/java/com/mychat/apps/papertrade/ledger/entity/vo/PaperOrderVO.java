@@ -15,6 +15,9 @@ public class PaperOrderVO {
     private Integer qty;
     private BigDecimal fillPrice;
     private BigDecimal fee;
+    private Integer filledQty;
+    private String earliestTradeDate;
+    private String tradeDate;
     private String source;
     private String decisionId;
     private String status;

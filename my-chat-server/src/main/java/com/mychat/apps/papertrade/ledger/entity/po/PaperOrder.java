@@ -18,8 +18,10 @@ public class PaperOrder {
 
     public static final String SIDE_BUY = "BUY";
     public static final String SIDE_SELL = "SELL";
+    public static final String STATUS_PENDING = "PENDING";
     public static final String STATUS_FILLED = "FILLED";
     public static final String STATUS_REJECTED = "REJECTED";
+    public static final String STATUS_CANCELLED = "CANCELLED";
     public static final String SOURCE_MANUAL = "MANUAL";
     public static final String SOURCE_AI = "AI";
     public static final String SOURCE_EXIT = "EXIT";
@@ -63,6 +65,18 @@ public class PaperOrder {
     /** 决策执行幂等键；手工单为空。 */
     @TableField("idempotency_key")
     private String idempotencyKey;
+
+    /** 允许成交的最早交易日。 */
+    @TableField("earliest_trade_date")
+    private java.time.LocalDate earliestTradeDate;
+
+    /** 实际成交交易日。 */
+    @TableField("trade_date")
+    private java.time.LocalDate tradeDate;
+
+    /** 实际成交数量。 */
+    @TableField("filled_qty")
+    private Integer filledQty;
 
     @TableField("status")
     private String status;

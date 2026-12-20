@@ -156,6 +156,10 @@ app:
     commission-to-profit-max: 0.20
     # AI 参考价与执行价最大偏离（0.02 = 2%）
     price-collar-pct: 0.02
+    slippage-bps: 5
+    spread-bps: 2
+    max-volume-participation-pct: 0.01
+    transfer-fee-rate: 0.00001
     auto-execute: true
     review-confidence-threshold: 0.55
     max-positions: 2

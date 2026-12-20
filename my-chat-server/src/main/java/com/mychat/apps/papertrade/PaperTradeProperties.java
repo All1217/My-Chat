@@ -57,6 +57,18 @@ public class PaperTradeProperties {
     /** AI 参考价与执行价最大允许偏离比例。 */
     private double priceCollarPct = 0.02;
 
+    /** 开盘价单边滑点（基点）。 */
+    private double slippageBps = 5;
+
+    /** 买卖价差（基点，按一半计入单边成交价）。 */
+    private double spreadBps = 2;
+
+    /** 单笔最多占当日成交量的比例。 */
+    private double maxVolumeParticipationPct = 0.01;
+
+    /** A 股过户费率（买卖双向）。 */
+    private BigDecimal transferFeeRate = new BigDecimal("0.00001");
+
     /** AI 决策后默认自动下单。 */
     private boolean autoExecute = true;
 

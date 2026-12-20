@@ -81,6 +81,7 @@
             <span>没有开场白，由你先开口。说点什么吧。</span>
           </div>
           <ChatMessageList
+            v-if="!(isCompanion && messages.length === 0 && !isStreaming)"
             :messages="messages"
             :is-streaming="isStreaming"
             :streaming-content="streamingContent"
@@ -419,6 +420,7 @@ onMounted(init)
   flex-direction: column;
   height: 100%;
   min-height: 0;
+  overflow: hidden;
 }
 
 .rp-session-head {
@@ -508,6 +510,8 @@ onMounted(init)
 .rp-messages {
   flex: 1;
   min-height: 0;
+  display: flex;
+  flex-direction: column;
   overflow: hidden;
 }
 
@@ -672,7 +676,8 @@ onMounted(init)
   align-items: center;
   justify-content: center;
   gap: 6px;
-  min-height: 320px;
+  flex: 1;
+  min-height: 0;
   padding: 32px 16px;
   text-align: center;
   color: #7d7590;

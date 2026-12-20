@@ -4,6 +4,7 @@ import com.mychat.apps.market.MarketQuoteClient;
 import com.mychat.apps.market.entity.vo.KlinePointVO;
 import com.mychat.apps.market.entity.vo.MarketQuoteVO;
 import com.mychat.apps.papertrade.ledger.PaperTradeService;
+import com.mychat.apps.papertrade.ledger.PaperOrderSettlementService;
 import com.mychat.apps.papertrade.ledger.entity.po.PaperAccount;
 import com.mychat.apps.papertrade.ledger.entity.po.PaperTradeFill;
 import com.mychat.apps.papertrade.ledger.mapper.PaperAccountMapper;
@@ -41,6 +42,7 @@ class PaperPerformanceServiceTest {
     private PaperTradeFillMapper fillMapper;
     private MarketQuoteClient quoteClient;
     private PaperAccountMapper accountMapper;
+    private PaperOrderSettlementService settlementService;
     private PaperPerformanceService service;
 
     @BeforeEach
@@ -51,8 +53,9 @@ class PaperPerformanceServiceTest {
         fillMapper = mock(PaperTradeFillMapper.class);
         quoteClient = mock(MarketQuoteClient.class);
         accountMapper = mock(PaperAccountMapper.class);
+        settlementService = mock(PaperOrderSettlementService.class);
         service = new PaperPerformanceService(tradeService, settingsService, snapshotMapper,
-                fillMapper, quoteClient, accountMapper);
+                fillMapper, quoteClient, accountMapper, settlementService);
     }
 
     @Test
@@ -73,6 +76,10 @@ class PaperPerformanceServiceTest {
         assertThat(PaperPerformanceService.snapshotAllowed(
                 LocalDate.of(2026, 12, 21), stageStart,
                 LocalDateTime.of(2026, 12, 20, 16, 0))).isFalse();
+        // 周一基准仍停在周五：陈旧行情不写入历史日期
+        assertThat(PaperPerformanceService.snapshotAllowed(
+                LocalDate.of(2026, 12, 18), stageStart,
+                LocalDateTime.of(2026, 12, 21, 15, 20))).isFalse();
     }
 
     @Test
@@ -93,6 +100,7 @@ class PaperPerformanceServiceTest {
         ArgumentCaptor<PaperEquitySnapshot> captor = ArgumentCaptor.forClass(PaperEquitySnapshot.class);
         verify(snapshotMapper).insert(captor.capture());
         assertThat(captor.getValue().getStageStartedAt()).isEqualTo(account.getStageStartedAt());
+        verify(settlementService).settleDue();
     }
 
     @Test
@@ -209,6 +217,25 @@ class PaperPerformanceServiceTest {
         assertThat(report.getMetrics().getTwr()).isEqualByComparingTo("0.100000");
         assertThat(report.getMetrics().getBenchmarkReturn()).isNull();
         assertThat(report.getSeries().get(0).getBenchmarkClose()).isNull();
+    }
+
+    @Test
+    void reportCountsFillsAfterLastSnapshotInTurnoverAndCost() {
+        PaperAccount account = account();
+        when(tradeService.requireAccount()).thenReturn(account);
+        when(settingsService.requireSettings()).thenReturn(settings(null));
+        when(snapshotMapper.selectList(any())).thenReturn(List.of(
+                snapshot("2026-12-18", "1100", "105")));
+        when(fillMapper.selectList(any())).thenReturn(List.of(fill("2026-12-20", 100, "10", "5")));
+        when(quoteClient.fetchFresh(eq("SH:000300"), anyString())).thenReturn(reportBenchQuote());
+
+        PaperPerformanceReportVO report = service.report();
+
+        // avg equity = (1000+1100)/2 = 1050
+        assertThat(report.getMetrics().getTotalFee()).isEqualByComparingTo("5.0000");
+        assertThat(report.getMetrics().getTotalTradedNotional()).isEqualByComparingTo("1000.0000");
+        assertThat(report.getMetrics().getTurnoverRate()).isEqualByComparingTo("0.952381");
+        assertThat(report.getMetrics().getCostRatio()).isEqualByComparingTo("0.004762");
     }
 
     private static PaperAccount account() {

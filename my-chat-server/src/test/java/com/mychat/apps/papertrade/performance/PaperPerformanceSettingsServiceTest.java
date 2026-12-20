@@ -85,6 +85,11 @@ class PaperPerformanceSettingsServiceTest {
         badRate.setRiskFreeRate(new BigDecimal("1.5"));
         assertThatThrownBy(() -> service.update(badRate))
                 .isInstanceOf(IllegalArgumentException.class);
+        PaperPerformanceSettingsRequest usBenchmark = new PaperPerformanceSettingsRequest();
+        usBenchmark.setBenchmarkSymbol("AAPL");
+        assertThatThrownBy(() -> service.update(usBenchmark))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("A 股");
     }
 
     private static PaperPerformanceSettings existing() {

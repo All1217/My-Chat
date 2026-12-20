@@ -217,6 +217,8 @@ public class PaperTradeEvaluatorService {
     }
 
     private String buildContext(String trigger, BigDecimal endEquity) throws Exception {
+        // 上下文与阶段总结必须基于同一份最新快照
+        performanceService.refreshSnapshotForEvaluation();
         ObjectNode root = objectMapper.createObjectNode();
         root.put("trigger", trigger);
         root.put("endEquity", endEquity == null ? 0 : endEquity.doubleValue());
@@ -355,8 +357,31 @@ public class PaperTradeEvaluatorService {
     }
 
     private String fallbackSummary(BigDecimal endEquity) {
-        return "阶段结束权益 " + (endEquity == null ? "?" : endEquity.toPlainString())
-                + "。评估员结构化输出缺失，请人工复盘。";
+        StringBuilder sb = new StringBuilder("阶段结束权益 ")
+                .append(endEquity == null ? "?" : endEquity.toPlainString())
+                .append("。评估员结构化输出缺失，请人工复盘。");
+        try {
+            PaperPerformanceReportVO perf = performanceService.report();
+            if (perf.getMetrics() != null && perf.getMetrics().getTwr() != null) {
+                PerformanceMetricsVO m = perf.getMetrics();
+                sb.append(" TWR ").append(pct(m.getTwr()))
+                        .append("，基准 ").append(pct(m.getBenchmarkReturn()))
+                        .append("，超额 ").append(pct(m.getExcessReturn()))
+                        .append("，夏普 ").append(m.getSharpe() == null ? "—" : m.getSharpe().toPlainString())
+                        .append("，最大回撤 ").append(pct(m.getMaxDrawdown())).append("。");
+            }
+        } catch (Exception ignored) {
+            // 指标缺失不影响兜底总结
+        }
+        return sb.toString();
+    }
+
+    private static String pct(java.math.BigDecimal ratio) {
+        if (ratio == null) {
+            return "—";
+        }
+        return ratio.multiply(java.math.BigDecimal.valueOf(100))
+                .setScale(2, java.math.RoundingMode.HALF_UP).toPlainString() + "%";
     }
 
     private String buildEmailBody(StageEvalBatch batch, String summaryText) {

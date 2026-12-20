@@ -5,6 +5,7 @@ import com.mychat.apps.market.MarketQuoteClient;
 import com.mychat.apps.market.entity.vo.KlinePointVO;
 import com.mychat.apps.market.entity.vo.MarketQuoteVO;
 import com.mychat.apps.papertrade.ledger.PaperTradeService;
+import com.mychat.apps.papertrade.ledger.PaperOrderSettlementService;
 import com.mychat.apps.papertrade.ledger.entity.po.PaperAccount;
 import com.mychat.apps.papertrade.ledger.entity.po.PaperTradeFill;
 import com.mychat.apps.papertrade.ledger.mapper.PaperAccountMapper;
@@ -27,6 +28,7 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.time.ZoneId;
+import java.time.DayOfWeek;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
 import java.time.temporal.ChronoUnit;
@@ -54,10 +56,13 @@ public class PaperPerformanceService {
     private final PaperTradeFillMapper fillMapper;
     private final MarketQuoteClient quoteClient;
     private final PaperAccountMapper accountMapper;
+    private final PaperOrderSettlementService settlementService;
 
     /** 生成/更新最新已完成交易日的净值快照。 */
     @Transactional
     public PaperEquitySnapshotVO refreshSnapshot() {
+        // 先结算当日挂单，避免 15:05 后快照抓到未成交的现金/持仓
+        settlementService.settleDue();
         PaperAccount account = tradeService.requireAccountForUpdate();
         ensureStageStart(account);
         PaperPerformanceSettings settings = settingsService.requireSettings();
@@ -75,6 +80,9 @@ public class PaperPerformanceService {
         LocalDateTime now = LocalDateTime.now(CN_ZONE);
         if (stageStartDate != null && snapshotDate.isBefore(stageStartDate)) {
             throw new IllegalStateException("阶段开始后尚无已完成交易日，无需生成净值快照");
+        }
+        if (snapshotDate.isBefore(now.toLocalDate()) && !isWeekend(now.toLocalDate())) {
+            throw new IllegalStateException("基准行情未更新至最新交易日，无法生成净值快照");
         }
         if (snapshotDate.equals(now.toLocalDate()) && now.toLocalTime().isBefore(SNAPSHOT_READY)) {
             throw new IllegalStateException("A 股收盘后（15:05）才能生成当日净值快照");
@@ -169,10 +177,10 @@ public class PaperPerformanceService {
         if (baseBenchmark == null && !benchCloses.isEmpty()) {
             baseBenchmark = benchCloses.firstEntry().getValue();
         }
+        // 阶段成交统计覆盖阶段内全部成交，避免快照缺失时漏掉费用/换手
         List<PaperTradeFill> fills = fillMapper.selectList(new LambdaQueryWrapper<PaperTradeFill>()
                 .eq(PaperTradeFill::getAccountId, account.getId())
-                .ge(PaperTradeFill::getTradeDate, startDate)
-                .le(PaperTradeFill::getTradeDate, lastDate));
+                .ge(PaperTradeFill::getTradeDate, startDate));
         List<FillRow> fillRows = new ArrayList<>();
         for (PaperTradeFill fill : fills) {
             BigDecimal notional = nz(fill.getFillPrice())
@@ -184,7 +192,6 @@ public class PaperPerformanceService {
         List<PaperPerformancePointVO> points = new ArrayList<>();
         List<PaperPerformanceCalculator.Point> calcPoints = new ArrayList<>();
         BigDecimal peak = startCash;
-        BigDecimal base = baseBenchmark;
         LocalDate cutoff = settings.getSampleCutoffDate();
         for (PaperEquitySnapshot s : snaps) {
             BigDecimal equity = nz(s.getEquity());
@@ -264,10 +271,19 @@ public class PaperPerformanceService {
         if (latestTradingDate.isAfter(today)) {
             return false;
         }
+        if (latestTradingDate.isBefore(today)) {
+            // 仅周末允许补最近一个交易日；工作日陈旧/停牌基准不写入历史日期
+            return isWeekend(today);
+        }
         if (latestTradingDate.equals(today) && now.toLocalTime().isBefore(SNAPSHOT_READY)) {
             return false;
         }
         return true;
+    }
+
+    private static boolean isWeekend(LocalDate date) {
+        DayOfWeek d = date.getDayOfWeek();
+        return d == DayOfWeek.SATURDAY || d == DayOfWeek.SUNDAY;
     }
 
     private void ensureStageStart(PaperAccount account) {

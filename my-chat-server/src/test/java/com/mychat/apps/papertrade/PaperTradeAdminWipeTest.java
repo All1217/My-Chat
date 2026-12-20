@@ -79,5 +79,6 @@ class PaperTradeAdminWipeTest {
         assertEquals(2, upd.getValue().getValueTier());
         assertEquals("600519", upd.getValue().getSymbol());
         verify(tradeService).resetAccount();
+        verify(equitySnapshotMapper).delete(any());
     }
 }

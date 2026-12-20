@@ -147,12 +147,12 @@ public class PaperScheduleManager implements ApplicationRunner {
                 new CronTrigger("0 */15 * * * *", zone));
         settlementFuture.set(settlement);
         log.info("挂单结算定时已挂载 cron=0 */15 * * * * zone={}", cfg.getZoneId());
-        // 每日净值快照：工作日 A 股收盘后 15:10 生成/更新最新交易日快照
+        // 每日净值快照：15:20 晚于 15:15 挂单结算，内部也会先结算再快照
         ScheduledFuture<?> performance = paperTradeTaskScheduler.schedule(
                 this::runPerformanceSnapshot,
-                new CronTrigger("0 10 15 * * MON-FRI", zone));
+                new CronTrigger("0 20 15 * * MON-FRI", zone));
         performanceFuture.set(performance);
-        log.info("净值快照定时已挂载 cron=0 10 15 * * MON-FRI zone={}", cfg.getZoneId());
+        log.info("净值快照定时已挂载 cron=0 20 15 * * MON-FRI zone={}", cfg.getZoneId());
     }
 
     void runResearch() {
@@ -224,7 +224,7 @@ public class PaperScheduleManager implements ApplicationRunner {
         }
     }
 
-    /** 定时生成每日净值快照；非交易日由服务内部跳过。 */
+    /** 定时生成每日净值快照；先结算，周末补最近交易日，工作日基准陈旧则跳过。 */
     void runPerformanceSnapshot() {
         try {
             var snap = performanceService.refreshSnapshot();

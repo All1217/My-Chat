@@ -42,7 +42,7 @@
 - 测试阶段总结指标与 wipe；提交：`feat(papertrade): 阶段总结与评估员接入业绩指标`。
 
 ### Task 5: 调度与 API
-- `PaperScheduleManager` 增加工作日 15:10 净值快照 future（重挂/取消）。
+- `PaperScheduleManager` 增加工作日 15:20 净值快照 future（重挂/取消），快照前先结算。
 - 新增 `PaperPerformanceController` 4 个端点。
 - 全量后端测试；提交：`feat(papertrade): 增加业绩接口与净值快照调度`。
 

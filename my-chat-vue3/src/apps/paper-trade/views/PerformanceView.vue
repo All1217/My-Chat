@@ -133,7 +133,7 @@ let chart: echarts.ECharts | null = null
 const kpis = computed(() => {
   const m = report.value?.metrics
   return [
-    { label: '当前权益', value: formatMoney(report.value?.endEquity), tone: '' },
+    { label: '期末权益', value: formatMoney(report.value?.endEquity), tone: '' },
     { label: '时间加权收益', value: pct(m?.twr), tone: tone(m?.twr) },
     { label: '基准收益', value: pct(m?.benchmarkReturn), tone: tone(m?.benchmarkReturn) },
     { label: '超额收益', value: pct(m?.excessReturn), tone: tone(m?.excessReturn) },
@@ -200,7 +200,16 @@ async function onRefresh() {
 
 /** 绘制账户/基准净值指数折线。 */
 function renderChart() {
-  if (!chartEl.value || !report.value?.series?.length) return
+  if (!report.value?.series?.length) {
+    chart?.dispose()
+    chart = null
+    return
+  }
+  if (!chartEl.value) return
+  if (chart && chart.getDom() !== chartEl.value) {
+    chart.dispose()
+    chart = null
+  }
   if (!chart) {
     chart = echarts.init(chartEl.value)
   }

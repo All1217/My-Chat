@@ -65,7 +65,8 @@
 - `PaperPerformanceService.refreshSnapshot()`：账户行锁；基准最新日 K 日期作为快照日；`snapshotDate >= stageStartDate`；若为今天则须过 15:05；持仓行情完整；按唯一键 upsert。
 - `PaperPerformanceService.report()`：当前阶段快照 + 阶段成交；基准按阶段长度选择 1M/6M/1Y/3Y/5Y；输出整体、样本内/外指标与序列；无快照返回空结果。
 - 手动重置保留快照与业绩设置；注销阶段训练删除快照；`PaperSqlExportService` 允许导出快照表。
-- 定时任务：`PaperScheduleManager` 增加工作日 `15:10` 净值快照 job，非交易日按基准日 K 判断跳过。
+- 定时任务：`PaperScheduleManager` 增加工作日 `15:20` 净值快照 job（晚于 15:15 挂单结算），快照前内部再先执行一次结算；周末补最近交易日，工作日基准日 K 陈旧则跳过。
+- 基准代码暂只支持 A 股指数/ETF；阶段成交统计覆盖阶段内全部成交，避免快照缺失时漏掉费用/换手。
 
 ## 6. API 与前端
 

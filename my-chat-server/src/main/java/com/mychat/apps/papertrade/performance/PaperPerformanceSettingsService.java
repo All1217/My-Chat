@@ -55,7 +55,10 @@ public class PaperPerformanceSettingsService {
             throw new IllegalArgumentException("基准代码不能为空");
         }
         String benchmark = req.getBenchmarkSymbol().trim().toUpperCase(Locale.ROOT);
-        MarketSymbolParser.parse(benchmark);
+        var resolved = MarketSymbolParser.parse(benchmark);
+        if (!resolved.cn()) {
+            throw new IllegalArgumentException("业绩基准暂只支持 A 股指数或 ETF 代码");
+        }
         BigDecimal rf = req.getRiskFreeRate() == null
                 ? PaperPerformanceSettings.DEFAULT_RISK_FREE_RATE : req.getRiskFreeRate();
         if (rf.compareTo(BigDecimal.ZERO) < 0 || rf.compareTo(BigDecimal.ONE) > 0) {

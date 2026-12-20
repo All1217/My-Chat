@@ -35,6 +35,7 @@ const ACTION_LABELS: Record<string, string> = {
 
 const EXEC_STATUS_LABELS: Record<string, string> = {
   PENDING: '待确认',
+  ORDERED: '已下单待成交',
   EXECUTED: '已成交',
   SKIPPED: '未成交',
   REJECTED: '已拒绝',
@@ -49,8 +50,10 @@ const RUN_STATUS_LABELS: Record<string, string> = {
 }
 
 const ORDER_STATUS_LABELS: Record<string, string> = {
+  PENDING: '待成交',
   FILLED: '已成交',
   REJECTED: '已拒绝',
+  CANCELLED: '已取消',
 }
 
 /** 跳过原因：让「已跳过」说得清为什么没成交。 */
@@ -87,6 +90,10 @@ const SKIP_REASON_LABELS: Record<string, string> = {
   OUTSIDE_TRADING_WINDOW: '当前不在盘后交易时段',
   MARKET_CLOSED: '非交易日或行情未更新',
   QUOTE_UNAVAILABLE: '行情不可用',
+  USER_CANCELLED: '用户已取消',
+  VOLUME_LIMIT: '成交量占比不足一手',
+  INSUFFICIENT_CASH: '现金不足',
+  T1_LOCKED: 'T+1 锁定可卖不足',
 }
 
 /** 跳过原因文案；未知原因回退原始码，便于排查。 */
@@ -142,6 +149,7 @@ const ACTION_TAG_TYPES: Record<string, ElTagType> = {
 
 const EXEC_STATUS_TAG_TYPES: Record<string, ElTagType> = {
   PENDING: 'warning',
+  ORDERED: 'primary',
   EXECUTED: 'success',
   SKIPPED: 'info',
   REJECTED: 'danger',
@@ -156,8 +164,10 @@ const RUN_STATUS_TAG_TYPES: Record<string, ElTagType> = {
 }
 
 const ORDER_STATUS_TAG_TYPES: Record<string, ElTagType> = {
+  PENDING: 'warning',
   FILLED: 'success',
   REJECTED: 'danger',
+  CANCELLED: 'info',
 }
 
 function typeOf(map: Record<string, ElTagType>, v: unknown): ElTagType {

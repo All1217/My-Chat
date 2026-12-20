@@ -34,11 +34,14 @@ export interface PaperOrder {
   symbol: string
   market: string
   qty: number
+  filledQty?: number | null
+  earliestTradeDate?: string | null
+  tradeDate?: string | null
   fillPrice?: number | null
   fee?: number | null
   source?: string | null
   decisionId?: string | null
-  status: 'FILLED' | 'REJECTED' | string
+  status: 'PENDING' | 'FILLED' | 'REJECTED' | 'CANCELLED' | string
   rejectReason?: string | null
   createdAt?: string | null
 }
@@ -513,4 +516,69 @@ export interface PaperWatchlistLatest {
   watchlist: PaperWatchlistItem[]
   signals: PaperWatchlistSignal[]
   latestRun?: PaperWatchlistAnalysisRun | null
+}
+
+/** 逐笔成交。 */
+export interface PaperTradeFill {
+  id: string
+  orderId: string
+  side: string
+  symbol: string
+  market: string
+  tradeDate?: string | null
+  qty: number
+  openPrice?: number | null
+  fillPrice?: number | null
+  slippageBps?: number | null
+  commission?: number | null
+  stampDuty?: number | null
+  transferFee?: number | null
+  totalFee?: number | null
+  realizedPnl?: number | null
+  createdAt?: string | null
+}
+
+/** 资金流水。 */
+export interface PaperCashLedger {
+  id: string
+  bizType: string
+  amount: number
+  balanceAfter: number
+  refType?: string | null
+  refId?: string | null
+  symbol?: string | null
+  memo?: string | null
+  createdAt?: string | null
+}
+
+/** 公司行为事件。 */
+export interface PaperCorporateAction {
+  id: string
+  symbol: string
+  market: string
+  exDate: string
+  type: string
+  cashPerShare?: number | null
+  taxRate?: number | null
+  sharesPerShare?: number | null
+  splitRatio?: number | null
+  rightsRatio?: number | null
+  subscriptionPrice?: number | null
+  note?: string | null
+  applied?: boolean
+  createdAt?: string | null
+}
+
+/** 新增公司行为请求。 */
+export interface PaperCorporateActionRequest {
+  symbol: string
+  exDate: string
+  type: string
+  cashPerShare?: number | null
+  taxRate?: number | null
+  sharesPerShare?: number | null
+  splitRatio?: number | null
+  rightsRatio?: number | null
+  subscriptionPrice?: number | null
+  note?: string | null
 }

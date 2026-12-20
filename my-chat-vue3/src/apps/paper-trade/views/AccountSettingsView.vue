@@ -336,6 +336,14 @@
         <el-button type="danger" :loading="wiping" @click="onWipe">注销阶段训练</el-button>
       </div>
     </section>
+
+    <section class="panel">
+      <div class="panel-head">
+        <h2>公司行为</h2>
+      </div>
+      <p class="hint">录入分红、送转、拆股、配股事件；除权日开盘结算前自动应用到持仓与资金流水，同一事件只应用一次。</p>
+      <CorporateActionPanel />
+    </section>
   </div>
 </template>
 
@@ -344,6 +352,7 @@ import { onMounted, onUnmounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { paperTradeApi } from '@/apps/paper-trade/api'
 import DipAnalysisSchedulePanel from '@/apps/paper-trade/components/DipAnalysisSchedulePanel.vue'
+import CorporateActionPanel from '@/apps/paper-trade/components/CorporateActionPanel.vue'
 import type { PaperAccount, PaperRiskSettings } from '@/apps/paper-trade/types'
 import { cronHintLine, DEFAULT_CRONS } from '@/apps/paper-trade/utils/cronZh'
 import { formatMoney } from '@/apps/paper-trade/utils/format'

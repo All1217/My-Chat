@@ -120,7 +120,14 @@
                 看行情
               </el-button>
               <el-button link type="primary" @click="openEdit(row)">详情</el-button>
-              <el-button link type="danger" @click="onDelete(row)">删除</el-button>
+              <el-button
+                v-if="!current?.readOnly"
+                link
+                type="danger"
+                @click="onDelete(row)"
+              >
+                删除
+              </el-button>
             </template>
           </el-table-column>
           </el-table>

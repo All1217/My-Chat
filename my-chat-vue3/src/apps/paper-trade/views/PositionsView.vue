@@ -3,7 +3,7 @@
     <div class="pos-head">
       <div>
         <h1>持仓状况</h1>
-        <p class="banner">虚拟盘 · 盘后收盘价撮合（仅交易日收盘后可下单）· 不接实盘</p>
+        <p class="banner">虚拟盘 · 下一交易日开盘价+滑点撮合 · 盘前/盘中/盘后均可提交 · 不接实盘</p>
       </div>
       <div class="actions">
         <el-button size="small" @click="refreshAll">刷新</el-button>
@@ -76,7 +76,7 @@
             <el-button type="primary" :loading="submitting" @click="onSubmit">下单</el-button>
           </el-form-item>
         </el-form>
-        <p class="hint">A 股数量须为 100 的整数倍；卖出受 T+1 约束；止盈止损与冷却由平台按品种固定。</p>
+        <p class="hint">A 股数量须为 100 的整数倍；订单在下一交易日开盘价基础上计入滑点/价差，按成交量占比自动缩量；卖出受 T+1 约束。</p>
       </section>
 
       <section class="panel grow">
@@ -157,7 +157,13 @@
           </template>
         </el-table-column>
         <el-table-column prop="symbol" label="代码" width="90" />
-        <el-table-column prop="qty" label="数量" width="70" />
+        <el-table-column prop="qty" label="委托" width="70" />
+        <el-table-column label="成交" width="70">
+          <template #default="{ row }">{{ row.filledQty == null ? '—' : row.filledQty }}</template>
+        </el-table-column>
+        <el-table-column label="成交日" width="96">
+          <template #default="{ row }">{{ row.tradeDate || '—' }}</template>
+        </el-table-column>
         <el-table-column label="成交价" width="100">
           <template #default="{ row }">{{ formatMoney(row.fillPrice) }}</template>
         </el-table-column>
@@ -171,6 +177,19 @@
         </el-table-column>
         <el-table-column label="说明" min-width="120" show-overflow-tooltip>
           <template #default="{ row }">{{ formatSkipReason(row.rejectReason) }}</template>
+        </el-table-column>
+        <el-table-column label="操作" width="84" fixed="right">
+          <template #default="{ row }">
+            <el-button
+              v-if="row.status === 'PENDING'"
+              link
+              type="danger"
+              @click="onCancelOrder(row.id)"
+            >
+              取消
+            </el-button>
+            <span v-else class="muted">—</span>
+          </template>
         </el-table-column>
       </el-table>
     </section>
@@ -299,12 +318,28 @@ async function onSubmit() {
       side: form.side,
       qty: form.qty,
     })
-    ElMessage.success(`${order.side} ${order.symbol} x${order.qty} @${order.fillPrice}`)
+    if (order.status === 'PENDING') {
+      ElMessage.success(`已提交 ${order.symbol} ${order.side} x${order.qty}，目标日 ${order.earliestTradeDate || '下一交易日'} 开盘成交`)
+    } else {
+      ElMessage.success(`${order.side} ${order.symbol} x${order.qty}`)
+    }
     await refresh()
   } catch {
     await refresh()
   } finally {
     submitting.value = false
+  }
+}
+
+/** 取消待成交挂单。 */
+async function onCancelOrder(id: string) {
+  try {
+    await paperTradeApi.cancelOrder(id)
+    ElMessage.success('已取消待成交订单')
+    await refresh()
+  } catch (e: unknown) {
+    ElMessage.error(e instanceof Error ? e.message : '取消失败')
+    await refresh()
   }
 }
 

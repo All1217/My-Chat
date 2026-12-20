@@ -31,6 +31,10 @@ import type {
   PaperWatchlistAnalysisRun,
   PaperWatchlistItem,
   PaperWatchlistLatest,
+  PaperCorporateAction,
+  PaperCorporateActionRequest,
+  PaperCashLedger,
+  PaperTradeFill,
 } from '@/apps/paper-trade/types'
 
 /** 模拟炒股 API：全部走 /ai/apps/paper-trade。 */
@@ -52,6 +56,36 @@ export const paperTradeApi = {
 
   placeOrder: (payload: PaperOrderRequest) =>
     ragClient.post<PaperOrder>('/ai/apps/paper-trade/orders', payload),
+
+  /** 取消待成交订单。 */
+  cancelOrder: (id: string) =>
+    ragClient.post<PaperOrder>(`/ai/apps/paper-trade/orders/${id}/cancel`),
+
+  /** 手动触发挂单结算。 */
+  settleOrders: () =>
+    ragClient.post<{ processed: number; filled: number; rejected: number; pending: number; eventsApplied: number }>(
+      '/ai/apps/paper-trade/orders/settle',
+    ),
+
+  /** 成交流水。 */
+  fills: (limit = 50) =>
+    ragClient.get<PaperTradeFill[]>('/ai/apps/paper-trade/fills', { params: { limit } }),
+
+  /** 资金流水。 */
+  cashLedger: (limit = 50) =>
+    ragClient.get<PaperCashLedger[]>('/ai/apps/paper-trade/cash-ledger', { params: { limit } }),
+
+  /** 公司行为列表。 */
+  corporateActions: () =>
+    ragClient.get<PaperCorporateAction[]>('/ai/apps/paper-trade/corporate-actions'),
+
+  /** 新增公司行为。 */
+  addCorporateAction: (body: PaperCorporateActionRequest) =>
+    ragClient.post<PaperCorporateAction>('/ai/apps/paper-trade/corporate-actions', body),
+
+  /** 删除未应用公司行为。 */
+  deleteCorporateAction: (id: string) =>
+    ragClient.delete<void>(`/ai/apps/paper-trade/corporate-actions/${id}`),
 
   reset: () => ragClient.post<PaperAccount>('/ai/apps/paper-trade/account/reset'),
 

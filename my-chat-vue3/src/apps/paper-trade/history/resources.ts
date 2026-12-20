@@ -26,6 +26,8 @@ export interface HistoryResource {
   tableName: string
   idField: string
   creatable: boolean
+  /** 只读流水资源：隐藏删除入口。 */
+  readOnly?: boolean
   columns: HistoryColumn[]
   formFields: {
     key: string
@@ -211,5 +213,66 @@ export const historyResources: HistoryResource[] = [
     create: async (body) => asRow(await paperTradeApi.adminCreateResearchNote(body)),
     update: async (id, body) => asRow(await paperTradeApi.adminUpdateResearchNote(id, body)),
     remove: (id) => paperTradeApi.adminDeleteResearchNote(id),
+  },
+  {
+    key: 'trade-fills',
+    title: '成交流水',
+    tableName: 'paper_trade_fill',
+    idField: 'id',
+    creatable: false,
+    readOnly: true,
+    columns: [
+      { prop: 'createdAt', label: '时间', width: 160, format: 'datetime' },
+      { prop: 'orderId', label: '订单', width: 120, overflow: true },
+      { prop: 'side', label: '方向', width: 76, format: 'action' },
+      { prop: 'symbol', label: '代码', width: 90 },
+      { prop: 'tradeDate', label: '成交日', width: 100 },
+      { prop: 'qty', label: '数量', width: 70 },
+      { prop: 'openPrice', label: '开盘价', width: 90 },
+      { prop: 'fillPrice', label: '成交价', width: 90 },
+      { prop: 'commission', label: '佣金', width: 80 },
+      { prop: 'stampDuty', label: '印花税', width: 80 },
+      { prop: 'transferFee', label: '过户费', width: 80 },
+      { prop: 'totalFee', label: '总费用', width: 80 },
+      { prop: 'realizedPnl', label: '已实现盈亏', width: 100 },
+    ],
+    formFields: [],
+    list: async (limit) => asRows(await paperTradeApi.fills(limit)),
+    get: async (id) => {
+      const rows = await paperTradeApi.fills(200)
+      const found = rows.find((row) => row.id === id)
+      return asRow(found ?? {})
+    },
+    remove: async () => {
+      throw new Error('成交流水为只读记录，不支持删除')
+    },
+  },
+  {
+    key: 'cash-ledger',
+    title: '资金流水',
+    tableName: 'paper_cash_ledger',
+    idField: 'id',
+    creatable: false,
+    readOnly: true,
+    columns: [
+      { prop: 'createdAt', label: '时间', width: 160, format: 'datetime' },
+      { prop: 'bizType', label: '类型', width: 130 },
+      { prop: 'symbol', label: '代码', width: 90 },
+      { prop: 'amount', label: '变动金额', width: 100 },
+      { prop: 'balanceAfter', label: '变动后余额', width: 110 },
+      { prop: 'refType', label: '引用类型', width: 120 },
+      { prop: 'refId', label: '引用ID', width: 140, overflow: true },
+      { prop: 'memo', label: '说明', minWidth: 160, overflow: true },
+    ],
+    formFields: [],
+    list: async (limit) => asRows(await paperTradeApi.cashLedger(limit)),
+    get: async (id) => {
+      const rows = await paperTradeApi.cashLedger(200)
+      const found = rows.find((row) => row.id === id)
+      return asRow(found ?? {})
+    },
+    remove: async () => {
+      throw new Error('资金流水为只读记录，不支持删除')
+    },
   },
 ]

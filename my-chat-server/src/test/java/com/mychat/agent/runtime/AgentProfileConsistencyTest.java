@@ -18,7 +18,6 @@ import com.mychat.apps.papertrade.tools.PaperResearchReadTools;
 import com.mychat.apps.papertrade.tools.PaperResearchRunTools;
 import com.mychat.apps.papertrade.tools.PaperStageSummaryTools;
 import com.mychat.apps.papertrade.tools.PaperStrategyReadTools;
-import com.mychat.apps.papertrade.tools.PaperTradeExecTools;
 import com.mychat.config.AgentApprovalProperties;
 import com.mychat.tools.FileTools;
 import com.mychat.tools.ShellTool;
@@ -173,7 +172,7 @@ class AgentProfileConsistencyTest {
         return List.copyOf(handlers.values());
     }
 
-    /** 用真实 ToolCatalog 的 15 个工具组做正向校验，避免"从 Profile 派生 Catalog"的自洽检查。 */
+    /** 用真实 ToolCatalog 的工具组做正向校验，避免"从 Profile 派生 Catalog"的自洽检查。 */
     private static ToolCatalog realToolCatalog() {
         return new ToolCatalog(
                 mock(FileTools.class),
@@ -185,7 +184,6 @@ class AgentProfileConsistencyTest {
                 mock(PaperResearchNoteTools.class),
                 mock(PaperNoteBatchTools.class),
                 mock(PaperDecisionWriteTools.class),
-                mock(PaperTradeExecTools.class),
                 mock(PaperMarketReadTools.class),
                 mock(PaperResearchReadTools.class),
                 mock(PaperStrategyReadTools.class));

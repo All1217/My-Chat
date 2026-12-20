@@ -63,7 +63,7 @@ public class PaperLockedStrategyRenderer {
                 （4）持仓集中度：同一时间最多持有 %d 只标的；同类型ETF最多一只。
                 （5）禁止同一笔交易内加仓：持仓期间不得追加买入。冷却期过后方可视为全新交易。
 
-                【四、止损、止盈与时间退出（建议默认，写入决策后由持仓扫描执行）】
+                【四、止损、止盈与时间退出（平台固定，AI 不可指定）】
                 （1）普通A股：止盈约 %s，止损约 %s，最长持有约 %d 个交易日。
                 （2）境内低波ETF：止盈约 %s，止损约 %s，最长持有约 %d 个交易日。
                 （3）跨境QDII ETF：止盈约 %s，止损约 %s，最长持有约 %d 个交易日。
@@ -83,7 +83,8 @@ public class PaperLockedStrategyRenderer {
 
                 【七、输出与执行（平台硬约束，不可改）】
                 决策须符合 TradeDecisionBatch / 工具落库约定；买入仅 valueTier=1；valueTier=0 只可卖；
-                只能交易 candidates 与 positions 中的代码；hold/flat 不下单；buy/sell 须给 stop_loss 与 take_profit。
+                只能交易 candidates 与 positions 中的代码；hold/flat 不下单；
+                止盈、止损、最长持有、冷却由平台按品种强制写入，模型提供的对应字段会被忽略。
                 value_tier 语义：0已持仓 1应该买入 2继续观察 3移出票仓（成交与清理任务回写，禁止模型直接写0）。
                 """.formatted(
                 cash.toPlainString(),

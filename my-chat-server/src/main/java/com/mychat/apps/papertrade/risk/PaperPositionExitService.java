@@ -1,9 +1,11 @@
 package com.mychat.apps.papertrade.risk;
 
-import com.mychat.apps.market.EtfPremiumClient;
+import com.mychat.apps.market.MarketSymbolParser;
+import com.mychat.apps.market.ResolvedSymbol;
 import com.mychat.apps.market.entity.vo.MarketQuoteVO;
 import com.mychat.apps.papertrade.ledger.PaperTradeCalendar;
 import com.mychat.apps.papertrade.ledger.PaperTradeService;
+import com.mychat.apps.papertrade.ledger.PaperTradingSessionGuard;
 import com.mychat.apps.papertrade.trader.entity.po.PaperAiDecision;
 import com.mychat.apps.papertrade.ledger.entity.po.PaperPosition;
 import com.mychat.apps.papertrade.trader.mapper.PaperAiDecisionMapper;
@@ -14,6 +16,8 @@ import org.springframework.stereotype.Service;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.util.List;
 import java.util.UUID;
 
@@ -28,7 +32,7 @@ public class PaperPositionExitService {
     private final PaperTradeService tradeService;
     private final PaperAiDecisionMapper decisionMapper;
     private final PaperSymbolGate symbolGate;
-    private final PaperRiskSettingsService riskSettingsService;
+    private final PaperTradingSessionGuard sessionGuard;
 
     /** 扫描持仓并写入本轮 SELL 决策（PENDING）。 */
     public void scanAndEnqueue(String runId) {
@@ -46,6 +50,13 @@ public class PaperPositionExitService {
                 last = closeOf(quote);
             } catch (Exception e) {
                 log.debug("出场扫描行情失败 {}: {}", pos.getSymbol(), e.getMessage());
+                continue;
+            }
+            // 节假日/周末/陈旧行情不生成新的卖出决策
+            ResolvedSymbol resolved = MarketSymbolParser.parse(pos.getSymbol());
+            if (sessionGuard.rejectReason(resolved, quote,
+                    LocalDateTime.now(ZoneId.of("Asia/Shanghai"))) != null) {
+                log.info("非交易日或行情陈旧，跳过出场扫描 {}", pos.getSymbol());
                 continue;
             }
             if (symbolGate.analyze(quote).limitDown()) {
@@ -78,13 +89,6 @@ public class PaperPositionExitService {
             d.setRisksJson("[\"exit_scan\"]");
             d.setExecStatus(PaperAiDecision.EXEC_PENDING);
             d.setSource(PaperAiDecision.SOURCE_EXIT_SCAN);
-            var risk = riskSettingsService.requireSettings();
-            boolean etf = EtfPremiumClient.looksLikeEtf(pos.getSymbol(), null);
-            d.setCooldownDays(etf
-                    ? (risk.getCooldownDaysEtf() == null || risk.getCooldownDaysEtf() < 0
-                    ? 1 : risk.getCooldownDaysEtf())
-                    : (risk.getCooldownDaysStock() == null || risk.getCooldownDaysStock() < 0
-                    ? 2 : risk.getCooldownDaysStock()));
             decisionMapper.insert(d);
             log.info("出场决策 {} {} qty={} {}", pos.getSymbol(), reason, avail, runId);
         }

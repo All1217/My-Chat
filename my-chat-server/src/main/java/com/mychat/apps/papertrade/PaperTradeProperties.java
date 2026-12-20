@@ -54,6 +54,9 @@ public class PaperTradeProperties {
     /** 最低佣金占预期利润的上限。 */
     private double commissionToProfitMax = 0.20;
 
+    /** AI 参考价与执行价最大允许偏离比例。 */
+    private double priceCollarPct = 0.02;
+
     /** AI 决策后默认自动下单。 */
     private boolean autoExecute = true;
 

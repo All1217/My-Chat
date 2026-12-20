@@ -69,7 +69,6 @@ public class PaperAiContextBuilder {
 
     /** 构建上下文；同一轮复用溢价 session。 */
     public BuiltContext build() {
-        tradeService.releaseT1();
         PaperAccount account = tradeService.requireAccount();
         List<PaperPosition> positions = tradeService.listPositionEntities();
         List<PaperCooldown> cooldowns = tradeService.listActiveCooldowns();

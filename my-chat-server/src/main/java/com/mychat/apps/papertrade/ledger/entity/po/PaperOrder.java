@@ -60,6 +60,10 @@ public class PaperOrder {
     @TableField("decision_id")
     private String decisionId;
 
+    /** 决策执行幂等键；手工单为空。 */
+    @TableField("idempotency_key")
+    private String idempotencyKey;
+
     @TableField("status")
     private String status;
 

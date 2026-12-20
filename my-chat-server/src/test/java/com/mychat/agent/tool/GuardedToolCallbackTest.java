@@ -47,15 +47,15 @@ class GuardedToolCallbackTest {
         ToolPolicy policy = mock(ToolPolicy.class);
         ToolExecutionGuard guard = new ToolExecutionGuard(policy);
         AgentScenarioProfile profile = profile(Set.of("paper-note-batch"));
-        when(policy.requireAllowed(profile, "paper-trade-exec"))
-                .thenThrow(new SecurityException("场景不允许工具: paper-trade-exec"));
+        when(policy.requireAllowed(profile, "file"))
+                .thenThrow(new SecurityException("场景不允许工具: file"));
         GuardedToolCallback callback = new GuardedToolCallback(
-                delegate("placePaperOrder", "ok", new AtomicReference<>()),
-                "paper-trade-exec", profile, policy, guard);
+                delegate("writeFile", "ok", new AtomicReference<>()),
+                "file", profile, policy, guard);
 
         assertThatThrownBy(() -> callback.call("{}"))
                 .isInstanceOf(SecurityException.class)
-                .hasMessageContaining("paper-trade-exec");
+                .hasMessageContaining("file");
     }
 
     /** 超尺寸参数应在执行前被拒绝。 */

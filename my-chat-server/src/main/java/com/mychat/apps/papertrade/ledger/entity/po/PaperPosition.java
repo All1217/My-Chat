@@ -9,6 +9,7 @@ import com.fasterxml.jackson.annotation.JsonFormat;
 import lombok.Data;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 
 /** 模拟炒股持仓行。 */
@@ -34,6 +35,14 @@ public class PaperPosition {
     /** T+1 可卖数量。 */
     @TableField("available_qty")
     private Integer availableQty;
+
+    /** 当日买入锁定数量；次日自动失效。 */
+    @TableField("locked_qty")
+    private Integer lockedQty;
+
+    /** 锁定数量对应的买入日期。 */
+    @TableField("locked_buy_date")
+    private LocalDate lockedBuyDate;
 
     @TableField("avg_cost")
     private BigDecimal avgCost;

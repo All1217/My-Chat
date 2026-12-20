@@ -226,7 +226,7 @@ public class PaperAiTraderService {
             }
             boolean viaTool = countAiDecisions(run.getId()) > aiBaseline;
             if (viaTool) {
-                // 工具已落库：补跑仍 PENDING 的（未调 placePaperOrder 时）
+                // 工具已落库：补跑仍 PENDING 的决策
                 List<PaperAiDecision> pending = decisionMapper.selectList(
                         new LambdaQueryWrapper<PaperAiDecision>()
                                 .eq(PaperAiDecision::getRunId, run.getId())
@@ -305,7 +305,7 @@ public class PaperAiTraderService {
     /** 人工确认待执行决策。 */
     @Transactional
     public PaperAiDecisionVO confirm(String decisionId) {
-        PaperAiDecision d = requirePending(decisionId);
+        PaperAiDecision d = requirePendingForUpdate(decisionId);
         PaperAiContextBuilder.BuiltContext ctx = contextBuilder.build();
         PaperGateContext gate = baseGate();
         gate.setPositions(ctx.positions());
@@ -329,7 +329,7 @@ public class PaperAiTraderService {
     /** 忽略待确认决策。 */
     @Transactional
     public PaperAiDecisionVO dismiss(String decisionId) {
-        PaperAiDecision d = requirePending(decisionId);
+        PaperAiDecision d = requirePendingForUpdate(decisionId);
         d.setExecStatus(PaperAiDecision.EXEC_DISMISSED);
         d.setSkipReason("USER_DISMISSED");
         decisionMapper.updateById(d);
@@ -362,11 +362,11 @@ public class PaperAiTraderService {
         }
     }
 
-    private PaperAiDecision requirePending(String decisionId) {
+    private PaperAiDecision requirePendingForUpdate(String decisionId) {
         if (!StringUtils.hasText(decisionId)) {
             throw new IllegalArgumentException("decisionId 不能为空");
         }
-        PaperAiDecision d = decisionMapper.selectById(decisionId.trim());
+        PaperAiDecision d = decisionMapper.selectByIdForUpdate(decisionId.trim());
         if (d == null) {
             throw new IllegalArgumentException("决策不存在");
         }
@@ -416,12 +416,12 @@ public class PaperAiTraderService {
 
 
                 【平台硬约束】
-                1. 优先调用 recordAiDecisions(runId, decisionsJson) 落库，再对 buy/sell 调用 placePaperOrder(decisionId)。
+                1. 调用 recordAiDecisions(runId, decisionsJson) 落库决策；不要自行下单，下单由系统在审单后统一执行。
                 2. 同时可输出 TradeDecisionBatch JSON（decisions[]）供兜底；不要 Markdown。
                 3. 禁止编造未在上下文给出的行情数字；可引用 candidates/positions 中的字段。
                 4. hold/flat 不下单；buy/sell 才进入执行闸门。动作请用小写或大写均可。
                 5. 数量用 quantity（A 股 100 股整数倍）。不足 1 手会被拒绝，不要向上凑整。
-                6. 买入必须给出止损/止盈比例小数（如 0.03=3%），不是绝对价格。字段可用 stop_loss/take_profit 或 stopLoss/takeProfit。
+                6. 止盈、止损、最长持有、冷却由平台按品种强制写入，无需且不得依赖模型提供；提供也会被忽略。
                 7. 已持有的标的不要再买。连续止损暂停、回撤收紧时遵守上下文里的限制。
                 8. 只能买卖 candidates 与 positions 里出现的代码。不要搜索新标的，不要使用知识库。
                 9. 买入仅考虑 valueTier=1（应该买入）的候选；valueTier=0 为已持仓只可卖出。
@@ -432,15 +432,14 @@ public class PaperAiTraderService {
                 当前账户与行情上下文（JSON）：
                 %s
 
-                本轮 runId=%s。请给出本轮决策。止损止盈与参考价均为比例小数或价格数字字段，snake_case 与 camelCase 均可：
+                本轮 runId=%s。请给出本轮决策。参考价为价格数字字段，snake_case 与 camelCase 均可：
                 action,symbol,name,quantity,capital_ratio|capitalRatio,reference_price|referencePrice,
-                take_profit|takeProfit,stop_loss|stopLoss,max_hold_days|maxHoldDays,
                 confidence,reasoning|rationale,risk_flags|riskFlags,manual_review|manualReview
                 """.formatted(contextJson, runId);
         return agentRuntime.trader(system + "\n" + user, runId, asyncJobId);
     }
 
-    /** 工具：决策批次落库（不自动下单；由 placePaperOrder 或 Java 兜底执行）。 */
+    /** 工具：决策批次落库（不自动下单；由交易轮审单后统一执行）。 */
     public Map<String, Object> recordDecisionsFromTool(String runId, String decisionsJson) {
         if (!StringUtils.hasText(runId)) {
             throw new IllegalArgumentException("runId 不能为空");
@@ -470,7 +469,7 @@ public class PaperAiTraderService {
                 decisionMapper.updateById(d);
                 continue;
             }
-            // 工具链：落库后由 placePaperOrder 触发；此处仅闸门预检 hold/flat
+            // 工具链：此处仅闸门预检 hold/flat，下单由交易轮统一处理
             if (PaperAiDecision.ACTION_HOLD.equals(d.getAction())
                     || PaperAiDecision.ACTION_FLAT.equals(d.getAction())) {
                 d.setExecStatus(PaperAiDecision.EXEC_SKIPPED);
@@ -479,37 +478,6 @@ public class PaperAiTraderService {
             }
         }
         return Map.of("ok", true, "count", ids.size(), "decisionIds", ids);
-    }
-
-    /** 工具：按决策 ID 执行下单（含风控）。 */
-    public Map<String, Object> placeFromTool(String decisionId) {
-        if (!StringUtils.hasText(decisionId)) {
-            throw new IllegalArgumentException("decisionId 不能为空");
-        }
-        PaperAiDecision d = decisionMapper.selectById(decisionId.trim());
-        if (d == null) {
-            throw new IllegalArgumentException("决策不存在");
-        }
-        if (!PaperAiDecision.EXEC_PENDING.equals(d.getExecStatus())) {
-            return Map.of("ok", false, "status", d.getExecStatus(),
-                    "reason", d.getSkipReason() == null ? "" : d.getSkipReason());
-        }
-        PaperAiContextBuilder.BuiltContext ctx = contextBuilder.build();
-        PaperGateContext gate = baseGate();
-        gate.setPositions(ctx.positions());
-        gate.setCooldownSymbols(ctx.cooldownSymbols());
-        gate.setPremiums(ctx.premiums());
-        gate.setFacts(mergeFacts(d.getRunId(), ctx.facts(), d.getSymbol()));
-        gate.setBestEtfSymbol(ctx.bestEtfSymbol());
-        gate.setCash(ctx.cash());
-        processDecision(d, gate, PaperOrder.SOURCE_AI);
-        PaperAiDecision latest = decisionMapper.selectById(d.getId());
-        return Map.of(
-                "ok", true,
-                "decisionId", latest.getId(),
-                "status", latest.getExecStatus() == null ? "" : latest.getExecStatus(),
-                "orderId", latest.getOrderId() == null ? "" : latest.getOrderId(),
-                "skipReason", latest.getSkipReason() == null ? "" : latest.getSkipReason());
     }
 
     /** 买入或卖出的代码必须来自本轮候选（持仓和已留卡片）。 */
@@ -604,10 +572,11 @@ public class PaperAiTraderService {
         d.setName(rd.name);
         d.setQty(resolveQty(rd));
         d.setRefPrice(rd.referencePrice == null ? null : BigDecimal.valueOf(rd.referencePrice).setScale(4, RoundingMode.HALF_UP));
-        d.setTakeProfitPct(toBd(rd.takeProfit));
-        d.setStopLossPct(toBd(rd.stopLoss));
-        d.setMaxHoldDays(rd.maxHoldDays);
-        d.setCooldownDays(resolveCooldown(rd));
+        // 风控参数由 PaperRiskGuard / 账本按品种平台策略写入，AI 输出一律忽略
+        d.setTakeProfitPct(null);
+        d.setStopLossPct(null);
+        d.setMaxHoldDays(null);
+        d.setCooldownDays(null);
         d.setConfidence(toBd(rd.confidence));
         d.setRationale(rd.reasoning);
         try {
@@ -672,24 +641,6 @@ public class PaperAiTraderService {
             double spend = cash.doubleValue() * rd.capitalRatio;
             int raw = (int) Math.floor(spend / rd.referencePrice);
             return floorLot(raw);
-        }
-        return null;
-    }
-
-    /** cooldown_until 为整数时当作冷却天数；日期字符串则交给撮合默认。 */
-    private static Integer resolveCooldown(RawDecision rd) {
-        if (rd.cooldownDays != null && rd.cooldownDays > 0) {
-            return rd.cooldownDays;
-        }
-        if (rd.cooldownUntil == null || rd.cooldownUntil.isNull()) {
-            return null;
-        }
-        if (rd.cooldownUntil.isNumber()) {
-            return rd.cooldownUntil.intValue();
-        }
-        String text = rd.cooldownUntil.asText();
-        if (text != null && text.matches("\\d+")) {
-            return Integer.parseInt(text);
         }
         return null;
     }
@@ -769,10 +720,8 @@ public class PaperAiTraderService {
         req.setQty(d.getQty());
         req.setSource(source);
         req.setDecisionId(d.getId());
-        req.setTakeProfitPct(d.getTakeProfitPct());
-        req.setStopLossPct(d.getStopLossPct());
-        req.setMaxHoldDays(d.getMaxHoldDays());
-        req.setCooldownDays(d.getCooldownDays());
+        req.setIdempotencyKey("decision:" + d.getId());
+        req.setReferencePrice(d.getRefPrice());
         if (PaperAiDecision.ACTION_SELL.equals(d.getAction())) {
             req.setExitReason(exitReasonOf(d, source));
         }

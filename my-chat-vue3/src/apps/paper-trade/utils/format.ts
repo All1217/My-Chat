@@ -83,11 +83,23 @@ const SKIP_REASON_LABELS: Record<string, string> = {
   PREMIUM_TOO_HIGH: '溢价过高',
   PREMIUM_UNAVAILABLE: '溢价未知',
   INVALID_QTY: '数量不合法',
+  PRICE_COLLAR: '参考价偏离超过价格笼子',
+  OUTSIDE_TRADING_WINDOW: '当前不在盘后交易时段',
+  MARKET_CLOSED: '非交易日或行情未更新',
+  QUOTE_UNAVAILABLE: '行情不可用',
 }
 
 /** 跳过原因文案；未知原因回退原始码，便于排查。 */
 export function formatSkipReason(v: unknown): string {
-  return labelOf(SKIP_REASON_LABELS, v)
+  if (v === null || v === undefined || v === '') return '—'
+  const raw = String(v).trim()
+  const parts = raw.split(/[:：]/)
+  const code = parts[0]?.trim().toUpperCase()
+  const detail = parts.slice(1).join('：').trim()
+  if (code && SKIP_REASON_LABELS[code]) {
+    return detail || SKIP_REASON_LABELS[code]
+  }
+  return labelOf(SKIP_REASON_LABELS, raw)
 }
 
 function labelOf(map: Record<string, string>, v: unknown): string {

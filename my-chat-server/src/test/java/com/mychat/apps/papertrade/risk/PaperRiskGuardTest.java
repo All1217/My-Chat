@@ -29,17 +29,20 @@ class PaperRiskGuardTest {
         risk.setMaxSingleAllocation(0.95);
         risk.setRiskBudgetPct(0.02);
         when(riskService.requireSettings()).thenReturn(risk);
-        guard = new PaperRiskGuard(new PaperTradeProperties(), riskService);
+        guard = new PaperRiskGuard(new PaperTradeProperties(), riskService, new PaperRiskPolicy(riskService));
     }
 
     @Test
     void capsQtyByRiskBudget() {
-        PaperAiDecision d = buy("600519", new BigDecimal("10"), new BigDecimal("0.03"), new BigDecimal("0.04"), 5000);
+        // AI 传入更宽的止损/止盈，闸门必须按平台默认值 3%/4% 覆盖
+        PaperAiDecision d = buy("600519", new BigDecimal("10"), new BigDecimal("0.10"), new BigDecimal("0.50"), 5000);
         PaperGateContext ctx = book(new BigDecimal("20000"), new BigDecimal("20000"), 0.02);
         ctx.setFacts(Map.of("600519", stock("600519")));
 
         assertNull(guard.assessBuy(d, ctx));
         assertEquals(1300, d.getQty());
+        assertEquals(0, new BigDecimal("0.03").compareTo(d.getStopLossPct()));
+        assertEquals(0, new BigDecimal("0.04").compareTo(d.getTakeProfitPct()));
     }
 
     @Test

@@ -1,12 +1,13 @@
 package com.mychat.apps.papertrade.ledger;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
-import com.mychat.apps.market.EtfPremiumClient;
 import com.mychat.apps.market.MarketQuoteClient;
 import com.mychat.apps.market.MarketSymbolParser;
 import com.mychat.apps.market.ResolvedSymbol;
+import com.mychat.apps.market.entity.vo.KlinePointVO;
 import com.mychat.apps.market.entity.vo.MarketQuoteVO;
 import com.mychat.apps.papertrade.PaperTradeProperties;
+import com.mychat.apps.papertrade.risk.PaperRiskPolicy;
 import com.mychat.apps.papertrade.risk.PaperRiskSettingsService;
 import com.mychat.apps.papertrade.ledger.entity.dto.PaperOrderRequest;
 import com.mychat.apps.papertrade.ledger.entity.po.PaperAccount;
@@ -31,6 +32,7 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -47,6 +49,7 @@ public class PaperTradeService {
     private static final Logger log = LoggerFactory.getLogger(PaperTradeService.class);
     private static final DateTimeFormatter TS = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
     private static final int ORDER_LIMIT = 50;
+    private static final ZoneId CN_ZONE = ZoneId.of("Asia/Shanghai");
 
     private final PaperAccountMapper accountMapper;
     private final PaperPositionMapper positionMapper;
@@ -55,6 +58,8 @@ public class PaperTradeService {
     private final MarketQuoteClient quoteClient;
     private final PaperTradeProperties properties;
     private final PaperRiskSettingsService riskSettingsService;
+    private final PaperRiskPolicy riskPolicy;
+    private final PaperTradingSessionGuard sessionGuard;
 
     /** 注入账本 Mapper 与行情客户端。 */
     public PaperTradeService(PaperAccountMapper accountMapper,
@@ -63,7 +68,9 @@ public class PaperTradeService {
                              PaperCooldownMapper cooldownMapper,
                              MarketQuoteClient quoteClient,
                              PaperTradeProperties properties,
-                             @Lazy PaperRiskSettingsService riskSettingsService) {
+                             @Lazy PaperRiskSettingsService riskSettingsService,
+                             PaperRiskPolicy riskPolicy,
+                             PaperTradingSessionGuard sessionGuard) {
         this.accountMapper = accountMapper;
         this.positionMapper = positionMapper;
         this.orderMapper = orderMapper;
@@ -71,6 +78,8 @@ public class PaperTradeService {
         this.quoteClient = quoteClient;
         this.properties = properties;
         this.riskSettingsService = riskSettingsService;
+        this.riskPolicy = riskPolicy;
+        this.sessionGuard = sessionGuard;
     }
 
     /** 返回默认模拟账户，并按持仓市值估算权益。 */
@@ -83,12 +92,13 @@ public class PaperTradeService {
         return markEquity(requireAccount());
     }
 
-    /** 用完整权益刷新阶段高点和最大回撤。 */
+    /** 用完整权益刷新阶段高点和最大回撤；账户行锁内更新。 */
+    @Transactional
     public void refreshPeak(EquityMark mark) {
         if (mark == null || !mark.complete()) {
             return;
         }
-        PaperAccount account = requireAccount();
+        PaperAccount account = requireAccountForUpdate();
         BigDecimal equity = mark.equity();
         BigDecimal peak = account.getPeakEquity();
         if (peak == null || equity.compareTo(peak) > 0) {
@@ -139,6 +149,7 @@ public class PaperTradeService {
     /** 列出默认账户持仓（市值用最新收盘粗算）。 */
     public List<PaperPositionVO> listPositions() {
         PaperAccount account = requireAccount();
+        LocalDate today = LocalDate.now(CN_ZONE);
         List<PaperPosition> rows = positionMapper.selectList(new LambdaQueryWrapper<PaperPosition>()
                 .eq(PaperPosition::getAccountId, account.getId())
                 .orderByAsc(PaperPosition::getSymbol));
@@ -148,7 +159,7 @@ public class PaperTradeService {
             vo.setSymbol(row.getSymbol());
             vo.setMarket(row.getMarket());
             vo.setQty(row.getQty());
-            vo.setAvailableQty(row.getAvailableQty() == null ? 0 : row.getAvailableQty());
+            vo.setAvailableQty(availableQty(row, today));
             vo.setAvgCost(row.getAvgCost());
             vo.setTakeProfitPct(row.getTakeProfitPct());
             vo.setStopLossPct(row.getStopLossPct());
@@ -171,9 +182,14 @@ public class PaperTradeService {
     /** 实体持仓列表（AI / 出场扫描用）。 */
     public List<PaperPosition> listPositionEntities() {
         PaperAccount account = requireAccount();
-        return positionMapper.selectList(new LambdaQueryWrapper<PaperPosition>()
+        LocalDate today = LocalDate.now(CN_ZONE);
+        List<PaperPosition> rows = positionMapper.selectList(new LambdaQueryWrapper<PaperPosition>()
                 .eq(PaperPosition::getAccountId, account.getId())
                 .orderByAsc(PaperPosition::getSymbol));
+        for (PaperPosition row : rows) {
+            row.setAvailableQty(availableQty(row, today));
+        }
+        return rows;
     }
 
     /** 最近订单（新→旧）。 */
@@ -188,30 +204,6 @@ public class PaperTradeService {
             out.add(toOrderVo(row));
         }
         return out;
-    }
-
-    /**
-     * AI 轮开始前：把非当日买入转为可卖（MVP T+1 释放）。
-     */
-    @Transactional
-    public void releaseT1() {
-        PaperAccount account = requireAccount();
-        LocalDate today = LocalDate.now();
-        List<PaperPosition> rows = positionMapper.selectList(new LambdaQueryWrapper<PaperPosition>()
-                .eq(PaperPosition::getAccountId, account.getId()));
-        for (PaperPosition pos : rows) {
-            int qty = pos.getQty() == null ? 0 : pos.getQty();
-            int avail = pos.getAvailableQty() == null ? 0 : pos.getAvailableQty();
-            if (qty <= 0 || avail >= qty) {
-                continue;
-            }
-            LocalDateTime opened = pos.getOpenedAt();
-            // 无开仓时间或开仓日早于今天 → 全部可卖
-            if (opened == null || opened.toLocalDate().isBefore(today)) {
-                pos.setAvailableQty(qty);
-                positionMapper.updateById(pos);
-            }
-        }
     }
 
     /** 当前仍在冷却中的标的代码集合。 */
@@ -239,7 +231,7 @@ public class PaperTradeService {
     }
 
     /**
-     * 市价下单：东财最新收盘成交；资金/持仓/行情失败写 REJECTED 并返回订单体。
+     * 市价下单：账户行锁 + 幂等键 + 盘后时段/行情新鲜度校验；失败写 REJECTED 并返回订单体。
      */
     @Transactional
     public PaperOrderVO placeOrder(PaperOrderRequest request) {
@@ -257,51 +249,92 @@ public class PaperTradeService {
             throw new IllegalArgumentException("A 股数量须为 100 股整数倍");
         }
 
-        PaperAccount account = requireAccount();
-        String orderId = UUID.randomUUID().toString().replace("-", "");
         String source = StringUtils.hasText(request.getSource())
                 ? request.getSource().trim().toUpperCase()
                 : PaperOrder.SOURCE_MANUAL;
+        String idemKey = StringUtils.hasText(request.getIdempotencyKey())
+                ? request.getIdempotencyKey().trim() : null;
 
-        BigDecimal price;
-        BigDecimal realized = null;
-        String exitReason = null;
-        try {
-            price = lastClose(resolved.symbol());
-        } catch (IllegalArgumentException e) {
-            return toOrderVo(rejectOrder(orderId, account.getId(), side, resolved, qty, source,
-                    request.getDecisionId(), e.getMessage()));
+        // 1. 快速幂等命中：同一决策重复执行直接返回原订单
+        if (idemKey != null) {
+            PaperOrder existing = findByIdempotencyKey(idemKey);
+            if (existing != null) {
+                return toOrderVo(existing);
+            }
         }
 
+        BigDecimal price = null;
+        String reject = null;
+        try {
+            // 2. 绕缓存拉最新行情并检查盘后时段/节假日/停牌/陈旧行情
+            MarketQuoteVO quote = quoteClient.fetchFresh(resolved.symbol(), "1M");
+            reject = sessionGuard.rejectReason(resolved, quote, LocalDateTime.now(CN_ZONE));
+            if (reject == null) {
+                price = priceOf(quote, resolved.symbol());
+            }
+        } catch (Exception e) {
+            reject = e.getMessage();
+        }
+
+        // 3. 锁账户后再判幂等与账本，串行化并发下单
+        PaperAccount account = requireAccountForUpdate();
+        if (idemKey != null) {
+            PaperOrder existing = findByIdempotencyKey(idemKey);
+            if (existing != null) {
+                return toOrderVo(existing);
+            }
+        }
+        String orderId = UUID.randomUUID().toString().replace("-", "");
+        if (rejectResult(reject) != null) {
+            return toOrderVo(rejectOrder(orderId, account.getId(), side, resolved, qty, source,
+                    request.getDecisionId(), idemKey, rejectResult(reject)));
+        }
+        if (price == null) {
+            return toOrderVo(rejectOrder(orderId, account.getId(), side, resolved, qty, source,
+                    request.getDecisionId(), idemKey, "QUOTE_UNAVAILABLE：无法取得最新收盘价"));
+        }
+        // 4. AI 参考价与执行价偏离检查
+        String collar = priceCollarReject(price, request, source);
+        if (collar != null) {
+            return toOrderVo(rejectOrder(orderId, account.getId(), side, resolved, qty, source,
+                    request.getDecisionId(), idemKey, collar));
+        }
+
+        BigDecimal realized = null;
+        String exitReason = null;
         BigDecimal notional = price.multiply(BigDecimal.valueOf(qty)).setScale(4, RoundingMode.HALF_UP);
         BigDecimal fee = calcFee(side, resolved, notional);
 
         if (PaperOrder.SIDE_BUY.equals(side)) {
             if (isInCooldown(account.getId(), resolved.symbol())) {
                 return toOrderVo(rejectOrder(orderId, account.getId(), side, resolved, qty, source,
-                        request.getDecisionId(), "标的仍在冷却期"));
+                        request.getDecisionId(), idemKey, "IN_COOLDOWN：标的仍在冷却期"));
             }
             BigDecimal need = notional.add(fee);
             if (account.getCash().compareTo(need) < 0) {
                 return toOrderVo(rejectOrder(orderId, account.getId(), side, resolved, qty, source,
-                        request.getDecisionId(),
+                        request.getDecisionId(), idemKey,
                         "现金不足，需要 " + need + "（含费用），可用 " + account.getCash()));
             }
-            applyBuy(account, resolved, qty, price, notional, fee, request);
+            PaperPosition pos = positionMapper.selectByAccountAndSymbolForUpdate(account.getId(), resolved.symbol());
+            applyBuy(account, resolved, pos, qty, price, notional, fee);
         } else {
-            PaperPosition pos = findPosition(account.getId(), resolved.symbol());
+            PaperPosition pos = positionMapper.selectByAccountAndSymbolForUpdate(account.getId(), resolved.symbol());
             int avail = pos == null || pos.getAvailableQty() == null ? 0 : pos.getAvailableQty();
+            if (pos != null) {
+                avail = availableQty(pos, LocalDate.now(CN_ZONE));
+            }
             if (pos == null || avail < qty) {
                 int have = pos == null ? 0 : avail;
                 return toOrderVo(rejectOrder(orderId, account.getId(), side, resolved, qty, source,
-                        request.getDecisionId(),
+                        request.getDecisionId(), idemKey,
                         "可卖不足（T+1），可卖 " + have + "，卖出 " + qty));
             }
             realized = price.subtract(pos.getAvgCost() == null ? BigDecimal.ZERO : pos.getAvgCost())
                     .multiply(BigDecimal.valueOf(qty)).subtract(fee)
                     .setScale(4, RoundingMode.HALF_UP);
             exitReason = resolveExit(request, source);
-            applySell(account, pos, qty, notional, fee, request.getCooldownDays());
+            applySell(account, pos, qty, notional, fee);
             updateLossStreak(account, exitReason);
         }
 
@@ -316,6 +349,7 @@ public class PaperTradeService {
         filled.setFee(fee);
         filled.setSource(source);
         filled.setDecisionId(request.getDecisionId());
+        filled.setIdempotencyKey(idemKey);
         filled.setRealizedPnl(realized);
         filled.setExitReason(exitReason);
         filled.setStatus(PaperOrder.STATUS_FILLED);
@@ -328,7 +362,7 @@ public class PaperTradeService {
     /** 清空持仓、订单与冷却，现金回到 initial_cash；不删研究卡片（含自选）。 */
     @Transactional
     public PaperAccountVO resetAccount() {
-        PaperAccount account = requireAccount();
+        PaperAccount account = requireAccountForUpdate();
         clearLedger(account.getId());
         restoreCashAndRisk(account);
         accountMapper.updateById(account);
@@ -341,7 +375,7 @@ public class PaperTradeService {
         if (initialCash == null || initialCash.compareTo(BigDecimal.ZERO) <= 0) {
             throw new IllegalArgumentException("初始资金必须大于 0");
         }
-        PaperAccount account = requireAccount();
+        PaperAccount account = requireAccountForUpdate();
         BigDecimal cash = initialCash.setScale(4, RoundingMode.HALF_UP);
         account.setInitialCash(cash);
         Long posCount = positionMapper.selectCount(new LambdaQueryWrapper<PaperPosition>()
@@ -403,9 +437,26 @@ public class PaperTradeService {
         return seed;
     }
 
+    /** 行锁读取默认账户；不存在时先补种再锁。 */
+    public PaperAccount requireAccountForUpdate() {
+        PaperAccount account = accountMapper.selectByIdForUpdate(PaperAccount.DEFAULT_ID);
+        if (account != null) {
+            return account;
+        }
+        requireAccount();
+        return accountMapper.selectByIdForUpdate(PaperAccount.DEFAULT_ID);
+    }
+
     /** 取东财 1M 行情最新收盘价。 */
     public BigDecimal lastClose(String symbol) {
-        MarketQuoteVO quote = quoteClient.fetch(symbol, "1M");
+        return priceOf(quoteClient.fetch(symbol, "1M"), symbol);
+    }
+
+    /** 从行情对象解析最新价，优先 lastPrice，其次最后一根日 K 收盘。 */
+    private static BigDecimal priceOf(MarketQuoteVO quote, String symbol) {
+        if (quote == null) {
+            throw new IllegalArgumentException("QUOTE_UNAVAILABLE：无法取得最新收盘价：" + symbol);
+        }
         if (quote.getLastPrice() != null && quote.getLastPrice() > 0) {
             return BigDecimal.valueOf(quote.getLastPrice()).setScale(4, RoundingMode.HALF_UP);
         }
@@ -415,7 +466,45 @@ public class PaperTradeService {
                 return BigDecimal.valueOf(close).setScale(4, RoundingMode.HALF_UP);
             }
         }
-        throw new IllegalArgumentException("无法取得最新收盘价：" + symbol);
+        throw new IllegalArgumentException("QUOTE_UNAVAILABLE：无法取得最新收盘价：" + symbol);
+    }
+
+    /** 按幂等键查询已有订单。 */
+    private PaperOrder findByIdempotencyKey(String key) {
+        return orderMapper.selectOne(new LambdaQueryWrapper<PaperOrder>()
+                .eq(PaperOrder::getIdempotencyKey, key)
+                .last("LIMIT 1"));
+    }
+
+    /** 把守卫返回的原因码转成可读拒单文案；null 保持通过。 */
+    private static String rejectResult(String reject) {
+        if (!StringUtils.hasText(reject)) {
+            return null;
+        }
+        return switch (reject) {
+            case "OUTSIDE_TRADING_WINDOW" -> "OUTSIDE_TRADING_WINDOW：当前为盘后收盘价模拟，仅交易日收盘后允许下单";
+            case "MARKET_CLOSED" -> "MARKET_CLOSED：当前非交易日或行情尚未更新";
+            case "SUSPENDED" -> "SUSPENDED：标的停牌或无成交";
+            case "QUOTE_UNAVAILABLE" -> "QUOTE_UNAVAILABLE：无法取得最新行情";
+            default -> reject;
+        };
+    }
+
+    /** AI 参考价与执行价偏离超过价格笼子时拒单。 */
+    private String priceCollarReject(BigDecimal price, PaperOrderRequest request, String source) {
+        if (!PaperOrder.SOURCE_AI.equals(source) || request.getReferencePrice() == null
+                || request.getReferencePrice().compareTo(BigDecimal.ZERO) <= 0) {
+            return null;
+        }
+        BigDecimal ref = request.getReferencePrice();
+        BigDecimal diffPct = price.subtract(ref).abs().divide(ref, 6, RoundingMode.HALF_UP);
+        double max = properties.getPriceCollarPct() <= 0 ? 0.02 : properties.getPriceCollarPct();
+        if (diffPct.doubleValue() > max) {
+            return "PRICE_COLLAR：参考价 " + ref + "，执行价 " + price
+                    + "，偏离 " + diffPct.multiply(BigDecimal.valueOf(100)).setScale(2, RoundingMode.HALF_UP)
+                    + "% 超过 " + BigDecimal.valueOf(max * 100).setScale(2, RoundingMode.HALF_UP) + "%";
+        }
+        return null;
     }
 
     static String normalizeSide(String raw) {
@@ -427,6 +516,20 @@ public class PaperTradeService {
             throw new IllegalArgumentException("买卖方向须为 BUY 或 SELL");
         }
         return side;
+    }
+
+    /** 实时可卖数量：当日锁定数量只在买入当天生效，次日自动释放。 */
+    static int availableQty(PaperPosition pos, LocalDate today) {
+        if (pos == null) {
+            return 0;
+        }
+        int qty = pos.getQty() == null ? 0 : pos.getQty();
+        int locked = pos.getLockedQty() == null ? 0 : pos.getLockedQty();
+        if (today == null || pos.getLockedBuyDate() == null
+                || !today.equals(pos.getLockedBuyDate())) {
+            locked = 0;
+        }
+        return Math.max(0, qty - Math.min(Math.max(locked, 0), qty));
     }
 
     private BigDecimal calcFee(String side, ResolvedSymbol resolved, BigDecimal notional) {
@@ -463,7 +566,7 @@ public class PaperTradeService {
             if (streak >= limit) {
                 int days = risk.getBuyPauseDays() == null || risk.getBuyPauseDays() < 0
                         ? 2 : risk.getBuyPauseDays();
-                account.setBuyPauseUntil(PaperTradeCalendar.plusWeekdays(LocalDate.now(), days));
+                account.setBuyPauseUntil(PaperTradeCalendar.plusWeekdays(LocalDate.now(CN_ZONE), days));
             }
         } else {
             account.setLossStreak(0);
@@ -515,15 +618,15 @@ public class PaperTradeService {
         return dd.doubleValue() >= threshold;
     }
 
-    private void applyBuy(PaperAccount account, ResolvedSymbol resolved, int qty,
-                          BigDecimal price, BigDecimal notional, BigDecimal fee,
-                          PaperOrderRequest request) {
+    private void applyBuy(PaperAccount account, ResolvedSymbol resolved, PaperPosition pos, int qty,
+                          BigDecimal price, BigDecimal notional, BigDecimal fee) {
         account.setCash(account.getCash().subtract(notional).subtract(fee)
                 .setScale(4, RoundingMode.HALF_UP));
         accountMapper.updateById(account);
 
-        PaperPosition pos = findPosition(account.getId(), resolved.symbol());
-        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime now = LocalDateTime.now(CN_ZONE);
+        LocalDate today = now.toLocalDate();
+        PaperRiskPolicy.ExitPolicy policy = riskPolicy.policyFor(resolved.symbol(), null);
         if (pos == null) {
             pos = new PaperPosition();
             pos.setId(UUID.randomUUID().toString().replace("-", ""));
@@ -531,10 +634,14 @@ public class PaperTradeService {
             pos.setSymbol(resolved.symbol());
             pos.setMarket(resolved.market());
             pos.setQty(qty);
+            pos.setLockedQty(qty);
+            pos.setLockedBuyDate(today);
             pos.setAvailableQty(0);
             pos.setAvgCost(price);
             pos.setOpenedAt(now);
-            applyExitTargets(pos, request);
+            pos.setTakeProfitPct(policy.takeProfitPct());
+            pos.setStopLossPct(policy.stopLossPct());
+            pos.setMaxHoldDays(policy.maxHoldDays());
             positionMapper.insert(pos);
             return;
         }
@@ -542,55 +649,46 @@ public class PaperTradeService {
         int newQty = pos.getQty() + qty;
         BigDecimal avg = oldCost.add(notional)
                 .divide(BigDecimal.valueOf(newQty), 4, RoundingMode.HALF_UP);
+        // 当日新买数量全部锁定；此前日期的旧仓保持可卖
+        int newLocked = today.equals(pos.getLockedBuyDate())
+                ? (pos.getLockedQty() == null ? 0 : pos.getLockedQty()) + qty : qty;
         pos.setQty(newQty);
-        // 当日买入不可卖：可卖不变
-        if (pos.getAvailableQty() == null) {
-            pos.setAvailableQty(0);
-        }
+        pos.setLockedQty(newLocked);
+        pos.setLockedBuyDate(today);
         pos.setAvgCost(avg);
         pos.setOpenedAt(now);
-        applyExitTargets(pos, request);
+        pos.setTakeProfitPct(policy.takeProfitPct());
+        pos.setStopLossPct(policy.stopLossPct());
+        pos.setMaxHoldDays(policy.maxHoldDays());
+        pos.setAvailableQty(availableQty(pos, today));
         positionMapper.updateById(pos);
     }
 
-    private static void applyExitTargets(PaperPosition pos, PaperOrderRequest request) {
-        if (request.getTakeProfitPct() != null) {
-            pos.setTakeProfitPct(request.getTakeProfitPct());
-        }
-        if (request.getStopLossPct() != null) {
-            pos.setStopLossPct(request.getStopLossPct());
-        }
-        if (request.getMaxHoldDays() != null) {
-            pos.setMaxHoldDays(request.getMaxHoldDays());
-        }
-    }
-
     private void applySell(PaperAccount account, PaperPosition pos, int qty,
-                           BigDecimal notional, BigDecimal fee, Integer cooldownDays) {
+                           BigDecimal notional, BigDecimal fee) {
         account.setCash(account.getCash().add(notional).subtract(fee)
                 .setScale(4, RoundingMode.HALF_UP));
         accountMapper.updateById(account);
         int left = pos.getQty() - qty;
-        int availLeft = (pos.getAvailableQty() == null ? 0 : pos.getAvailableQty()) - qty;
         if (left == 0) {
             positionMapper.deleteById(pos.getId());
         } else {
+            LocalDate today = LocalDate.now(CN_ZONE);
             pos.setQty(left);
-            pos.setAvailableQty(Math.max(0, availLeft));
+            // 昨仓锁定已过期时清掉；当日锁定保持不动
+            if (pos.getLockedBuyDate() != null && pos.getLockedBuyDate().isBefore(today)) {
+                pos.setLockedQty(0);
+                pos.setLockedBuyDate(null);
+            }
+            pos.setAvailableQty(availableQty(pos, today));
             positionMapper.updateById(pos);
         }
-        writeCooldown(account.getId(), pos.getSymbol(), cooldownDays);
+        PaperRiskPolicy.ExitPolicy policy = riskPolicy.policyFor(pos.getSymbol(), null);
+        writeCooldown(account.getId(), pos.getSymbol(), policy.cooldownDays());
     }
 
-    private void writeCooldown(String accountId, String symbol, Integer cooldownDays) {
-        var risk = riskSettingsService.requireSettings();
-        int defaultDays = EtfPremiumClient.looksLikeEtf(symbol, null)
-                ? (risk.getCooldownDaysEtf() == null || risk.getCooldownDaysEtf() < 0
-                ? 1 : risk.getCooldownDaysEtf())
-                : (risk.getCooldownDaysStock() == null || risk.getCooldownDaysStock() < 0
-                ? 2 : risk.getCooldownDaysStock());
-        int days = cooldownDays != null && cooldownDays > 0 ? cooldownDays : defaultDays;
-        LocalDate until = LocalDate.now().plusDays(days);
+    private void writeCooldown(String accountId, String symbol, int days) {
+        LocalDate until = LocalDate.now(CN_ZONE).plusDays(Math.max(0, days));
         PaperCooldown existing = cooldownMapper.selectOne(new LambdaQueryWrapper<PaperCooldown>()
                 .eq(PaperCooldown::getAccountId, accountId)
                 .eq(PaperCooldown::getSymbol, symbol)
@@ -613,21 +711,14 @@ public class PaperTradeService {
         PaperCooldown row = cooldownMapper.selectOne(new LambdaQueryWrapper<PaperCooldown>()
                 .eq(PaperCooldown::getAccountId, accountId)
                 .eq(PaperCooldown::getSymbol, symbol)
-                .ge(PaperCooldown::getUntilDate, LocalDate.now())
+                .ge(PaperCooldown::getUntilDate, LocalDate.now(CN_ZONE))
                 .last("LIMIT 1"));
         return row != null;
     }
 
-    private PaperPosition findPosition(String accountId, String symbol) {
-        return positionMapper.selectOne(new LambdaQueryWrapper<PaperPosition>()
-                .eq(PaperPosition::getAccountId, accountId)
-                .eq(PaperPosition::getSymbol, symbol)
-                .last("LIMIT 1"));
-    }
-
     private PaperOrder rejectOrder(String id, String accountId, String side,
                                    ResolvedSymbol resolved, int qty, String source,
-                                   String decisionId, String reason) {
+                                   String decisionId, String idempotencyKey, String reason) {
         PaperOrder rejected = new PaperOrder();
         rejected.setId(id);
         rejected.setAccountId(accountId);
@@ -638,6 +729,7 @@ public class PaperTradeService {
         rejected.setFee(BigDecimal.ZERO);
         rejected.setSource(source);
         rejected.setDecisionId(decisionId);
+        rejected.setIdempotencyKey(idempotencyKey);
         rejected.setStatus(PaperOrder.STATUS_REJECTED);
         rejected.setRejectReason(reason == null ? "拒单" : truncate(reason, 500));
         orderMapper.insert(rejected);

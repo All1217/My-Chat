@@ -135,6 +135,19 @@ public class MarketQuoteClient {
         }
     }
 
+    /** 绕过读缓存拉取最新行情；执行下单前用于检测陈旧行情。 */
+    public MarketQuoteVO fetchFresh(String rawSymbol, String rangeKey) {
+        String range = MarketCalendar.requireRange(rangeKey);
+        ResolvedSymbol symbol = MarketSymbolParser.parse(rawSymbol);
+        if (okHttp == null) {
+            MarketQuoteVO quote = symbol.cn() ? fetchCn(symbol, range) : fetchUs(symbol, range);
+            return finish(symbol, range, quote);
+        }
+        synchronized (gate) {
+            return finish(symbol, range, loadPaced(symbol, range));
+        }
+    }
+
     /** 根数不足则抛出；成功结果缓存约 3 分钟。 */
     private MarketQuoteVO finish(ResolvedSymbol symbol, String range, MarketQuoteVO quote) {
         if (quote.getHistory() == null || quote.getHistory().size() < 8) {

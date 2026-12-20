@@ -24,7 +24,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-/** PAPER_TRADER：决策落库与下单写工具（风控在工具内）。 */
+/** PAPER_TRADER：决策落库写工具（下单由 Java 审单后统一执行）。 */
 @Component
 public class PaperTraderActionHandler implements AgentActionHandler {
 

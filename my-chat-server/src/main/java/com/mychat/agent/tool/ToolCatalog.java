@@ -10,7 +10,6 @@ import com.mychat.apps.papertrade.tools.PaperResearchReadTools;
 import com.mychat.apps.papertrade.tools.PaperResearchRunTools;
 import com.mychat.apps.papertrade.tools.PaperStageSummaryTools;
 import com.mychat.apps.papertrade.tools.PaperStrategyReadTools;
-import com.mychat.apps.papertrade.tools.PaperTradeExecTools;
 import com.mychat.tools.FileTools;
 import com.mychat.tools.ShellTool;
 import com.mychat.tools.WebSearchTools;
@@ -33,7 +32,6 @@ public class ToolCatalog {
                        PaperResearchRunTools runTools, PaperResearchNoteTools noteTools,
                        PaperNoteBatchTools noteBatchTools,
                        PaperDecisionWriteTools decisionWriteTools,
-                       PaperTradeExecTools tradeExecTools,
                        PaperMarketReadTools marketReadTools,
                        PaperResearchReadTools researchReadTools,
                        PaperStrategyReadTools strategyReadTools) {
@@ -47,8 +45,6 @@ public class ToolCatalog {
                 descriptor("paper-decision", "papertrade", AgentAction.SideEffectLevel.READ_ONLY, decisionTools),
                 descriptor("paper-decision-write", "papertrade",
                         AgentAction.SideEffectLevel.REVERSIBLE_WRITE, decisionWriteTools),
-                descriptor("paper-trade-exec", "papertrade",
-                        AgentAction.SideEffectLevel.HIGH_RISK_WRITE, tradeExecTools),
                 descriptor("paper-run", "papertrade", AgentAction.SideEffectLevel.READ_ONLY, runTools),
                 descriptor("paper-note", "papertrade", AgentAction.SideEffectLevel.REVERSIBLE_WRITE, noteTools),
                 descriptor("paper-note-batch", "papertrade",

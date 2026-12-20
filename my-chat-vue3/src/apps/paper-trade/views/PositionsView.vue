@@ -3,7 +3,7 @@
     <div class="pos-head">
       <div>
         <h1>持仓状况</h1>
-        <p class="banner">虚拟盘 · 东财收盘价撮合 · 不接实盘</p>
+        <p class="banner">虚拟盘 · 盘后收盘价撮合（仅交易日收盘后可下单）· 不接实盘</p>
       </div>
       <div class="actions">
         <el-button size="small" @click="refreshAll">刷新</el-button>
@@ -76,7 +76,7 @@
             <el-button type="primary" :loading="submitting" @click="onSubmit">下单</el-button>
           </el-form-item>
         </el-form>
-        <p class="hint">A 股数量须为 100 的整数倍；卖出受 T+1 约束。</p>
+        <p class="hint">A 股数量须为 100 的整数倍；卖出受 T+1 约束；止盈止损与冷却由平台按品种固定。</p>
       </section>
 
       <section class="panel grow">
@@ -169,7 +169,9 @@
             <EnumTag kind="orderStatus" :value="row.status" />
           </template>
         </el-table-column>
-        <el-table-column prop="rejectReason" label="说明" min-width="120" show-overflow-tooltip />
+        <el-table-column label="说明" min-width="120" show-overflow-tooltip>
+          <template #default="{ row }">{{ formatSkipReason(row.rejectReason) }}</template>
+        </el-table-column>
       </el-table>
     </section>
   </div>

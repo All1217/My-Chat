@@ -11,7 +11,7 @@ import org.springframework.stereotype.Component;
 import java.util.Optional;
 import java.util.Set;
 
-/** 模拟炒股交易员：只读上下文 + 决策落库与下单写工具。 */
+/** 模拟炒股交易员：只读上下文 + 决策落库写工具，下单由 Java 统一执行。 */
 @Component
 public final class PaperTraderScenario implements AgentScenarioDeclaration {
 

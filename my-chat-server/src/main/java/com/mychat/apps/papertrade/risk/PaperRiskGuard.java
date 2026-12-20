@@ -23,6 +23,7 @@ public class PaperRiskGuard {
 
     private final PaperTradeProperties properties;
     private final PaperRiskSettingsService riskSettingsService;
+    private final PaperRiskPolicy riskPolicy;
 
     /**
      * 校验并可能缩小买入数量。通过返回 null，并把 d.qty 写成合法股数。
@@ -54,6 +55,8 @@ public class PaperRiskGuard {
         if (alreadyHeld) {
             return "ADD_ON_FORBIDDEN";
         }
+        // 风控参数由平台按品种固定写入，AI 提供的值不生效
+        riskPolicy.applyBuyPolicy(d);
         if (d.getStopLossPct() == null || d.getStopLossPct().compareTo(BigDecimal.ZERO) <= 0) {
             return "MISSING_STOP";
         }

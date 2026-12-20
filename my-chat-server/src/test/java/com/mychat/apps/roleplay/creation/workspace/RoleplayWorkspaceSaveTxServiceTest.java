@@ -172,4 +172,23 @@ class RoleplayWorkspaceSaveTxServiceTest {
         assertThat(captor.getValue().userPersona()).isNotNull();
         assertThat(captor.getValue().userPersona().name()).isEqualTo("小林");
     }
+
+    /** 显式自由陪伴也可携带可选用户人设。 */
+    @Test
+    void shouldPassCompanionPersonaToSessionStart() {
+        RoleplayUserPersona persona = new RoleplayUserPersona(
+                "阿明", null, null, "住在附近", null);
+        RoleplayWorkspaceSaveRequest request = new RoleplayWorkspaceSaveRequest(
+                editedCard(), List.of(), "chapter010", true, false,
+                RoleplayConversationMode.COMPANION, persona);
+
+        service.saveCore("rpw_1", request);
+
+        org.mockito.ArgumentCaptor<RoleplaySessionStartRequest> captor =
+                org.mockito.ArgumentCaptor.forClass(RoleplaySessionStartRequest.class);
+        verify(sessionService).start(eq("char_1"), captor.capture());
+        assertThat(captor.getValue().conversationMode()).isEqualTo(RoleplayConversationMode.COMPANION);
+        assertThat(captor.getValue().userPersona()).isNotNull();
+        assertThat(captor.getValue().userPersona().background()).isEqualTo("住在附近");
+    }
 }

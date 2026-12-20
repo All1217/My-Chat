@@ -162,42 +162,40 @@
             @click="startMode = 'COMPANION'"
           >
             <b>自由陪伴</b>
-            <span>无开场白、不需要身份，由你先开口；角色按人设自然回应，可少量动作描写。</span>
+            <span>无开场白，由你先开口；也可选填你的人设；角色按人设自然回应，可少量动作描写。</span>
           </button>
         </div>
 
-        <template v-if="startMode === 'STORY'">
-          <div v-if="card?.scenario" class="rp-story-scenario">
-            <label>初始场景</label>
-            <p>{{ card.scenario }}</p>
-          </div>
-          <el-form label-position="top" class="rp-persona-form">
-            <div class="rp-persona-row">
-              <el-form-item label="你的称呼 *">
-                <el-input v-model="personaForm.name" maxlength="40" show-word-limit placeholder="例如：小林" />
-              </el-form-item>
-              <el-form-item label="你的身份/定位 *">
-                <el-input v-model="personaForm.identity" maxlength="120" show-word-limit placeholder="例如：巷中被救的异世界少年" />
-              </el-form-item>
-            </div>
-            <el-form-item label="与角色关系">
-              <el-input v-model="personaForm.relationship" maxlength="120" show-word-limit placeholder="例如：刚被救下的陌生人" />
-            </el-form-item>
-            <el-form-item label="身份背景">
-              <el-input v-model="personaForm.background" type="textarea" :rows="2" maxlength="600" show-word-limit placeholder="补充你在这场戏里的来历、处境等" />
-            </el-form-item>
-            <el-form-item label="外貌/补充">
-              <el-input v-model="personaForm.appearance" maxlength="300" show-word-limit placeholder="可选：外貌、习惯等" />
-            </el-form-item>
-          </el-form>
-        </template>
+        <div v-if="startMode === 'STORY' && card?.scenario" class="rp-story-scenario">
+          <label>初始场景</label>
+          <p>{{ card.scenario }}</p>
+        </div>
         <el-alert
-          v-else
+          v-if="startMode === 'COMPANION'"
           type="info"
           :closable="false"
           show-icon
-          title="自由陪伴模式严格无开场白：进入会话后由你先开口，角色会按人设自然陪伴，不强行推进固定剧情。"
+          title="自由陪伴严格无开场白，由你先开口；可在此选填你的人设，只填部分或留空都可以。"
         />
+        <el-form label-position="top" class="rp-persona-form">
+          <div class="rp-persona-row">
+            <el-form-item :label="startMode === 'STORY' ? '你的称呼 *' : '你的称呼（可选）'">
+              <el-input v-model="personaForm.name" maxlength="40" show-word-limit placeholder="例如：小林" />
+            </el-form-item>
+            <el-form-item :label="startMode === 'STORY' ? '你的身份/定位 *' : '你的身份/定位（可选）'">
+              <el-input v-model="personaForm.identity" maxlength="120" show-word-limit placeholder="例如：巷中被救的异世界少年" />
+            </el-form-item>
+          </div>
+          <el-form-item label="与角色关系">
+            <el-input v-model="personaForm.relationship" maxlength="120" show-word-limit placeholder="例如：刚被救下的陌生人" />
+          </el-form-item>
+          <el-form-item label="身份背景">
+            <el-input v-model="personaForm.background" type="textarea" :rows="2" maxlength="600" show-word-limit placeholder="补充你在这场戏里的来历、处境等" />
+          </el-form-item>
+          <el-form-item label="外貌/补充">
+            <el-input v-model="personaForm.appearance" maxlength="300" show-word-limit placeholder="可选：外貌、习惯等" />
+          </el-form-item>
+        </el-form>
       </div>
       <template #footer>
         <el-button @click="startDialogVisible = false">取消</el-button>
@@ -328,17 +326,16 @@ async function submitStart() {
   }
   starting.value = true
   try {
-    const payload: RoleplaySessionStartRequest = startMode.value === 'STORY'
-      ? {
-          conversationMode: 'STORY',
-          userPersona: {
-            name: personaForm.name.trim(),
-            identity: personaForm.identity.trim(),
-            relationship: personaForm.relationship.trim() || undefined,
-            background: personaForm.background.trim() || undefined,
-            appearance: personaForm.appearance.trim() || undefined,
-          },
-        }
+    const persona = {
+      name: personaForm.name.trim(),
+      identity: personaForm.identity.trim(),
+      relationship: personaForm.relationship.trim() || undefined,
+      background: personaForm.background.trim() || undefined,
+      appearance: personaForm.appearance.trim() || undefined,
+    }
+    const hasPersona = Object.values(persona).some(Boolean)
+    const payload: RoleplaySessionStartRequest = startMode.value === 'STORY' || hasPersona
+      ? { conversationMode: startMode.value, userPersona: persona }
       : { conversationMode: 'COMPANION' }
     const detail = await roleplayApi.startSession(characterId(), payload)
     startDialogVisible.value = false
@@ -398,8 +395,9 @@ function queryText(key: string): string {
 
 /** 从已结束剧情会话「新开对话」进入时，预填上次身份并打开开聊设置。 */
 function openStartFromQuery() {
-  if (queryText('start') !== 'STORY') return
-  startMode.value = 'STORY'
+  const mode = queryText('start')
+  if (mode !== 'STORY' && mode !== 'COMPANION') return
+  startMode.value = mode
   personaForm.name = queryText('name')
   personaForm.identity = queryText('identity')
   personaForm.relationship = queryText('relationship')

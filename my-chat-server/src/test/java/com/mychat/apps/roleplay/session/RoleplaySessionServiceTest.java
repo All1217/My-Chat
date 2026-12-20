@@ -117,13 +117,31 @@ class RoleplaySessionServiceTest {
         when(characterService.require("c1")).thenReturn(character);
         when(mapper.selectCount(any())).thenReturn(0L);
 
-        service.start("c1", new RoleplaySessionStartRequest(RoleplayConversationMode.COMPANION,
-                new RoleplayUserPersona("旅行者", "被救的路人", null, null, null)));
+        service.start("c1", new RoleplaySessionStartRequest(RoleplayConversationMode.COMPANION, null));
 
         assertThat(inserted.getConversationMode()).isEqualTo(RoleplayConversationMode.COMPANION);
         assertThat(inserted.getOpeningMessage()).isEmpty();
         assertThat(inserted.getUserPersona()).isNull();
         verify(memorySessionService).findOrCreate(any());
+        verify(memorySessionService, never()).appendMessage(any(), any());
+    }
+
+    /** 自由陪伴模式可选填用户人设：填写后持久化，不再被忽略。 */
+    @Test
+    void shouldPersistOptionalPersonaInCompanionMode() {
+        RoleplayCharacter character = new RoleplayCharacter();
+        character.setId("c1");
+        character.setName("测试角色");
+        character.setCardJson("{\"data\":{\"name\":\"测试角色\",\"first_mes\":\"开场白\"}}");
+        when(characterService.require("c1")).thenReturn(character);
+        when(mapper.selectCount(any())).thenReturn(0L);
+
+        service.start("c1", new RoleplaySessionStartRequest(RoleplayConversationMode.COMPANION,
+                new RoleplayUserPersona("旅行者", null, null, "刚来到王都", null)));
+
+        assertThat(inserted.getConversationMode()).isEqualTo(RoleplayConversationMode.COMPANION);
+        assertThat(inserted.getOpeningMessage()).isEmpty();
+        assertThat(inserted.getUserPersona()).contains("旅行者").contains("刚来到王都");
         verify(memorySessionService, never()).appendMessage(any(), any());
     }
 

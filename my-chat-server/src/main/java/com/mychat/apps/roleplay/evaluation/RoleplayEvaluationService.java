@@ -516,16 +516,15 @@ public class RoleplayEvaluationService {
                 .append(RoleplayConversationMode.COMPANION.equals(mode)
                         ? "自由陪伴（COMPANION，无固定剧情/无强制开场）\n\n"
                         : "剧情演绎（STORY）\n\n");
-        if (RoleplayConversationMode.STORY.equals(mode)) {
-            RoleplayUserPersona persona = sessionService.userPersona(session);
-            if (persona != null) {
-                text.append("【用户身份】\n");
-                append(text, "称呼", persona.name());
-                append(text, "身份", persona.identity());
-                append(text, "关系", persona.relationship());
-                append(text, "背景", persona.background());
-                text.append('\n');
-            }
+        RoleplayUserPersona persona = sessionService.userPersona(session);
+        if (persona != null) {
+            text.append("【用户人设】\n");
+            append(text, "称呼", persona.name());
+            append(text, "身份", persona.identity());
+            append(text, "关系", persona.relationship());
+            append(text, "背景", persona.background());
+            append(text, "外貌/补充", persona.appearance());
+            text.append('\n');
         }
         text.append("【角色卡】\n");
         text.append(cardText(sessionId, mode)).append("\n\n【会话记录】\n");

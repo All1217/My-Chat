@@ -62,7 +62,7 @@ public class RoleplaySessionService {
         return start(characterId, null, true);
     }
 
-    /** 为角色开新会话（新接口）：STORY 强制用户身份；COMPANION 无身份要求。 */
+    /** 为角色开新会话（新接口）：STORY 强制用户身份；COMPANION 可选填用户人设。 */
     public RoleplaySessionDetailVO start(String characterId, RoleplaySessionStartRequest request) {
         return start(characterId, request, false);
     }
@@ -80,6 +80,8 @@ public class RoleplaySessionService {
             } else if (!legacyNoPersonaAllowed) {
                 throw new IllegalArgumentException("剧情模式必须填写你的身份（称呼、身份）");
             }
+        } else if (request != null && request.userPersona() != null) {
+            persona = request.userPersona().validatedOptional();
         }
         RoleplaySession session = new RoleplaySession();
         session.setId("rps_" + UUID.randomUUID().toString().replace("-", ""));

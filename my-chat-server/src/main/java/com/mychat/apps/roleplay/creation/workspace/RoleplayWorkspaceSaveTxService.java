@@ -201,8 +201,7 @@ public class RoleplayWorkspaceSaveTxService {
         RoleplayUserPersona persona = request == null ? null : request.userPersona();
         if (StringUtils.hasText(rawMode)) {
             String mode = RoleplayConversationMode.normalize(rawMode);
-            return new RoleplaySessionStartRequest(mode,
-                    RoleplayConversationMode.STORY.equals(mode) ? persona : null);
+            return new RoleplaySessionStartRequest(mode, persona);
         }
         String inferred = persona == null ? RoleplayConversationMode.COMPANION : RoleplayConversationMode.STORY;
         return new RoleplaySessionStartRequest(inferred, persona);

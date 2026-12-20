@@ -267,35 +267,36 @@
             @click="conversationMode = 'COMPANION'"
           >
             <b>自由陪伴</b>
-            <span>无开场白、不需要身份，由你先开口；角色按人设自然回应，可少量动作描写。</span>
+            <span>无开场白，由你先开口；也可选填你的人设；角色按人设自然回应，可少量动作描写。</span>
           </button>
         </div>
-        <template v-if="conversationMode === 'STORY'">
-          <div class="rp-hint rp-mt">剧情演绎需要指定你的身份（称呼、身份必填）；一键生成未填身份时会默认使用自由陪伴。</div>
-          <div class="rp-option-grid rp-mt">
-            <div class="rp-option">
-              <label>你的称呼 *</label>
-              <el-input v-model="personaForm.name" maxlength="40" show-word-limit placeholder="例如：小林" />
-            </div>
-            <div class="rp-option">
-              <label>你的身份/定位 *</label>
-              <el-input v-model="personaForm.identity" maxlength="120" show-word-limit placeholder="例如：巷中被救的异世界少年" />
-            </div>
-            <div class="rp-option">
-              <label>与角色关系</label>
-              <el-input v-model="personaForm.relationship" maxlength="120" show-word-limit placeholder="例如：刚被救下的陌生人" />
-            </div>
-            <div class="rp-option">
-              <label>外貌/补充</label>
-              <el-input v-model="personaForm.appearance" maxlength="300" show-word-limit placeholder="可选" />
-            </div>
-            <div class="rp-option rp-option-wide">
-              <label>身份背景</label>
-              <el-input v-model="personaForm.background" type="textarea" :rows="2" maxlength="600" show-word-limit placeholder="补充你在这场戏里的来历、处境等" />
-            </div>
+        <div class="rp-hint rp-mt">
+          {{ conversationMode === 'STORY'
+            ? '剧情演绎需要指定你的身份（称呼、身份必填）；一键生成未填身份时会默认使用自由陪伴。'
+            : '自由陪伴无需强制身份、无开场白；可在此选填你的人设（只填部分或留空都可以），留空按默认“你”处理。' }}
+        </div>
+        <div class="rp-option-grid rp-mt">
+          <div class="rp-option">
+            <label>{{ conversationMode === 'STORY' ? '你的称呼 *' : '你的称呼（可选）' }}</label>
+            <el-input v-model="personaForm.name" maxlength="40" show-word-limit placeholder="例如：小林" />
           </div>
-        </template>
-        <div v-else class="rp-hint rp-mt">自由陪伴模式严格无开场白：进入会话后由你先开口，角色按人设自然陪伴，不强行推进固定剧情。</div>
+          <div class="rp-option">
+            <label>{{ conversationMode === 'STORY' ? '你的身份/定位 *' : '你的身份/定位（可选）' }}</label>
+            <el-input v-model="personaForm.identity" maxlength="120" show-word-limit placeholder="例如：巷中被救的异世界少年" />
+          </div>
+          <div class="rp-option">
+            <label>与角色关系</label>
+            <el-input v-model="personaForm.relationship" maxlength="120" show-word-limit placeholder="例如：刚被救下的陌生人" />
+          </div>
+          <div class="rp-option">
+            <label>外貌/补充</label>
+            <el-input v-model="personaForm.appearance" maxlength="300" show-word-limit placeholder="可选" />
+          </div>
+          <div class="rp-option rp-option-wide">
+            <label>身份背景</label>
+            <el-input v-model="personaForm.background" type="textarea" :rows="2" maxlength="600" show-word-limit placeholder="补充你在这场戏里的来历、处境等" />
+          </div>
+        </div>
       </div>
 
       <div v-if="saveWarnings.length" class="rp-warnings rp-mt">
@@ -614,6 +615,10 @@ async function saveDraft(startSession: boolean) {
   }
   saving.value = true
   try {
+    const hasPersonaInput = [
+      personaForm.name, personaForm.identity, personaForm.relationship,
+      personaForm.background, personaForm.appearance,
+    ].some(item => item.trim())
     const saved = await roleplayApi.saveWorkspace(importTask.value.id, {
       card: { ...form, tags: [...(form.tags || [])] },
       lorebookEntries,
@@ -621,7 +626,8 @@ async function saveDraft(startSession: boolean) {
       startSession,
       autoKb: autoKb.value,
       conversationMode: conversationMode.value,
-      userPersona: startSession && conversationMode.value === 'STORY'
+      userPersona: startSession
+        && (conversationMode.value === 'STORY' || hasPersonaInput)
         ? {
             name: personaForm.name.trim(),
             identity: personaForm.identity.trim(),

@@ -58,14 +58,9 @@
           <label>人设</label>
           <p>{{ detail?.card.description }}</p>
         </div>
-        <div v-if="!isCompanion && detail?.session.userPersona" class="rp-aside-block">
-          <label>你的身份</label>
-          <p>
-            {{ detail.session.userPersona.name }} · {{ detail.session.userPersona.identity }}
-            <template v-if="detail.session.userPersona.relationship">
-              （{{ detail.session.userPersona.relationship }}）
-            </template>
-          </p>
+        <div v-if="personaSummary" class="rp-aside-block">
+          <label>你的人设</label>
+          <p>{{ personaSummary }}</p>
         </div>
         <div v-if="isCompanion" class="rp-aside-block">
           <label>模式</label>
@@ -277,6 +272,20 @@ const isCompanion = computed(() => detail.value?.session.conversationMode === 'C
 const canSend = computed(() =>
   !isStreaming.value && (!!inputText.value.trim() || !!supplementText.value.trim()),
 )
+const personaSummary = computed(() => {
+  const persona = detail.value?.session.userPersona
+  if (!persona) return ''
+  const parts: string[] = []
+  const head = [persona.name, persona.identity].filter(Boolean).join(' · ')
+  if (head) {
+    parts.push(persona.relationship ? `${head}（${persona.relationship}）` : head)
+  } else if (persona.relationship) {
+    parts.push(`关系：${persona.relationship}`)
+  }
+  if (persona.background) parts.push(persona.background)
+  if (persona.appearance) parts.push(persona.appearance)
+  return parts.join('\n')
+})
 /** 会话已结束（手动结束或角色主动结束）→ 只读历史、锁定输入 */
 const isLocked = computed(() => detail.value?.session.status === 'ENDED' || ended.value)
 const endedByCharacter = computed(() => detail.value?.session.endedBy === 'CHARACTER' || !!endInfo.value)
@@ -483,13 +492,14 @@ async function refreshSessionDetail() {
 async function newConversation() {
   const session = detail.value?.session
   if (!session) return
-  if (!isCompanion.value) {
-    const persona = session.userPersona
+  const persona = session.userPersona
+  // 陪伴模式未填人设时按原行为直接新开；填了人设（或剧情模式）回角色页预填后修改再开
+  if (!isCompanion.value || persona) {
     router.push({
       name: 'app-roleplay-character',
       params: { characterId: session.characterId },
       query: {
-        start: 'STORY',
+        start: isCompanion.value ? 'COMPANION' : 'STORY',
         name: persona?.name || '',
         identity: persona?.identity || '',
         relationship: persona?.relationship || '',

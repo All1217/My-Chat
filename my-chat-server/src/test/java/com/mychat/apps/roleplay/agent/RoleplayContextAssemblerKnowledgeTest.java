@@ -249,6 +249,32 @@ class RoleplayContextAssemblerKnowledgeTest {
         verify(growthArchiveService).latestForPrompt("c1", "STORY");
     }
 
+    /** 自由陪伴可选人设：填了人设就注入 system.user_persona 并替换 {{user}}，但仍不注入场景。 */
+    @Test
+    void shouldInjectOptionalPersonaInCompanionMode() {
+        RoleplaySession companion = session("ALL");
+        companion.setConversationMode(RoleplayConversationMode.COMPANION);
+        companion.setCardSnapshot("""
+                {"spec":"mychat_card_v1","data":{"name":"林小满","description":"高二学生。",
+                "personality":"嘴硬心软","scenario":"不该注入的舞台场景",
+                "mes_example":"{{user}}：你好。\\n{{char}}：嗯。"}}
+                """);
+        when(sessionService.require("s1")).thenReturn(companion);
+        when(sessionService.conversationMode(companion)).thenReturn(RoleplayConversationMode.COMPANION);
+        when(sessionService.userPersona(companion)).thenReturn(
+                new RoleplayUserPersona("阿明", null, null, "住在附近", null));
+
+        MainChatContextAssembler.Assembly assembly = assembler.assemble(turn("今天有点累"));
+
+        assertThat(assembly.renderedPrompt())
+                .contains("【system.companion】")
+                .contains("【system.user_persona】")
+                .contains("阿明")
+                .contains("住在附近")
+                .doesNotContain("不该注入的舞台场景")
+                .doesNotContain("{{user}}");
+    }
+
     /** 世界书条目。 */
     private RoleplayLorebookEntryVO lore(String id, List<String> keys, String content, String position) {
         return new RoleplayLorebookEntryVO(id, "c1", keys, content, 100, position, true, null, null);

@@ -137,8 +137,7 @@ public class RoleplayContextAssembler implements TurnContextAssembler {
         String characterName = text(data, "name", "角色");
         String mode = RoleplayConversationMode.normalizeOrDefault(
                 sessionService.conversationMode(session));
-        RoleplayUserPersona persona = RoleplayConversationMode.STORY.equals(mode)
-                ? sessionService.userPersona(session) : null;
+        RoleplayUserPersona persona = sessionService.userPersona(session);
         String userName = persona != null && StringUtils.hasText(persona.name()) ? persona.name() : "你";
         AgentRunContext runContext = new AgentRunContext(
                 "rp-" + UUID.nameUUIDFromBytes(turn.getTurnId().getBytes(StandardCharsets.UTF_8)),
@@ -171,6 +170,10 @@ public class RoleplayContextAssembler implements TurnContextAssembler {
         } else {
             add(blocks, "system.companion", ContextBlock.Role.SYSTEM, 99, 1_200,
                     COMPANION_INSTRUCTION, ContextBlock.Source.READ_ONLY);
+            if (persona != null) {
+                add(blocks, "system.user_persona", ContextBlock.Role.SYSTEM, 98, 2_000,
+                        renderUserPersona(persona), ContextBlock.Source.READ_ONLY);
+            }
         }
         add(blocks, "system.ending", ContextBlock.Role.SYSTEM, 98, 900,
                 ENDING_OPTION, ContextBlock.Source.READ_ONLY);
@@ -311,7 +314,7 @@ public class RoleplayContextAssembler implements TurnContextAssembler {
         return text.toString();
     }
 
-    /** 剧情模式的用户身份段；只描述用户扮演谁，不替用户说话。 */
+    /** 用户人设段（剧情/陪伴通用）；只描述用户是谁，不替用户说话。 */
     private String renderUserPersona(RoleplayUserPersona persona) {
         if (persona == null) {
             return "";

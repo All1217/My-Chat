@@ -9,10 +9,13 @@ ALTER TABLE paper_order
     ADD COLUMN IF NOT EXISTS trade_date DATE;
 ALTER TABLE paper_order
     ADD COLUMN IF NOT EXISTS filled_qty INTEGER;
+ALTER TABLE paper_order
+    ADD COLUMN IF NOT EXISTS reference_price NUMERIC(18, 4);
 
 COMMENT ON COLUMN paper_order.earliest_trade_date IS '允许成交的最早交易日（开盘前为当天，盘中/盘后为下一交易日）';
 COMMENT ON COLUMN paper_order.trade_date IS '实际成交交易日';
 COMMENT ON COLUMN paper_order.filled_qty IS '实际成交数量（成交量占比可能缩量）';
+COMMENT ON COLUMN paper_order.reference_price IS '下单时的参考价，用于结算时价格笼子校验';
 
 UPDATE paper_order
 SET filled_qty = qty,

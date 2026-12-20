@@ -78,6 +78,10 @@ public class PaperOrder {
     @TableField("filled_qty")
     private Integer filledQty;
 
+    /** 下单参考价，用于结算价格笼子。 */
+    @TableField("reference_price")
+    private java.math.BigDecimal referencePrice;
+
     @TableField("status")
     private String status;
 

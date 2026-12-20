@@ -285,6 +285,7 @@ public class PaperTradeService {
         pending.setSource(source);
         pending.setDecisionId(request.getDecisionId());
         pending.setIdempotencyKey(idemKey);
+        pending.setReferencePrice(request.getReferencePrice());
         pending.setExitReason(resolveExit(request, source));
         pending.setEarliestTradeDate(targetTradeDate(resolved, LocalDateTime.now(CN_ZONE)));
         pending.setStatus(PaperOrder.STATUS_PENDING);
@@ -529,7 +530,7 @@ public class PaperTradeService {
     }
 
     /** 止损累加连亏并可能暂停开仓；其他卖出把连亏清零。 */
-    private void updateLossStreak(PaperAccount account, String exitReason) {
+    void updateLossStreak(PaperAccount account, String exitReason, LocalDate tradeDate) {
         if (PaperOrder.EXIT_STOP_LOSS.equals(exitReason)) {
             int streak = (account.getLossStreak() == null ? 0 : account.getLossStreak()) + 1;
             account.setLossStreak(streak);
@@ -539,7 +540,7 @@ public class PaperTradeService {
             if (streak >= limit) {
                 int days = risk.getBuyPauseDays() == null || risk.getBuyPauseDays() < 0
                         ? 2 : risk.getBuyPauseDays();
-                account.setBuyPauseUntil(PaperTradeCalendar.plusWeekdays(LocalDate.now(CN_ZONE), days));
+                account.setBuyPauseUntil(PaperTradeCalendar.plusWeekdays(tradeDate, days));
             }
         } else {
             account.setLossStreak(0);
@@ -591,7 +592,7 @@ public class PaperTradeService {
         return dd.doubleValue() >= threshold;
     }
 
-    private void applyBuy(PaperAccount account, ResolvedSymbol resolved, PaperPosition pos, int qty,
+    void applyBuy(PaperAccount account, ResolvedSymbol resolved, PaperPosition pos, int qty,
                           BigDecimal price, BigDecimal notional, BigDecimal fee) {
         account.setCash(account.getCash().subtract(notional).subtract(fee)
                 .setScale(4, RoundingMode.HALF_UP));
@@ -610,7 +611,8 @@ public class PaperTradeService {
             pos.setLockedQty(qty);
             pos.setLockedBuyDate(today);
             pos.setAvailableQty(0);
-            pos.setAvgCost(price);
+            pos.setAvgCost(price.add(fee.divide(BigDecimal.valueOf(qty), 6, RoundingMode.HALF_UP))
+                    .setScale(4, RoundingMode.HALF_UP));
             pos.setOpenedAt(now);
             pos.setTakeProfitPct(policy.takeProfitPct());
             pos.setStopLossPct(policy.stopLossPct());
@@ -620,7 +622,7 @@ public class PaperTradeService {
         }
         BigDecimal oldCost = pos.getAvgCost().multiply(BigDecimal.valueOf(pos.getQty()));
         int newQty = pos.getQty() + qty;
-        BigDecimal avg = oldCost.add(notional)
+        BigDecimal avg = oldCost.add(notional).add(fee)
                 .divide(BigDecimal.valueOf(newQty), 4, RoundingMode.HALF_UP);
         // 当日新买数量全部锁定；此前日期的旧仓保持可卖
         int newLocked = today.equals(pos.getLockedBuyDate())
@@ -637,8 +639,8 @@ public class PaperTradeService {
         positionMapper.updateById(pos);
     }
 
-    private void applySell(PaperAccount account, PaperPosition pos, int qty,
-                           BigDecimal notional, BigDecimal fee) {
+    void applySell(PaperAccount account, PaperPosition pos, int qty,
+                   BigDecimal notional, BigDecimal fee, LocalDate tradeDate) {
         account.setCash(account.getCash().add(notional).subtract(fee)
                 .setScale(4, RoundingMode.HALF_UP));
         accountMapper.updateById(account);
@@ -646,7 +648,7 @@ public class PaperTradeService {
         if (left == 0) {
             positionMapper.deleteById(pos.getId());
         } else {
-            LocalDate today = LocalDate.now(CN_ZONE);
+            LocalDate today = tradeDate;
             pos.setQty(left);
             // 昨仓锁定已过期时清掉；当日锁定保持不动
             if (pos.getLockedBuyDate() != null && pos.getLockedBuyDate().isBefore(today)) {
@@ -657,11 +659,11 @@ public class PaperTradeService {
             positionMapper.updateById(pos);
         }
         PaperRiskPolicy.ExitPolicy policy = riskPolicy.policyFor(pos.getSymbol(), null);
-        writeCooldown(account.getId(), pos.getSymbol(), policy.cooldownDays());
+        writeCooldown(account.getId(), pos.getSymbol(), policy.cooldownDays(), tradeDate);
     }
 
-    private void writeCooldown(String accountId, String symbol, int days) {
-        LocalDate until = LocalDate.now(CN_ZONE).plusDays(Math.max(0, days));
+    private void writeCooldown(String accountId, String symbol, int days, LocalDate tradeDate) {
+        LocalDate until = tradeDate.plusDays(Math.max(0, days));
         PaperCooldown existing = cooldownMapper.selectOne(new LambdaQueryWrapper<PaperCooldown>()
                 .eq(PaperCooldown::getAccountId, accountId)
                 .eq(PaperCooldown::getSymbol, symbol)
@@ -680,11 +682,11 @@ public class PaperTradeService {
         }
     }
 
-    private boolean isInCooldown(String accountId, String symbol) {
+    boolean isInCooldown(String accountId, String symbol, LocalDate onDate) {
         PaperCooldown row = cooldownMapper.selectOne(new LambdaQueryWrapper<PaperCooldown>()
                 .eq(PaperCooldown::getAccountId, accountId)
                 .eq(PaperCooldown::getSymbol, symbol)
-                .ge(PaperCooldown::getUntilDate, LocalDate.now(CN_ZONE))
+                .ge(PaperCooldown::getUntilDate, onDate)
                 .last("LIMIT 1"));
         return row != null;
     }

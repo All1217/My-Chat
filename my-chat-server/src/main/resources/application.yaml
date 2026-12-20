@@ -160,6 +160,7 @@ app:
     spread-bps: 2
     max-volume-participation-pct: 0.01
     transfer-fee-rate: 0.00001
+    replay-enabled: true
     auto-execute: true
     review-confidence-threshold: 0.55
     max-positions: 2

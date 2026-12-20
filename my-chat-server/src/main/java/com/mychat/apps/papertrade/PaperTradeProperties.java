@@ -128,4 +128,7 @@ public class PaperTradeProperties {
 
     /** 交易员 Agent 重试退避毫秒。 */
     private long aiRetryBackoffMs = 2000L;
+
+    /** 历史回放沙箱开关；关闭时拒绝提交新回放。 */
+    private boolean replayEnabled = true;
 }

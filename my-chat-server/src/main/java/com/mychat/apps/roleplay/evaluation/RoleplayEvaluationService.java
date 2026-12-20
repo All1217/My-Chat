@@ -13,6 +13,9 @@ import com.mychat.apps.roleplay.event.RoleplayEventService;
 import com.mychat.apps.roleplay.mapper.RoleplayEvaluationDimensionMapper;
 import com.mychat.apps.roleplay.mapper.RoleplayEvaluationMapper;
 import com.mychat.apps.roleplay.session.RoleplaySessionService;
+import com.mychat.apps.roleplay.session.RoleplayConversationMode;
+import com.mychat.apps.roleplay.entity.dto.RoleplayUserPersona;
+import com.mychat.apps.roleplay.entity.po.RoleplaySession;
 import com.mychat.agent.runtime.StructuredOutputRepairService;
 import com.mychat.job.AsyncJobService;
 import com.mychat.vo.AsyncJobVO;
@@ -488,14 +491,34 @@ public class RoleplayEvaluationService {
                 不得改写、不得编造；先抄证据，再给分。
                 knowledge_grounding 判断角色是否用对设定、是否编造或越界；其 evidence 只能引用
                 【本会话检索到的设定】中出现的 chunkId / lore:条目ID，没有就留空，不得编造。
+                若【会话模式】为自由陪伴（COMPANION），不要求推进固定剧情或场景任务，communication_effect
+                按是否接住用户话题、回应情绪、延续自然对话来评分；不得因没有剧情推进而扣分。
                 """ + "\n" + RoleplayRubric.promptSection();
     }
 
     /** 用户提示：卡快照 + 编号 transcript + 本会话检索设定 + schema。 */
     private String userPrompt(String sessionId, List<RoleplayMessageVO> transcript,
                               List<KnowledgeRef> refs) {
-        StringBuilder text = new StringBuilder("【角色卡】\n");
-        text.append(cardText(sessionId)).append("\n\n【会话记录】\n");
+        RoleplaySession session = sessionService.require(sessionId);
+        String mode = RoleplayConversationMode.normalizeOrDefault(
+                sessionService.conversationMode(session));
+        StringBuilder text = new StringBuilder("【会话模式】\n")
+                .append(RoleplayConversationMode.COMPANION.equals(mode)
+                        ? "自由陪伴（COMPANION，无固定剧情/无强制开场）\n\n"
+                        : "剧情演绎（STORY）\n\n");
+        if (RoleplayConversationMode.STORY.equals(mode)) {
+            RoleplayUserPersona persona = sessionService.userPersona(session);
+            if (persona != null) {
+                text.append("【用户身份】\n");
+                append(text, "称呼", persona.name());
+                append(text, "身份", persona.identity());
+                append(text, "关系", persona.relationship());
+                append(text, "背景", persona.background());
+                text.append('\n');
+            }
+        }
+        text.append("【角色卡】\n");
+        text.append(cardText(sessionId, mode)).append("\n\n【会话记录】\n");
         // 只取最近 40 条，避免长会话把评估上下文撑爆；messageIndex 保留原始序号，证据仍可回查
         List<RoleplayMessageVO> window = transcript.size() > 40
                 ? transcript.subList(transcript.size() - 40, transcript.size()) : transcript;
@@ -531,7 +554,7 @@ public class RoleplayEvaluationService {
     }
 
     /** 从会话快照取人设字段，避免评估被后续改卡污染。 */
-    private String cardText(String sessionId) {
+    private String cardText(String sessionId, String mode) {
         try {
             JsonNode root = objectMapper.readTree(sessionService.cardSnapshot(sessionId));
             JsonNode data = root.has("data") ? root.path("data") : root;
@@ -539,7 +562,9 @@ public class RoleplayEvaluationService {
             append(text, "姓名", data.path("name").asText(""));
             append(text, "人设", data.path("description").asText(""));
             append(text, "性格", data.path("personality").asText(""));
-            append(text, "场景", data.path("scenario").asText(""));
+            if (!RoleplayConversationMode.COMPANION.equals(mode)) {
+                append(text, "场景", data.path("scenario").asText(""));
+            }
             append(text, "系统指令", data.path("system_prompt").asText(""));
             return text.toString();
         } catch (Exception exception) {

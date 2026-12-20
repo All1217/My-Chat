@@ -10,6 +10,7 @@ import com.mychat.agent.context.ContextBudgetPolicy;
 import com.mychat.agent.context.ContextBundle;
 import com.mychat.apps.roleplay.arc.RoleplayArcRules;
 import com.mychat.apps.roleplay.entity.po.RoleplaySession;
+import com.mychat.apps.roleplay.entity.dto.RoleplayUserPersona;
 import com.mychat.apps.roleplay.entity.vo.RoleplayLorebookEntryVO;
 import com.mychat.apps.roleplay.event.RoleplayEventService;
 import com.mychat.apps.roleplay.knowledge.RoleplayKnowledgeResult;
@@ -17,6 +18,7 @@ import com.mychat.apps.roleplay.knowledge.RoleplayKnowledgeService;
 import com.mychat.apps.roleplay.lorebook.RoleplayLorebookMatchResult;
 import com.mychat.apps.roleplay.lorebook.RoleplayLorebookMatcher;
 import com.mychat.apps.roleplay.session.RoleplaySessionService;
+import com.mychat.apps.roleplay.session.RoleplayConversationMode;
 import com.mychat.common.ChatStreamEvent;
 import com.mychat.service.agent.context.MainChatContextAssembler;
 import com.mychat.service.agent.pipeline.ChatTurnContext;
@@ -58,6 +60,24 @@ public class RoleplayContextAssembler implements TurnContextAssembler {
             若被问到本轮资料未提及的内容，必须以角色身份表示不知道、没听说过或无法确认，不要猜测、不要编造。
             """;
 
+    /** 自由陪伴模式知识边界：作品设定仍按资料，但日常陪伴话题可自然交流。 */
+    static final String KNOWLEDGE_BOUNDARY_COMPANION = """
+            【知识边界｜必须遵守】
+            涉及作品设定、人物关系与已发生剧情时，只依据本轮提供的角色卡、世界书与知识库资料陈述，
+            不得使用对该作品的既有记忆补充未提供的后续剧情或设定；
+            日常陪伴交流可自然回应用户的生活话题与情绪；若被问到资料未提及的作品设定，
+            以角色身份表示不知道、没听说过或无法确认，不要猜测、不要编造。
+            """;
+
+    /** 自由陪伴模式行为约束：自然聊天、允许少量动作描写、不推固定剧情、不替用户说话。 */
+    static final String COMPANION_INSTRUCTION = """
+            【自由陪伴模式｜必须遵守】
+            这是一段自然、持续的陪伴聊天，不是固定剧本：不要强行推进剧情，也不要把角色卡中的「场景」当成必须完成的任务。
+            优先接住用户当下的话题和情绪，以真实角色的口吻回应；允许动作与少量动作/神态描写（简短自然即可），
+            不要写大段舞台旁白，不要跳出角色解释规则。
+            不要替用户说话、行动或做决定，不要虚构用户未提供的经历；保持角色人格、说话节奏与边界稳定。
+            """;
+
     private final ContextAssembler assembler;
     private final RoleplaySessionService sessionService;
     private final RoleplayKnowledgeService knowledgeService;
@@ -92,6 +112,11 @@ public class RoleplayContextAssembler implements TurnContextAssembler {
         RoleplaySession session = sessionService.require(turn.getChatId());
         JsonNode data = cardData(session.getCardSnapshot());
         String characterName = text(data, "name", "角色");
+        String mode = RoleplayConversationMode.normalizeOrDefault(
+                sessionService.conversationMode(session));
+        RoleplayUserPersona persona = RoleplayConversationMode.STORY.equals(mode)
+                ? sessionService.userPersona(session) : null;
+        String userName = persona != null && StringUtils.hasText(persona.name()) ? persona.name() : "你";
         AgentRunContext runContext = new AgentRunContext(
                 "rp-" + UUID.nameUUIDFromBytes(turn.getTurnId().getBytes(StandardCharsets.UTF_8)),
                 AgentScenarioId.ROLEPLAY,
@@ -116,13 +141,23 @@ public class RoleplayContextAssembler implements TurnContextAssembler {
                     renderLore(lore.before()), ContextBlock.Source.DERIVED);
         }
         add(blocks, "system.role", ContextBlock.Role.SYSTEM, 100, 8_000,
-                macros(roleText(characterName, data), characterName), ContextBlock.Source.READ_ONLY);
+                macros(roleText(characterName, data, mode), characterName, userName), ContextBlock.Source.READ_ONLY);
+        if (RoleplayConversationMode.STORY.equals(mode)) {
+            add(blocks, "system.user_persona", ContextBlock.Role.SYSTEM, 99, 2_000,
+                    renderUserPersona(persona), ContextBlock.Source.READ_ONLY);
+        } else {
+            add(blocks, "system.companion", ContextBlock.Role.SYSTEM, 99, 1_200,
+                    COMPANION_INSTRUCTION, ContextBlock.Source.READ_ONLY);
+        }
         add(blocks, "system.safety", ContextBlock.Role.SYSTEM, 100, 1_500,
                 SAFETY, ContextBlock.Source.READ_ONLY);
         add(blocks, "system.knowledge_boundary", ContextBlock.Role.SYSTEM, 100, 700,
-                KNOWLEDGE_BOUNDARY, ContextBlock.Source.READ_ONLY);
+                RoleplayConversationMode.COMPANION.equals(mode)
+                        ? KNOWLEDGE_BOUNDARY_COMPANION : KNOWLEDGE_BOUNDARY,
+                ContextBlock.Source.READ_ONLY);
         add(blocks, "system.examples", ContextBlock.Role.SYSTEM, 90, 4_000,
-                macros(data.path("mes_example").asText(""), characterName), ContextBlock.Source.READ_ONLY);
+                macros(data.path("mes_example").asText(""), characterName, userName),
+                ContextBlock.Source.READ_ONLY);
         if (!lore.after().isEmpty()) {
             add(blocks, "world.lore.after", ContextBlock.Role.SYSTEM, 89, 3_000,
                     renderLore(lore.after()), ContextBlock.Source.DERIVED);
@@ -192,16 +227,35 @@ public class RoleplayContextAssembler implements TurnContextAssembler {
         }
     }
 
-    /** 人设、性格、场景、角色系统指令合成系统角色段。 */
-    private String roleText(String name, JsonNode data) {
+    /** 人设、性格、场景、角色系统指令合成系统角色段；陪伴模式不注入场景。 */
+    private String roleText(String name, JsonNode data, String mode) {
         StringBuilder text = new StringBuilder();
         text.append("你正在扮演「").append(name).append("」。\n");
         append(text, "人设", data.path("description").asText(""));
         append(text, "性格", data.path("personality").asText(""));
-        append(text, "场景", data.path("scenario").asText(""));
+        if (!RoleplayConversationMode.COMPANION.equals(mode)) {
+            append(text, "场景", data.path("scenario").asText(""));
+        }
         append(text, "角色系统指令", data.path("system_prompt").asText(""));
         text.append("只输出角色言行与必要的动作描写，不解释规则，不跳出角色。");
         return text.toString();
+    }
+
+    /** 剧情模式的用户身份段；只描述用户扮演谁，不替用户说话。 */
+    private String renderUserPersona(RoleplayUserPersona persona) {
+        if (persona == null) {
+            return "";
+        }
+        StringBuilder text = new StringBuilder("""
+                【你的身份｜这是用户在当前场景中扮演的角色，不是角色卡事实】
+                """);
+        append(text, "称呼", persona.name());
+        append(text, "身份/定位", persona.identity());
+        append(text, "与角色关系", persona.relationship());
+        append(text, "背景", persona.background());
+        append(text, "外貌/补充", persona.appearance());
+        text.append("只把它当作“用户是谁”的上下文；不要替用户说话或行动，不要让角色凭空知道用户尚未透露的信息。");
+        return text.toString().trim();
     }
 
     /** 拼字段。 */
@@ -211,11 +265,11 @@ public class RoleplayContextAssembler implements TurnContextAssembler {
         }
     }
 
-    /** 替换角色卡宏，避免模型看到 {{char}} / {{user}} 字面量。 */
-    private String macros(String text, String characterName) {
+    /** 替换角色卡宏，避免模型看到 {{char}} / {{user}} 字面量；剧情模式 {{user}} 转为用户身份称呼。 */
+    private String macros(String text, String characterName, String userName) {
         return text == null ? "" : text
                 .replace("{{char}}", characterName)
-                .replace("{{user}}", "你");
+                .replace("{{user}}", StringUtils.hasText(userName) ? userName : "你");
     }
 
     /** 把保留块按声明顺序渲染为模型输入。 */

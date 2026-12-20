@@ -248,6 +248,56 @@
         <div class="rp-hint">生成结果基于抽样/抽取，建议核对；知识库会自动建为 1 个库（内含各篇章文档），检索时按当前篇章过滤。</div>
       </section>
 
+      <div class="rp-arc-box rp-start-settings">
+        <div class="rp-sub-title">开聊设置</div>
+        <div class="rp-mode-cards">
+          <button
+            type="button"
+            class="rp-mode-card"
+            :class="{ active: conversationMode === 'STORY' }"
+            @click="conversationMode = 'STORY'"
+          >
+            <b>剧情演绎</b>
+            <span>按初始场景与开场白开场；你需要填写自己的身份（必填称呼和身份）。</span>
+          </button>
+          <button
+            type="button"
+            class="rp-mode-card"
+            :class="{ active: conversationMode === 'COMPANION' }"
+            @click="conversationMode = 'COMPANION'"
+          >
+            <b>自由陪伴</b>
+            <span>无开场白、不需要身份，由你先开口；角色按人设自然回应，可少量动作描写。</span>
+          </button>
+        </div>
+        <template v-if="conversationMode === 'STORY'">
+          <div class="rp-hint rp-mt">剧情演绎需要指定你的身份（称呼、身份必填）；一键生成未填身份时会默认使用自由陪伴。</div>
+          <div class="rp-option-grid rp-mt">
+            <div class="rp-option">
+              <label>你的称呼 *</label>
+              <el-input v-model="personaForm.name" maxlength="40" show-word-limit placeholder="例如：小林" />
+            </div>
+            <div class="rp-option">
+              <label>你的身份/定位 *</label>
+              <el-input v-model="personaForm.identity" maxlength="120" show-word-limit placeholder="例如：巷中被救的异世界少年" />
+            </div>
+            <div class="rp-option">
+              <label>与角色关系</label>
+              <el-input v-model="personaForm.relationship" maxlength="120" show-word-limit placeholder="例如：刚被救下的陌生人" />
+            </div>
+            <div class="rp-option">
+              <label>外貌/补充</label>
+              <el-input v-model="personaForm.appearance" maxlength="300" show-word-limit placeholder="可选" />
+            </div>
+            <div class="rp-option rp-option-wide">
+              <label>身份背景</label>
+              <el-input v-model="personaForm.background" type="textarea" :rows="2" maxlength="600" show-word-limit placeholder="补充你在这场戏里的来历、处境等" />
+            </div>
+          </div>
+        </template>
+        <div v-else class="rp-hint rp-mt">自由陪伴模式严格无开场白：进入会话后由你先开口，角色按人设自然陪伴，不强行推进固定剧情。</div>
+      </div>
+
       <div v-if="saveWarnings.length" class="rp-warnings rp-mt">
         <el-alert v-for="(w, i) in saveWarnings" :key="i" type="warning" :closable="false" :title="w" show-icon />
       </div>
@@ -272,6 +322,7 @@ import RoleplayCardForm from '@/apps/roleplay/components/RoleplayCardForm.vue'
 import { roleplayApi } from '@/apps/roleplay/api'
 import type {
   RoleplayCardRequest,
+  RoleplayConversationMode,
   RoleplayLorebookEntryRequest,
   RoleplayWorkspaceArc,
   RoleplayWorkspaceImport,
@@ -317,6 +368,14 @@ const form = reactive<RoleplayCardRequest>(emptyCard())
 const entries = ref<EntryDraft[]>([])
 const arcs = ref<RoleplayWorkspaceArc[]>([])
 const initialArc = ref('')
+const conversationMode = ref<RoleplayConversationMode>('COMPANION')
+const personaForm = reactive({
+  name: '',
+  identity: '',
+  relationship: '',
+  background: '',
+  appearance: '',
+})
 const selfCheck = ref<RoleplayWorkspacePayload['selfCheck'] | null>(null)
 let timer: number | null = null
 let elapsedTimer: number | null = null
@@ -522,6 +581,12 @@ async function saveDraft(startSession: boolean) {
     if (startSession) autoSaving = false
     return
   }
+  if (startSession && conversationMode.value === 'STORY'
+      && (!personaForm.name.trim() || !personaForm.identity.trim())) {
+    ElMessage.warning('剧情演绎模式需要填写你的称呼和身份')
+    if (startSession) autoSaving = false
+    return
+  }
   const lorebookEntries: RoleplayLorebookEntryRequest[] = []
   for (let i = 0; i < entries.value.length; i++) {
     const entry = entries.value[i]
@@ -555,6 +620,16 @@ async function saveDraft(startSession: boolean) {
       initialArc: initialArc.value,
       startSession,
       autoKb: autoKb.value,
+      conversationMode: conversationMode.value,
+      userPersona: startSession && conversationMode.value === 'STORY'
+        ? {
+            name: personaForm.name.trim(),
+            identity: personaForm.identity.trim(),
+            relationship: personaForm.relationship.trim() || undefined,
+            background: personaForm.background.trim() || undefined,
+            appearance: personaForm.appearance.trim() || undefined,
+          }
+        : null,
     })
     saveWarnings.value = [...(saved.warnings || []), ...(saved.kbWarnings || [])]
     if (saved.kbWarnings?.length) {
@@ -587,6 +662,12 @@ function resetToSelect() {
   elapsedSeconds.value = 0
   entries.value = []
   arcs.value = []
+  conversationMode.value = 'COMPANION'
+  personaForm.name = ''
+  personaForm.identity = ''
+  personaForm.relationship = ''
+  personaForm.background = ''
+  personaForm.appearance = ''
   selfCheck.value = null
   saveWarnings.value = []
   Object.assign(form, emptyCard())
@@ -1124,5 +1205,44 @@ onMounted(() => {
   .rp-path-row {
     flex-wrap: wrap;
   }
+}
+
+.rp-mode-cards {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.rp-mode-card {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 12px;
+  text-align: left;
+  background: #faf8ff;
+  border: 1px solid #e6dcf7;
+  border-radius: 10px;
+  cursor: pointer;
+
+  b {
+    font-size: 13px;
+    color: #3d2a6c;
+  }
+
+  span {
+    font-size: 12px;
+    line-height: 1.5;
+    color: #7d7590;
+  }
+
+  &.active {
+    border-color: #8a4fff;
+    background: #f3ecff;
+    box-shadow: 0 0 0 2px rgba(138, 79, 255, 0.12);
+  }
+}
+
+.rp-option-wide {
+  grid-column: 1 / -1;
 }
 </style>

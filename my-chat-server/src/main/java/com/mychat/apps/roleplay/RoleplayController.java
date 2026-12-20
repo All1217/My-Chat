@@ -7,6 +7,7 @@ import com.mychat.apps.roleplay.entity.dto.RoleplayArcRequest;
 import com.mychat.apps.roleplay.entity.dto.RoleplayCardRequest;
 import com.mychat.apps.roleplay.entity.dto.RoleplayKnowledgeBindingRequest;
 import com.mychat.apps.roleplay.entity.dto.RoleplayLorebookEntryRequest;
+import com.mychat.apps.roleplay.entity.dto.RoleplaySessionStartRequest;
 import com.mychat.apps.roleplay.entity.vo.RoleplayCardVO;
 import com.mychat.apps.roleplay.entity.vo.RoleplayCharacterArcVO;
 import com.mychat.apps.roleplay.entity.vo.RoleplayCreationDraftVO;
@@ -140,8 +141,10 @@ public class RoleplayController {
 
     /** 为角色开新会话。 */
     @PostMapping("/characters/{id}/sessions")
-    public Result<RoleplaySessionDetailVO> start(@PathVariable String id) {
-        return Result.ok(sessionService.start(id));
+    public Result<RoleplaySessionDetailVO> start(
+            @PathVariable String id,
+            @RequestBody(required = false) RoleplaySessionStartRequest request) {
+        return Result.ok(sessionService.start(id, request));
     }
 
     /** 角色下的历史会话。 */

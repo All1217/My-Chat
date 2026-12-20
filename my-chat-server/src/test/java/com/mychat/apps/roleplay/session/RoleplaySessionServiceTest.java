@@ -2,6 +2,8 @@ package com.mychat.apps.roleplay.session;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mychat.apps.roleplay.character.RoleplayCharacterService;
+import com.mychat.apps.roleplay.entity.dto.RoleplaySessionStartRequest;
+import com.mychat.apps.roleplay.entity.dto.RoleplayUserPersona;
 import com.mychat.apps.roleplay.entity.po.RoleplayCharacter;
 import com.mychat.apps.roleplay.entity.po.RoleplaySession;
 import com.mychat.apps.roleplay.event.RoleplayEventService;
@@ -16,6 +18,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -26,6 +29,7 @@ class RoleplaySessionServiceTest {
     private RoleplayCharacterService characterService;
     private RoleplayEventService eventService;
     private RoleplaySessionService service;
+    private SessionService memorySessionService;
     private RoleplaySession inserted;
 
     @BeforeEach
@@ -33,8 +37,9 @@ class RoleplaySessionServiceTest {
         mapper = mock(RoleplaySessionMapper.class);
         characterService = mock(RoleplayCharacterService.class);
         eventService = mock(RoleplayEventService.class);
+        memorySessionService = mock(SessionService.class);
         service = new RoleplaySessionService(
-                mapper, characterService, eventService, mock(SessionService.class), new ObjectMapper());
+                mapper, characterService, eventService, memorySessionService, new ObjectMapper());
         when(mapper.insert(any(RoleplaySession.class))).thenAnswer(invocation -> {
             inserted = invocation.getArgument(0);
             return 1;
@@ -60,6 +65,65 @@ class RoleplaySessionServiceTest {
         assertThat(inserted).isNotNull();
         assertThat(inserted.getStoryArc()).isEqualTo("chapter010");
         verify(eventService).record(any(), any(), any(), any());
+    }
+
+    /** 剧情模式必须填写用户身份；缺失时直接拒绝，不落库。 */
+    @Test
+    void shouldRequirePersonaInStoryMode() {
+        RoleplayCharacter character = new RoleplayCharacter();
+        character.setId("c1");
+        character.setName("测试角色");
+        character.setCardJson("{\"data\":{\"name\":\"测试角色\",\"first_mes\":\"开场白\"}}");
+        when(characterService.require("c1")).thenReturn(character);
+
+        assertThatThrownBy(() -> service.start("c1",
+                new RoleplaySessionStartRequest(RoleplayConversationMode.STORY, null)))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("你的身份");
+        verify(mapper, never()).insert(any(RoleplaySession.class));
+    }
+
+    /** 剧情模式：保存身份、写开场白并追加 assistant 开场消息。 */
+    @Test
+    void shouldCreateStorySessionWithPersonaAndOpening() {
+        RoleplayCharacter character = new RoleplayCharacter();
+        character.setId("c1");
+        character.setName("测试角色");
+        character.setCardJson("{\"data\":{\"name\":\"测试角色\",\"first_mes\":\"开场白\"}}");
+        character.setCurrentArc("chapter010");
+        when(characterService.require("c1")).thenReturn(character);
+        when(mapper.selectCount(any())).thenReturn(0L);
+        RoleplayUserPersona persona = new RoleplayUserPersona(
+                " 旅行者 ", " 被救的路人 ", " 陌生人 ", " 刚穿越到王都 ", " 黑短发 ");
+
+        service.start("c1", new RoleplaySessionStartRequest(RoleplayConversationMode.STORY, persona));
+
+        assertThat(inserted.getConversationMode()).isEqualTo(RoleplayConversationMode.STORY);
+        assertThat(inserted.getOpeningMessage()).isEqualTo("开场白");
+        assertThat(inserted.getUserPersona()).contains("旅行者").contains("被救的路人");
+        verify(memorySessionService).findOrCreate(any());
+        verify(memorySessionService).appendMessage(any(), any());
+        verify(eventService).record(any(), any(), any(), any());
+    }
+
+    /** 自由陪伴模式：忽略身份、无开场白、不追加 assistant 开场消息，只初始化空会话记忆。 */
+    @Test
+    void shouldCreateCompanionSessionWithoutOpeningOrAssistantMessage() {
+        RoleplayCharacter character = new RoleplayCharacter();
+        character.setId("c1");
+        character.setName("测试角色");
+        character.setCardJson("{\"data\":{\"name\":\"测试角色\",\"first_mes\":\"不该出现的开场白\"}}");
+        when(characterService.require("c1")).thenReturn(character);
+        when(mapper.selectCount(any())).thenReturn(0L);
+
+        service.start("c1", new RoleplaySessionStartRequest(RoleplayConversationMode.COMPANION,
+                new RoleplayUserPersona("旅行者", "被救的路人", null, null, null)));
+
+        assertThat(inserted.getConversationMode()).isEqualTo(RoleplayConversationMode.COMPANION);
+        assertThat(inserted.getOpeningMessage()).isEmpty();
+        assertThat(inserted.getUserPersona()).isNull();
+        verify(memorySessionService).findOrCreate(any());
+        verify(memorySessionService, never()).appendMessage(any(), any());
     }
 
     /** 会话内可覆盖有效篇章；空值归一 ALL；非法值拒绝。 */

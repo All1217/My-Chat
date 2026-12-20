@@ -5,6 +5,8 @@ import com.mychat.apps.roleplay.arc.RoleplayArcRules;
 import com.mychat.apps.roleplay.character.RoleplayCardValidator;
 import com.mychat.apps.roleplay.character.RoleplayCharacterService;
 import com.mychat.apps.roleplay.entity.dto.RoleplayLorebookEntryRequest;
+import com.mychat.apps.roleplay.entity.dto.RoleplaySessionStartRequest;
+import com.mychat.apps.roleplay.entity.dto.RoleplayUserPersona;
 import com.mychat.apps.roleplay.entity.po.RoleplayWorkspaceImport;
 import com.mychat.apps.roleplay.entity.vo.RoleplayCardVO;
 import com.mychat.apps.roleplay.entity.vo.RoleplaySessionDetailVO;
@@ -14,6 +16,7 @@ import com.mychat.apps.roleplay.safety.GuardVerdict;
 import com.mychat.apps.roleplay.safety.RoleplayCardGuard;
 import com.mychat.apps.roleplay.safety.RoleplayGuardRules;
 import com.mychat.apps.roleplay.session.RoleplaySessionService;
+import com.mychat.apps.roleplay.session.RoleplayConversationMode;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
@@ -73,7 +76,8 @@ public class RoleplayWorkspaceSaveTxService {
             String sessionId = row.getSavedSessionId();
             boolean startSession = request == null || request.startSession() == null || request.startSession();
             if (startSession && !StringUtils.hasText(sessionId)) {
-                RoleplaySessionDetailVO session = sessionService.start(row.getSavedCharacterId());
+                RoleplaySessionDetailVO session = sessionService.start(row.getSavedCharacterId(),
+                        sessionStartRequest(request));
                 sessionId = session == null || session.session() == null ? null : session.session().id();
                 if (!StringUtils.hasText(sessionId)) {
                     throw new IllegalStateException("为已保存角色创建会话失败，请稍后重试");
@@ -161,7 +165,8 @@ public class RoleplayWorkspaceSaveTxService {
         boolean startSession = request.startSession() == null || request.startSession();
         String sessionId = null;
         if (startSession) {
-            RoleplaySessionDetailVO session = sessionService.start(characterId);
+            RoleplaySessionDetailVO session = sessionService.start(characterId,
+                    sessionStartRequest(request));
             sessionId = session == null || session.session() == null ? null : session.session().id();
             if (!StringUtils.hasText(sessionId)) {
                 throw new IllegalStateException("创建会话失败，请稍后在角色详情页重试");
@@ -185,6 +190,22 @@ public class RoleplayWorkspaceSaveTxService {
         } catch (Exception exception) {
             return null;
         }
+    }
+
+    /**
+     * 解析 Workspace 开聊请求：显式模式按模式处理；旧请求未传模式时按是否带身份推断，
+     * 无身份默认自由陪伴（兼容一键生成），有身份视为剧情模式。
+     */
+    private RoleplaySessionStartRequest sessionStartRequest(RoleplayWorkspaceSaveRequest request) {
+        String rawMode = request == null ? null : request.conversationMode();
+        RoleplayUserPersona persona = request == null ? null : request.userPersona();
+        if (StringUtils.hasText(rawMode)) {
+            String mode = RoleplayConversationMode.normalize(rawMode);
+            return new RoleplaySessionStartRequest(mode,
+                    RoleplayConversationMode.STORY.equals(mode) ? persona : null);
+        }
+        String inferred = persona == null ? RoleplayConversationMode.COMPANION : RoleplayConversationMode.STORY;
+        return new RoleplaySessionStartRequest(inferred, persona);
     }
 
     private List<String> cleanKeys(List<String> rawKeys) {

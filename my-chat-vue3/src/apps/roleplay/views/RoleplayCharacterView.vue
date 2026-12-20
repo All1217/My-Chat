@@ -14,7 +14,7 @@
       <div class="rp-character-actions">
         <el-button @click="back">返回角色库</el-button>
         <el-button @click="edit">编辑</el-button>
-        <el-button type="primary" :loading="starting" @click="start">开始新会话</el-button>
+        <el-button type="primary" :loading="starting" @click="openStartDialog">开始新会话</el-button>
       </div>
     </div>
 
@@ -86,6 +86,7 @@
             <div>
               <div class="rp-session-title">{{ session.title }}</div>
               <div class="rp-session-meta">
+                {{ session.conversationMode === 'COMPANION' ? '自由陪伴' : '剧情演绎' }} ·
                 {{ session.turnCount }} 轮 · {{ session.status === 'ACTIVE' ? '进行中' : '已结束' }}
                 <span v-if="session.evaluationId"> · 已评估</span>
               </div>
@@ -97,19 +98,85 @@
         </div>
       </section>
     </div>
+
+    <el-dialog v-model="startDialogVisible" title="开始新会话" width="580px" destroy-on-close>
+      <div class="rp-start-dialog">
+        <div class="rp-mode-cards">
+          <button
+            type="button"
+            class="rp-mode-card"
+            :class="{ active: startMode === 'STORY' }"
+            @click="startMode = 'STORY'"
+          >
+            <b>剧情演绎</b>
+            <span>按角色初始场景与开场白开场；你需要指定自己在这场戏里的身份。</span>
+          </button>
+          <button
+            type="button"
+            class="rp-mode-card"
+            :class="{ active: startMode === 'COMPANION' }"
+            @click="startMode = 'COMPANION'"
+          >
+            <b>自由陪伴</b>
+            <span>无开场白、不需要身份，由你先开口；角色按人设自然回应，可少量动作描写。</span>
+          </button>
+        </div>
+
+        <template v-if="startMode === 'STORY'">
+          <div v-if="card?.scenario" class="rp-story-scenario">
+            <label>初始场景</label>
+            <p>{{ card.scenario }}</p>
+          </div>
+          <el-form label-position="top" class="rp-persona-form">
+            <div class="rp-persona-row">
+              <el-form-item label="你的称呼 *">
+                <el-input v-model="personaForm.name" maxlength="40" show-word-limit placeholder="例如：小林" />
+              </el-form-item>
+              <el-form-item label="你的身份/定位 *">
+                <el-input v-model="personaForm.identity" maxlength="120" show-word-limit placeholder="例如：巷中被救的异世界少年" />
+              </el-form-item>
+            </div>
+            <el-form-item label="与角色关系">
+              <el-input v-model="personaForm.relationship" maxlength="120" show-word-limit placeholder="例如：刚被救下的陌生人" />
+            </el-form-item>
+            <el-form-item label="身份背景">
+              <el-input v-model="personaForm.background" type="textarea" :rows="2" maxlength="600" show-word-limit placeholder="补充你在这场戏里的来历、处境等" />
+            </el-form-item>
+            <el-form-item label="外貌/补充">
+              <el-input v-model="personaForm.appearance" maxlength="300" show-word-limit placeholder="可选：外貌、习惯等" />
+            </el-form-item>
+          </el-form>
+        </template>
+        <el-alert
+          v-else
+          type="info"
+          :closable="false"
+          show-icon
+          title="自由陪伴模式严格无开场白：进入会话后由你先开口，角色会按人设自然陪伴，不强行推进固定剧情。"
+        />
+      </div>
+      <template #footer>
+        <el-button @click="startDialogVisible = false">取消</el-button>
+        <el-button type="primary" :disabled="!canSubmitStart" :loading="starting" @click="submitStart">
+          {{ startMode === 'STORY' ? '开始剧情演绎' : '开始陪伴' }}
+        </el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { roleplayApi } from '@/apps/roleplay/api'
 import type {
   RoleplayCard,
+  RoleplayConversationMode,
   RoleplayKnowledgeBinding,
   RoleplayLorebookEntry,
   RoleplaySession,
+  RoleplaySessionStartRequest,
 } from '@/apps/roleplay/types'
 
 const route = useRoute()
@@ -121,6 +188,19 @@ const lorebook = ref<RoleplayLorebookEntry[]>([])
 const currentArc = ref('ALL')
 const loading = ref(false)
 const starting = ref(false)
+const startDialogVisible = ref(false)
+const startMode = ref<RoleplayConversationMode>('STORY')
+const personaForm = reactive({
+  name: '',
+  identity: '',
+  relationship: '',
+  background: '',
+  appearance: '',
+})
+const canSubmitStart = computed(() =>
+  startMode.value === 'COMPANION'
+  || (!!personaForm.name.trim() && !!personaForm.identity.trim()),
+)
 
 const characterId = () => String(route.params.characterId || '')
 
@@ -152,11 +232,39 @@ async function load() {
   }
 }
 
-/** 开始新会话。 */
-async function start() {
+/** 打开开聊设置：剧情演绎需身份；自由陪伴无身份/无开场白。 */
+function openStartDialog() {
+  startMode.value = 'STORY'
+  personaForm.name = ''
+  personaForm.identity = ''
+  personaForm.relationship = ''
+  personaForm.background = ''
+  personaForm.appearance = ''
+  startDialogVisible.value = true
+}
+
+/** 提交开聊设置并创建会话。 */
+async function submitStart() {
+  if (!canSubmitStart.value) {
+    ElMessage.warning('请填写你的称呼和身份')
+    return
+  }
   starting.value = true
   try {
-    const detail = await roleplayApi.startSession(characterId())
+    const payload: RoleplaySessionStartRequest = startMode.value === 'STORY'
+      ? {
+          conversationMode: 'STORY',
+          userPersona: {
+            name: personaForm.name.trim(),
+            identity: personaForm.identity.trim(),
+            relationship: personaForm.relationship.trim() || undefined,
+            background: personaForm.background.trim() || undefined,
+            appearance: personaForm.appearance.trim() || undefined,
+          },
+        }
+      : { conversationMode: 'COMPANION' }
+    const detail = await roleplayApi.startSession(characterId(), payload)
+    startDialogVisible.value = false
     router.push({ name: 'app-roleplay-session', params: { sessionId: detail.session.id } })
   } catch (error) {
     ElMessage.error((error as Error).message)
@@ -360,6 +468,82 @@ onMounted(load)
 @media (max-width: 860px) {
   .rp-character-body {
     grid-template-columns: 1fr;
+  }
+}
+
+.rp-start-dialog {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.rp-mode-cards {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.rp-mode-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px;
+  text-align: left;
+  background: #faf8ff;
+  border: 1px solid #e6dcf7;
+  border-radius: 10px;
+  cursor: pointer;
+
+  b {
+    font-size: 14px;
+    color: #3d2a6c;
+  }
+
+  span {
+    font-size: 12px;
+    line-height: 1.5;
+    color: #7d7590;
+  }
+
+  &.active {
+    border-color: #8a4fff;
+    background: #f3ecff;
+    box-shadow: 0 0 0 2px rgba(138, 79, 255, 0.12);
+  }
+}
+
+.rp-story-scenario {
+  padding: 10px 12px;
+  background: #faf8ff;
+  border: 1px solid #eee6fa;
+  border-radius: 8px;
+
+  label {
+    display: block;
+    margin-bottom: 4px;
+    font-size: 12px;
+    color: #8a8498;
+  }
+
+  p {
+    margin: 0;
+    max-height: 110px;
+    overflow-y: auto;
+    font-size: 13px;
+    line-height: 1.6;
+    color: #4b4458;
+  }
+}
+
+.rp-persona-form {
+  .rp-persona-row {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 12px;
+  }
+
+  :deep(.el-form-item) {
+    margin-bottom: 12px;
   }
 }
 </style>

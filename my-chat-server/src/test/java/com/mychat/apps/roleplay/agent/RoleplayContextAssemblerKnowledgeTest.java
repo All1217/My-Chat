@@ -5,6 +5,7 @@ import com.mychat.agent.api.AgentScenarioId;
 import com.mychat.agent.context.ContextAssembler;
 import com.mychat.agent.context.DefaultContextAssembler;
 import com.mychat.apps.roleplay.entity.po.RoleplaySession;
+import com.mychat.apps.roleplay.entity.dto.RoleplayUserPersona;
 import com.mychat.apps.roleplay.entity.vo.RoleplayLorebookEntryVO;
 import com.mychat.apps.roleplay.event.RoleplayEventService;
 import com.mychat.apps.roleplay.knowledge.RoleplayKnowledgeResult;
@@ -12,6 +13,7 @@ import com.mychat.apps.roleplay.knowledge.RoleplayKnowledgeService;
 import com.mychat.apps.roleplay.lorebook.RoleplayLorebookMatchResult;
 import com.mychat.apps.roleplay.lorebook.RoleplayLorebookMatcher;
 import com.mychat.apps.roleplay.session.RoleplaySessionService;
+import com.mychat.apps.roleplay.session.RoleplayConversationMode;
 import com.mychat.common.ChatCitation;
 import com.mychat.common.ChatStreamEvent;
 import com.mychat.service.agent.context.MainChatContextAssembler;
@@ -165,6 +167,58 @@ class RoleplayContextAssemblerKnowledgeTest {
                 isNull(), payload.capture());
         assertThat(payload.getValue()).containsEntry("arc", "chapter010");
         assertThat(payload.getValue().toString()).contains("chapter010");
+    }
+
+    /** 剧情模式：注入场景、用户身份，{{user}} 替换为身份称呼，知识边界保持严格。 */
+    @Test
+    void shouldInjectScenarioAndUserPersonaInStoryMode() {
+        RoleplaySession story = session("ALL");
+        story.setConversationMode(RoleplayConversationMode.STORY);
+        story.setCardSnapshot("""
+                {"spec":"mychat_card_v1","data":{"name":"林小满","description":"高二学生。",
+                "personality":"嘴硬心软","scenario":"放学后的教室，窗外下雨。",
+                "first_mes":"你来了。","mes_example":"{{user}}：你好。\\n{{char}}：嗯。"}}
+                """);
+        when(sessionService.require("s1")).thenReturn(story);
+        when(sessionService.conversationMode(story)).thenReturn(RoleplayConversationMode.STORY);
+        when(sessionService.userPersona(story)).thenReturn(
+                new RoleplayUserPersona("小林", "转学生", "同桌", "刚转来这所学校", "短发"));
+
+        MainChatContextAssembler.Assembly assembly = assembler.assemble(turn("你好"));
+
+        assertThat(assembly.renderedPrompt())
+                .contains("【system.user_persona】")
+                .contains("小林")
+                .contains("转学生")
+                .contains("放学后的教室")
+                .contains("【知识边界｜必须遵守】")
+                .contains("预训练知识")
+                .doesNotContain("{{user}}")
+                .doesNotContain("自由陪伴模式");
+    }
+
+    /** 自由陪伴模式：不注入场景/身份/开场白，注入陪伴与少量动作描写约束，知识边界放宽日常话题。 */
+    @Test
+    void shouldBuildCompanionPromptWithoutScenarioOrPersona() {
+        RoleplaySession companion = session("ALL");
+        companion.setConversationMode(RoleplayConversationMode.COMPANION);
+        companion.setCardSnapshot("""
+                {"spec":"mychat_card_v1","data":{"name":"林小满","description":"高二学生。",
+                "personality":"嘴硬心软","scenario":"不该注入的舞台场景","first_mes":"不该有的开场白"}}
+                """);
+        when(sessionService.require("s1")).thenReturn(companion);
+        when(sessionService.conversationMode(companion)).thenReturn(RoleplayConversationMode.COMPANION);
+
+        MainChatContextAssembler.Assembly assembly = assembler.assemble(turn("今天有点累"));
+
+        assertThat(assembly.renderedPrompt())
+                .contains("【system.companion】")
+                .contains("自由陪伴模式")
+                .contains("动作与少量动作/神态描写")
+                .contains("日常陪伴交流")
+                .doesNotContain("不该注入的舞台场景")
+                .doesNotContain("system.user_persona")
+                .doesNotContain("不该有的开场白");
     }
 
     /** 世界书条目。 */

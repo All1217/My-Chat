@@ -53,6 +53,14 @@ public class RoleplaySession {
     @TableField("story_arc")
     private String storyArc;
 
+    /** 会话模式：STORY=剧情演绎；COMPANION=自由陪伴。 */
+    @TableField("conversation_mode")
+    private String conversationMode;
+
+    /** 剧情模式用户身份 JSON；自由陪伴为空。 */
+    @TableField(value = "user_persona", typeHandler = JsonbStringTypeHandler.class)
+    private String userPersona;
+
     @TableField(value = "started_at", fill = FieldFill.INSERT)
     @JsonFormat(pattern = "yyyy-MM-dd HH:mm:ss", timezone = "GMT+8")
     private LocalDateTime startedAt;

@@ -5,6 +5,8 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mychat.apps.roleplay.arc.RoleplayArcRules;
 import com.mychat.apps.roleplay.character.RoleplayCharacterService;
+import com.mychat.apps.roleplay.entity.dto.RoleplaySessionStartRequest;
+import com.mychat.apps.roleplay.entity.dto.RoleplayUserPersona;
 import com.mychat.apps.roleplay.entity.po.RoleplayCharacter;
 import com.mychat.apps.roleplay.entity.po.RoleplaySession;
 import com.mychat.apps.roleplay.entity.vo.RoleplayMessageVO;
@@ -21,6 +23,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 
 import java.time.LocalDateTime;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -55,7 +58,29 @@ public class RoleplaySessionService {
 
     /** 为角色开新会话；id 即 conversationId。 */
     public RoleplaySessionDetailVO start(String characterId) {
+        // 兼容旧内部调用：剧情模式但允许旧数据没有用户身份
+        return start(characterId, null, true);
+    }
+
+    /** 为角色开新会话（新接口）：STORY 强制用户身份；COMPANION 无身份要求。 */
+    public RoleplaySessionDetailVO start(String characterId, RoleplaySessionStartRequest request) {
+        return start(characterId, request, false);
+    }
+
+    /** 创建会话核心：按模式决定开场白、身份与 Session Memory 初始化。 */
+    private RoleplaySessionDetailVO start(String characterId, RoleplaySessionStartRequest request,
+                                          boolean legacyNoPersonaAllowed) {
         RoleplayCharacter character = characterService.require(characterId);
+        String mode = RoleplayConversationMode.normalize(
+                request == null ? null : request.conversationMode());
+        RoleplayUserPersona persona = null;
+        if (RoleplayConversationMode.STORY.equals(mode)) {
+            if (request != null && request.userPersona() != null) {
+                persona = request.userPersona().validated();
+            } else if (!legacyNoPersonaAllowed) {
+                throw new IllegalArgumentException("剧情模式必须填写你的身份（称呼、身份）");
+            }
+        }
         RoleplaySession session = new RoleplaySession();
         session.setId("rps_" + UUID.randomUUID().toString().replace("-", ""));
         session.setConversationId(session.getId());
@@ -68,24 +93,52 @@ public class RoleplaySessionService {
         session.setSchemaVersion(SCHEMA_VERSION);
         // 会话创建时冻结角色当前篇章；之后角色变更不回溯，会话内可覆盖
         session.setStoryArc(RoleplayArcRules.normalize(character.getCurrentArc()));
-        session.setOpeningMessage(firstMessage(character.getCardJson()));
+        session.setConversationMode(mode);
+        session.setUserPersona(writePersona(persona));
+        // 自由陪伴模式严格无开场白；剧情模式沿用角色卡 firstMessage
+        session.setOpeningMessage(RoleplayConversationMode.STORY.equals(mode)
+                ? firstMessage(character.getCardJson()) : "");
         session.setStartedAt(LocalDateTime.now());
         mapper.insert(session);
 
-        // 开场白写 Session Memory：刷新可见，后续轮次模型也能看到自己的开场
-        if (StringUtils.hasText(session.getOpeningMessage())) {
-            try {
-                sessionService.findOrCreate(CreateSessionRequest.builder().id(session.getId()).build());
+        // Session Memory：陪伴模式只建空会话（用户先发言）；剧情模式写入开场白
+        try {
+            sessionService.findOrCreate(CreateSessionRequest.builder().id(session.getId()).build());
+            if (RoleplayConversationMode.STORY.equals(mode)
+                    && StringUtils.hasText(session.getOpeningMessage())) {
                 sessionService.appendMessage(session.getId(),
                         new AssistantMessage(session.getOpeningMessage()));
-            } catch (Exception exception) {
-                log.warn("写入角色开场白失败 sessionId={}: {}", session.getId(), exception.getMessage());
             }
+        } catch (Exception exception) {
+            log.warn("初始化会话记忆失败 sessionId={}: {}", session.getId(), exception.getMessage());
         }
-        eventService.record(session.getId(), RoleplayEventService.SESSION_STARTED, 0,
-                Map.of("characterId", character.getId(), "characterName", character.getName(),
-                        "storyArc", session.getStoryArc()));
+        Map<String, Object> startedPayload = new LinkedHashMap<>();
+        startedPayload.put("characterId", character.getId());
+        startedPayload.put("characterName", character.getName());
+        startedPayload.put("storyArc", session.getStoryArc());
+        startedPayload.put("conversationMode", mode);
+        startedPayload.put("hasUserPersona", persona != null);
+        eventService.record(session.getId(), RoleplayEventService.SESSION_STARTED, 0, startedPayload);
         return detail(session.getId());
+    }
+
+    /** 会话模式（旧数据缺省 STORY）。 */
+    public String conversationMode(RoleplaySession session) {
+        return RoleplayConversationMode.normalizeOrDefault(
+                session == null ? null : session.getConversationMode());
+    }
+
+    /** 解析会话用户身份快照；无/损坏返回 null。 */
+    public RoleplayUserPersona userPersona(RoleplaySession session) {
+        if (session == null || !StringUtils.hasText(session.getUserPersona())) {
+            return null;
+        }
+        try {
+            return objectMapper.readValue(session.getUserPersona(), RoleplayUserPersona.class);
+        } catch (Exception exception) {
+            log.warn("解析会话用户身份失败 sessionId={}: {}", session.getId(), exception.getMessage());
+            return null;
+        }
     }
 
     /** 会话生效篇章；旧会话空值归一为 ALL。 */
@@ -221,8 +274,22 @@ public class RoleplaySessionService {
                 session.getTurnCount(),
                 session.getOpeningMessage(),
                 session.getEvaluationId(),
+                conversationMode(session),
+                userPersona(session),
                 session.getStartedAt(),
                 session.getEndedAt());
+    }
+
+    /** 序列化用户身份；null 返回 null（JSONB 列存 NULL）。 */
+    private String writePersona(RoleplayUserPersona persona) {
+        if (persona == null) {
+            return null;
+        }
+        try {
+            return objectMapper.writeValueAsString(persona);
+        } catch (Exception exception) {
+            throw new IllegalStateException("用户身份序列化失败", exception);
+        }
     }
 
     /** 从卡片 JSON 取 first_mes。 */

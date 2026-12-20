@@ -44,8 +44,28 @@ export interface RoleplaySession {
   turnCount: number
   openingMessage: string
   evaluationId?: string | null
+  conversationMode?: RoleplayConversationMode | null
+  userPersona?: RoleplayUserPersona | null
   startedAt?: string
   endedAt?: string | null
+}
+
+/** 会话级对话模式：剧情演绎（场景+开场白+必填用户身份）/ 自由陪伴（无开场白/无身份）。 */
+export type RoleplayConversationMode = 'STORY' | 'COMPANION'
+
+/** 剧情模式用户身份（自由陪伴不填）。 */
+export interface RoleplayUserPersona {
+  name: string
+  identity: string
+  relationship?: string
+  background?: string
+  appearance?: string
+}
+
+/** 开新会话请求。 */
+export interface RoleplaySessionStartRequest {
+  conversationMode: RoleplayConversationMode
+  userPersona?: RoleplayUserPersona | null
 }
 
 export interface RoleplayMessage {
@@ -357,6 +377,8 @@ export interface RoleplayWorkspaceSaveRequest {
   initialArc?: string
   startSession?: boolean
   autoKb?: boolean
+  conversationMode?: RoleplayConversationMode
+  userPersona?: RoleplayUserPersona | null
 }
 
 /** 目录一键生成保存结果。 */

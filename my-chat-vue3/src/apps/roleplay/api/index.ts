@@ -14,6 +14,7 @@ import type {
   RoleplaySession,
   RoleplaySessionArc,
   RoleplaySessionDetail,
+  RoleplaySessionStartRequest,
   RoleplaySessionKnowledge,
   RoleplayWorkspaceImport,
   RoleplayWorkspaceSaveRequest,
@@ -55,8 +56,11 @@ export const roleplayApi = {
   updateCharacterArc: (characterId: string, arc: string) =>
     ragClient.put<RoleplayCharacterArc>(`/ai/apps/roleplay/characters/${characterId}/arc`, { arc }),
 
-  startSession: (characterId: string) =>
-    ragClient.post<RoleplaySessionDetail>(`/ai/apps/roleplay/characters/${characterId}/sessions`, {}),
+  startSession: (characterId: string, payload: RoleplaySessionStartRequest) =>
+    ragClient.post<RoleplaySessionDetail>(
+      `/ai/apps/roleplay/characters/${characterId}/sessions`,
+      payload,
+    ),
 
   listSessions: (characterId: string) =>
     ragClient.get<RoleplaySession[]>(`/ai/apps/roleplay/characters/${characterId}/sessions`),

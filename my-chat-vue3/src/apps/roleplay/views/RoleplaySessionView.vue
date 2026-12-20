@@ -7,6 +7,9 @@
           <div class="rp-session-title">{{ detail?.session.title || '角色会话' }}</div>
           <div class="rp-session-sub">
             {{ detail?.session.characterName }} · {{ detail?.session.turnCount || 0 }} 轮
+            <el-tag size="small" effect="plain" :type="isCompanion ? 'success' : 'primary'" class="rp-mode-tag">
+              {{ isCompanion ? '自由陪伴' : '剧情演绎' }}
+            </el-tag>
           </div>
         </div>
       </div>
@@ -50,6 +53,19 @@
           <label>人设</label>
           <p>{{ detail?.card.description }}</p>
         </div>
+        <div v-if="!isCompanion && detail?.session.userPersona" class="rp-aside-block">
+          <label>你的身份</label>
+          <p>
+            {{ detail.session.userPersona.name }} · {{ detail.session.userPersona.identity }}
+            <template v-if="detail.session.userPersona.relationship">
+              （{{ detail.session.userPersona.relationship }}）
+            </template>
+          </p>
+        </div>
+        <div v-if="isCompanion" class="rp-aside-block">
+          <label>模式</label>
+          <p>自由陪伴：没有固定剧情和开场白，由你先开口；角色按人设自然回应。</p>
+        </div>
         <div class="rp-aside-block">
           <label>边界</label>
           <p>全年龄向；越界会以角色内方式拒绝。</p>
@@ -58,6 +74,12 @@
 
       <section class="rp-chat">
         <div class="rp-messages">
+          <div v-if="isCompanion && messages.length === 0 && !isStreaming" class="rp-companion-empty">
+            <div class="rp-companion-avatar">{{ detail?.card.name?.slice(0, 1) || '角' }}</div>
+            <h3>{{ detail?.card.name }}</h3>
+            <p>{{ detail?.card.tagline || '自由陪伴模式' }}</p>
+            <span>没有开场白，由你先开口。说点什么吧。</span>
+          </div>
           <ChatMessageList
             :messages="messages"
             :is-streaming="isStreaming"
@@ -68,9 +90,10 @@
         </div>
         <div class="rp-composer">
           <textarea
+            ref="composerRef"
             v-model="inputText"
             rows="2"
-            placeholder="以你的身份说点什么……（Enter 发送，Shift+Enter 换行）"
+            :placeholder="isCompanion ? `和${detail?.card.name || '角色'}说点什么……（Enter 发送，Shift+Enter 换行）` : '以你的身份说点什么……（Enter 发送，Shift+Enter 换行）'"
             @keydown.enter.exact.prevent="sendCurrent"
           />
           <div class="rp-composer-actions">
@@ -165,7 +188,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, nextTick, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { knowledgeApi } from '@/api/knowledge'
@@ -181,6 +204,7 @@ import { useRoleplayStream } from '@/apps/roleplay/composables/useRoleplayStream
 const route = useRoute()
 const router = useRouter()
 const detail = ref<RoleplaySessionDetail | null>(null)
+const composerRef = ref<HTMLTextAreaElement | null>(null)
 const ending = ref(false)
 const citationsExpanded = ref(false)
 const knowledgeDialogVisible = ref(false)
@@ -198,6 +222,7 @@ const {
 } = useRoleplayStream()
 
 const sessionId = computed(() => String(route.params.sessionId || ''))
+const isCompanion = computed(() => detail.value?.session.conversationMode === 'COMPANION')
 const effectiveKbNames = computed(() =>
   (knowledge.value?.effective ?? []).map(
     item => `${item.kbName}${item.arc && item.arc !== 'ALL' ? `（${item.arc}）` : '（通用）'}`,
@@ -223,6 +248,10 @@ async function init() {
   try {
     detail.value = await roleplayApi.getSession(sessionId.value)
     await Promise.all([load(sessionId.value), loadKnowledge(), loadArc()])
+    if (isCompanion.value) {
+      await nextTick()
+      composerRef.value?.focus()
+    }
   } catch (error) {
     ElMessage.error((error as Error).message)
   }
@@ -630,5 +659,52 @@ onMounted(init)
   .rp-aside {
     display: none;
   }
+}
+
+.rp-mode-tag {
+  margin-left: 6px;
+  vertical-align: middle;
+}
+
+.rp-companion-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 320px;
+  padding: 32px 16px;
+  text-align: center;
+  color: #7d7590;
+
+  h3 {
+    margin: 4px 0 0;
+    font-size: 18px;
+    color: #3d2a6c;
+  }
+
+  p {
+    margin: 0;
+    font-size: 13px;
+  }
+
+  span {
+    margin-top: 8px;
+    font-size: 12px;
+    color: #a19aad;
+  }
+}
+
+.rp-companion-avatar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 56px;
+  height: 56px;
+  border-radius: 50%;
+  background: linear-gradient(135deg, #f0e7ff, #d9c6ff);
+  color: #5b3b8c;
+  font-size: 22px;
+  font-weight: 700;
 }
 </style>

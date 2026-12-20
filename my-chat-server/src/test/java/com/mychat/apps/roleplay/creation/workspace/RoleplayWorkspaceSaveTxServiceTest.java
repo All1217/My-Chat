@@ -5,6 +5,8 @@ import com.mychat.apps.roleplay.character.RoleplayCardValidator;
 import com.mychat.apps.roleplay.character.RoleplayCharacterService;
 import com.mychat.apps.roleplay.entity.dto.RoleplayCardRequest;
 import com.mychat.apps.roleplay.entity.dto.RoleplayLorebookEntryRequest;
+import com.mychat.apps.roleplay.entity.dto.RoleplaySessionStartRequest;
+import com.mychat.apps.roleplay.entity.dto.RoleplayUserPersona;
 import com.mychat.apps.roleplay.entity.po.RoleplayWorkspaceImport;
 import com.mychat.apps.roleplay.entity.vo.RoleplayCardVO;
 import com.mychat.apps.roleplay.entity.vo.RoleplaySessionDetailVO;
@@ -14,6 +16,7 @@ import com.mychat.apps.roleplay.mapper.RoleplayWorkspaceImportMapper;
 import com.mychat.apps.roleplay.safety.RoleplayCardGuard;
 import com.mychat.apps.roleplay.safety.RoleplayGuardRules;
 import com.mychat.apps.roleplay.session.RoleplaySessionService;
+import com.mychat.apps.roleplay.session.RoleplayConversationMode;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -70,7 +73,7 @@ class RoleplayWorkspaceSaveTxServiceTest {
                 "char_1", "菜月昴", "穿越者", "普通高中生", "普通高中生穿越到异世界。", "逞强但善良",
                 "贫民窟", "（菜月昴跑过街角。）“徽章呢？”", "", "", List.of("异世界"),
                 null, "USER", null, "ACTIVE", 1, null, null));
-        when(sessionService.start("char_1")).thenReturn(new RoleplaySessionDetailVO(
+        when(sessionService.start(eq("char_1"), any(RoleplaySessionStartRequest.class))).thenReturn(new RoleplaySessionDetailVO(
                 new RoleplaySessionVO("rps_1", "char_1", "菜月昴", "《菜月昴》· #1", "ACTIVE", 0,
                         "开场白", null, null, null), null, null));
     }
@@ -101,7 +104,7 @@ class RoleplayWorkspaceSaveTxServiceTest {
         verify(characterService).create(any());
         verify(characterService).updateCurrentArc("char_1", "chapter010");
         verify(lorebookService, times(2)).create(eq("char_1"), any());
-        verify(sessionService).start("char_1");
+        verify(sessionService).start(eq("char_1"), any(RoleplaySessionStartRequest.class));
         assertThat(row.getSavedCharacterId()).isEqualTo("char_1");
         assertThat(row.getSavedSessionId()).isEqualTo("rps_1");
     }
@@ -134,5 +137,39 @@ class RoleplayWorkspaceSaveTxServiceTest {
         assertThat(result.initialArc()).isEqualTo("chapter020");
         verify(characterService).updateCurrentArc("char_1", "chapter020");
         verify(sessionService, never()).start(anyString());
+    }
+
+    /** 旧请求未传模式/身份时默认自由陪伴（无身份、无开场白）。 */
+    @Test
+    void shouldDefaultWorkspaceStartToCompanionWhenModeOmitted() {
+        RoleplayWorkspaceSaveRequest request = new RoleplayWorkspaceSaveRequest(
+                editedCard(), List.of(), "chapter010", true, false);
+
+        service.saveCore("rpw_1", request);
+
+        org.mockito.ArgumentCaptor<RoleplaySessionStartRequest> captor =
+                org.mockito.ArgumentCaptor.forClass(RoleplaySessionStartRequest.class);
+        verify(sessionService).start(eq("char_1"), captor.capture());
+        assertThat(captor.getValue().conversationMode()).isEqualTo(RoleplayConversationMode.COMPANION);
+        assertThat(captor.getValue().userPersona()).isNull();
+    }
+
+    /** 显式剧情模式把用户身份传给会话服务。 */
+    @Test
+    void shouldPassStoryPersonaToSessionStart() {
+        RoleplayUserPersona persona = new RoleplayUserPersona(
+                "小林", "被救的路人", "陌生人", null, null);
+        RoleplayWorkspaceSaveRequest request = new RoleplayWorkspaceSaveRequest(
+                editedCard(), List.of(), "chapter010", true, false,
+                RoleplayConversationMode.STORY, persona);
+
+        service.saveCore("rpw_1", request);
+
+        org.mockito.ArgumentCaptor<RoleplaySessionStartRequest> captor =
+                org.mockito.ArgumentCaptor.forClass(RoleplaySessionStartRequest.class);
+        verify(sessionService).start(eq("char_1"), captor.capture());
+        assertThat(captor.getValue().conversationMode()).isEqualTo(RoleplayConversationMode.STORY);
+        assertThat(captor.getValue().userPersona()).isNotNull();
+        assertThat(captor.getValue().userPersona().name()).isEqualTo("小林");
     }
 }

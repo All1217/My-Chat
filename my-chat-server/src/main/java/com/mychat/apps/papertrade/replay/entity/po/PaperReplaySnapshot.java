@@ -24,6 +24,10 @@ public class PaperReplaySnapshot {
     private BigDecimal marketValue;
     private BigDecimal equity;
     private BigDecimal benchmarkClose;
+    private BigDecimal equityIndex;
+    private BigDecimal benchmarkIndex;
+    private BigDecimal drawdown;
+    private Boolean inSample;
     @TableField(value = "created_at", fill = FieldFill.INSERT)
     private LocalDateTime createdAt;
 }

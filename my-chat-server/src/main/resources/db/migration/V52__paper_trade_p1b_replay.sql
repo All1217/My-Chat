@@ -70,6 +70,10 @@ CREATE TABLE IF NOT EXISTS paper_replay_snapshot
     market_value    NUMERIC(18, 4) NOT NULL,
     equity          NUMERIC(18, 4) NOT NULL,
     benchmark_close NUMERIC(18, 4),
+    equity_index    NUMERIC(18, 4),
+    benchmark_index NUMERIC(18, 4),
+    drawdown        NUMERIC(18, 6),
+    in_sample       BOOLEAN,
     created_at      TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 CREATE UNIQUE INDEX IF NOT EXISTS uk_paper_replay_snapshot_variant_date

@@ -16,6 +16,14 @@ import com.mychat.apps.papertrade.risk.entity.po.PaperStageSummary;
 import com.mychat.apps.papertrade.risk.mapper.PaperStageSummaryMapper;
 import com.mychat.apps.papertrade.performance.entity.po.PaperEquitySnapshot;
 import com.mychat.apps.papertrade.performance.mapper.PaperEquitySnapshotMapper;
+import com.mychat.apps.papertrade.replay.entity.po.PaperReplayFill;
+import com.mychat.apps.papertrade.replay.entity.po.PaperReplayRun;
+import com.mychat.apps.papertrade.replay.entity.po.PaperReplaySnapshot;
+import com.mychat.apps.papertrade.replay.entity.po.PaperReplayVariant;
+import com.mychat.apps.papertrade.replay.mapper.PaperReplayFillMapper;
+import com.mychat.apps.papertrade.replay.mapper.PaperReplayRunMapper;
+import com.mychat.apps.papertrade.replay.mapper.PaperReplaySnapshotMapper;
+import com.mychat.apps.papertrade.replay.mapper.PaperReplayVariantMapper;
 import com.mychat.apps.papertrade.trader.entity.dto.PaperAiDecisionUpdateRequest;
 import com.mychat.apps.papertrade.trader.entity.po.PaperAiDecision;
 import com.mychat.apps.papertrade.trader.entity.po.PaperAiRun;
@@ -52,6 +60,10 @@ public class PaperTradeAdminService {
     private final PaperResearchNoteMapper researchNoteMapper;
     private final AgentRunRepository agentRunRepository;
     private final PaperEquitySnapshotMapper equitySnapshotMapper;
+    private final PaperReplayFillMapper replayFillMapper;
+    private final PaperReplaySnapshotMapper replaySnapshotMapper;
+    private final PaperReplayVariantMapper replayVariantMapper;
+    private final PaperReplayRunMapper replayRunMapper;
     private final ObjectMapper objectMapper = new ObjectMapper();
 
     /** 清空业务数据并重置账户，保留策略与账户行；自选研究卡片不删。 */
@@ -78,6 +90,10 @@ public class PaperTradeAdminService {
         stageSummaryMapper.delete(new LambdaQueryWrapper<PaperStageSummary>().isNotNull(PaperStageSummary::getId));
         equitySnapshotMapper.delete(new LambdaQueryWrapper<PaperEquitySnapshot>()
                 .isNotNull(PaperEquitySnapshot::getId));
+        replayFillMapper.delete(new LambdaQueryWrapper<PaperReplayFill>().isNotNull(PaperReplayFill::getId));
+        replaySnapshotMapper.delete(new LambdaQueryWrapper<PaperReplaySnapshot>().isNotNull(PaperReplaySnapshot::getId));
+        replayVariantMapper.delete(new LambdaQueryWrapper<PaperReplayVariant>().isNotNull(PaperReplayVariant::getId));
+        replayRunMapper.delete(new LambdaQueryWrapper<PaperReplayRun>().isNotNull(PaperReplayRun::getId));
         // 2. 清持仓/订单/冷却并复位资金（本身不删研究卡）
         return tradeService.resetAccount();
     }

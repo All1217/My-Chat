@@ -9,6 +9,10 @@ import com.mychat.apps.papertrade.research.mapper.PaperResearchNoteMapper;
 import com.mychat.apps.papertrade.research.mapper.PaperResearchRunMapper;
 import com.mychat.apps.papertrade.risk.mapper.PaperStageSummaryMapper;
 import com.mychat.apps.papertrade.performance.mapper.PaperEquitySnapshotMapper;
+import com.mychat.apps.papertrade.replay.mapper.PaperReplayFillMapper;
+import com.mychat.apps.papertrade.replay.mapper.PaperReplayRunMapper;
+import com.mychat.apps.papertrade.replay.mapper.PaperReplaySnapshotMapper;
+import com.mychat.apps.papertrade.replay.mapper.PaperReplayVariantMapper;
 import com.mychat.apps.papertrade.trader.mapper.PaperAiDecisionMapper;
 import com.mychat.apps.papertrade.trader.mapper.PaperAiRunMapper;
 import org.junit.jupiter.api.BeforeEach;
@@ -45,6 +49,14 @@ class PaperTradeAdminWipeTest {
     private AgentRunRepository agentRunRepository;
     @Mock
     private PaperEquitySnapshotMapper equitySnapshotMapper;
+    @Mock
+    private PaperReplayFillMapper replayFillMapper;
+    @Mock
+    private PaperReplaySnapshotMapper replaySnapshotMapper;
+    @Mock
+    private PaperReplayVariantMapper replayVariantMapper;
+    @Mock
+    private PaperReplayRunMapper replayRunMapper;
 
     private PaperTradeAdminService adminService;
 
@@ -58,7 +70,11 @@ class PaperTradeAdminWipeTest {
                 researchRunMapper,
                 researchNoteMapper,
                 agentRunRepository,
-                equitySnapshotMapper);
+                equitySnapshotMapper,
+                replayFillMapper,
+                replaySnapshotMapper,
+                replayVariantMapper,
+                replayRunMapper);
     }
 
     @Test
@@ -80,5 +96,6 @@ class PaperTradeAdminWipeTest {
         assertEquals("600519", upd.getValue().getSymbol());
         verify(tradeService).resetAccount();
         verify(equitySnapshotMapper).delete(any());
+        verify(replayRunMapper).delete(any());
     }
 }

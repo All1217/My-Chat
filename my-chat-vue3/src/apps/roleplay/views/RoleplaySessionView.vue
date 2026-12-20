@@ -2,9 +2,40 @@
   <div class="rp-session">
     <header class="rp-session-head">
       <div class="rp-session-head-left">
-        <el-button text @click="back">← 角色</el-button>
-        <div>
-          <div class="rp-session-title">{{ detail?.session.title || '角色会话' }}</div>
+        <button type="button" class="rp-head-avatar" title="查看角色卡片" @click="back">
+          <img v-if="detail?.card.avatarUrl" :src="detail.card.avatarUrl" alt="角色头像" />
+          <span v-else>{{ detail?.card.name?.slice(0, 1) || '角' }}</span>
+        </button>
+        <div class="rp-session-head-main">
+          <div v-if="editingTitle" class="rp-title-edit">
+            <el-input
+              v-model="titleDraft"
+              size="small"
+              maxlength="100"
+              show-word-limit
+              placeholder="输入会话标题"
+              @keyup.enter="saveTitle"
+              @keyup.esc="cancelEditTitle"
+            />
+            <el-button size="small" type="primary" :loading="savingTitle" @click="saveTitle">
+              保存
+            </el-button>
+            <el-button size="small" @click="cancelEditTitle">取消</el-button>
+          </div>
+          <template v-else>
+            <div class="rp-session-title-row">
+              <span
+                class="rp-session-title"
+                title="点击修改会话标题"
+                @click="startEditTitle"
+              >
+                {{ detail?.session.title || '角色会话' }}
+              </span>
+              <el-button text size="small" class="rp-title-edit-btn" @click="startEditTitle">
+                编辑
+              </el-button>
+            </div>
+          </template>
           <div class="rp-session-sub">
             {{ detail?.session.characterName }} · {{ detail?.session.turnCount || 0 }} 轮
             <el-tag size="small" effect="plain" :type="isCompanion ? 'success' : 'primary'" class="rp-mode-tag">
@@ -14,6 +45,7 @@
         </div>
       </div>
       <div class="rp-session-head-right">
+        <el-button text @click="toggleAside">{{ asideHidden ? '显示背景' : '隐藏背景' }}</el-button>
         <template v-if="!isLocked">
           <el-button
             text
@@ -50,7 +82,7 @@
       </div>
     </div>
 
-    <div class="rp-session-body">
+    <div class="rp-session-body" :class="{ 'aside-hidden': asideHidden }">
       <aside class="rp-aside">
         <div class="rp-aside-name">{{ detail?.card.name }}</div>
         <p class="rp-aside-tagline">{{ detail?.card.tagline }}</p>
@@ -261,6 +293,10 @@ const detail = ref<RoleplaySessionDetail | null>(null)
 const composerRef = ref<HTMLTextAreaElement | null>(null)
 const ending = ref(false)
 const startingNew = ref(false)
+const asideHidden = ref(false)
+const editingTitle = ref(false)
+const titleDraft = ref('')
+const savingTitle = ref(false)
 const citationsExpanded = ref(false)
 const knowledgeDialogVisible = ref(false)
 const allKnowledgeBases = ref<Array<{ id: string; name: string }>>([])
@@ -546,6 +582,9 @@ watch(sessionId, async (id) => {
   endInfo.value = null
   detail.value = null
   messages.value = []
+  editingTitle.value = false
+  titleDraft.value = ''
+  asideHidden.value = false
   await init()
 })
 
@@ -556,6 +595,50 @@ function back() {
     router.push({ name: 'app-roleplay-character', params: { characterId } })
   } else {
     router.push({ name: 'app-roleplay-library' })
+  }
+}
+
+/** 显示/隐藏左侧背景描述面板。 */
+function toggleAside() {
+  asideHidden.value = !asideHidden.value
+}
+
+/** 进入会话标题编辑态。 */
+function startEditTitle() {
+  if (!detail.value) return
+  titleDraft.value = detail.value.session.title || ''
+  editingTitle.value = true
+}
+
+/** 取消标题编辑。 */
+function cancelEditTitle() {
+  editingTitle.value = false
+  titleDraft.value = ''
+}
+
+/** 保存会话标题：去首尾空白后提交，成功更新头部与后端。 */
+async function saveTitle() {
+  const title = titleDraft.value.trim()
+  if (!title) {
+    ElMessage.warning('会话标题不能为空')
+    return
+  }
+  if (title === detail.value?.session.title) {
+    cancelEditTitle()
+    return
+  }
+  savingTitle.value = true
+  try {
+    const updated = await roleplayApi.updateSessionTitle(sessionId.value, title)
+    if (detail.value) {
+      detail.value.session.title = updated.title
+    }
+    editingTitle.value = false
+    ElMessage.success('会话标题已更新')
+  } catch (error) {
+    ElMessage.error((error as Error).message)
+  } finally {
+    savingTitle.value = false
   }
 }
 
@@ -589,9 +672,84 @@ onMounted(init)
   min-width: 0;
 }
 
+.rp-head-avatar {
+  flex-shrink: 0;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: linear-gradient(135deg, #9d48ff, #6f8cff);
+  border: 1px solid #e6dcf7;
+  border-radius: 50%;
+  color: #fff;
+  font-size: 16px;
+  font-weight: 700;
+  cursor: pointer;
+
+  img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+  }
+
+  &:hover {
+    border-color: #9d48ff;
+  }
+}
+
+.rp-session-head-main {
+  min-width: 0;
+}
+
+.rp-session-title-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
 .rp-session-title {
+  max-width: 360px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font-weight: 700;
   font-size: 15px;
+  cursor: pointer;
+
+  &:hover {
+    color: #6d3bd4;
+  }
+}
+
+.rp-title-edit-btn {
+  height: 20px;
+  padding: 0 4px;
+}
+
+.rp-title-edit {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+
+  :deep(.el-input) {
+    width: 240px;
+  }
+}
+
+.rp-session-head-right {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 4px;
+
+  :deep(.el-button + .el-button) {
+    margin-left: 0;
+  }
 }
 
 .rp-session-sub {
@@ -609,12 +767,18 @@ onMounted(init)
 }
 
 .rp-aside {
-  flex-shrink: 0;
-  width: 260px;
+  flex: 0 0 33.333%;
+  width: 33.333%;
+  box-sizing: border-box;
+  min-width: 0;
   padding: 16px;
   overflow: auto;
   background: #fbfaff;
   border-right: 1px solid #e8e4f1;
+}
+
+.rp-session-body.aside-hidden .rp-aside {
+  display: none;
 }
 
 .rp-aside-name {
@@ -854,7 +1018,8 @@ onMounted(init)
 
 @media (max-width: 860px) {
   .rp-aside {
-    display: none;
+    flex-basis: 260px;
+    width: 260px;
   }
 }
 

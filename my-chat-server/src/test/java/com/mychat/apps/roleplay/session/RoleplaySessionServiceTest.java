@@ -211,6 +211,23 @@ class RoleplaySessionServiceTest {
                 .hasMessageContaining("NATURAL_EXIT");
     }
 
+    /** 会话标题可修改：去首尾空白，空白/超长拒绝；结束的会话也可改。 */
+    @Test
+    void shouldUpdateSessionTitleWithValidation() {
+        RoleplaySession ended = session("ENDED", "ALL");
+        when(mapper.selectById("s2")).thenReturn(ended);
+        when(mapper.updateById(any(RoleplaySession.class))).thenReturn(1);
+
+        assertThat(service.updateTitle("s2", "  新标题  ").title()).isEqualTo("新标题");
+        assertThat(ended.getTitle()).isEqualTo("新标题");
+        assertThatThrownBy(() -> service.updateTitle("s2", "   "))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("会话标题不能为空");
+        assertThatThrownBy(() -> service.updateTitle("s2", "标".repeat(101)))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("不能超过 100 字");
+    }
+
     /** 会话行。 */
     private RoleplaySession session(String status, String arc) {
         RoleplaySession session = new RoleplaySession();

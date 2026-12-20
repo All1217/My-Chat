@@ -285,6 +285,21 @@ public class RoleplaySessionService {
         return require(sessionId).getTitle();
     }
 
+    /** 修改会话标题：去空白后 1–100 字；任意状态会话都可改，仅影响标题展示。 */
+    public RoleplaySessionVO updateTitle(String sessionId, String title) {
+        RoleplaySession session = require(sessionId);
+        String cleaned = title == null ? "" : title.trim();
+        if (cleaned.isEmpty()) {
+            throw new IllegalArgumentException("会话标题不能为空");
+        }
+        if (cleaned.length() > 100) {
+            throw new IllegalArgumentException("会话标题不能超过 100 字");
+        }
+        session.setTitle(cleaned);
+        mapper.updateById(session);
+        return toVO(session);
+    }
+
     /** 角色名（归档也可读）。 */
     private String characterName(String characterId) {
         return characterService.name(characterId);

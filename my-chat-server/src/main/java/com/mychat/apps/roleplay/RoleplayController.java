@@ -8,6 +8,7 @@ import com.mychat.apps.roleplay.entity.dto.RoleplayCardRequest;
 import com.mychat.apps.roleplay.entity.dto.RoleplayKnowledgeBindingRequest;
 import com.mychat.apps.roleplay.entity.dto.RoleplayLorebookEntryRequest;
 import com.mychat.apps.roleplay.entity.dto.RoleplaySessionStartRequest;
+import com.mychat.apps.roleplay.entity.dto.RoleplaySessionTitleRequest;
 import com.mychat.apps.roleplay.entity.vo.RoleplayCardVO;
 import com.mychat.apps.roleplay.entity.vo.RoleplayCharacterArcVO;
 import com.mychat.apps.roleplay.entity.vo.RoleplayCreationDraftVO;
@@ -277,6 +278,14 @@ public class RoleplayController {
         RoleplaySessionDetailVO base = sessionService.detail(id);
         return Result.ok(new RoleplaySessionDetailVO(
                 base.session(), base.card(), evaluationService.latest(id)));
+    }
+
+    /** 修改会话标题（仅改展示标题，不影响会话数据/评估）。 */
+    @PutMapping("/sessions/{id}/title")
+    public Result<RoleplaySessionVO> updateSessionTitle(
+            @PathVariable String id,
+            @RequestBody(required = false) RoleplaySessionTitleRequest request) {
+        return Result.ok(sessionService.updateTitle(id, request == null ? null : request.title()));
     }
 
     /** 角色对话 NDJSON。 */

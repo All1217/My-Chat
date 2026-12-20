@@ -76,6 +76,10 @@ export const roleplayApi = {
   listSessions: (characterId: string) =>
     ragClient.get<RoleplaySession[]>(`/ai/apps/roleplay/characters/${characterId}/sessions`),
 
+  /** 修改会话标题（仅改展示标题，不影响会话数据/评估）。 */
+  updateSessionTitle: (sessionId: string, title: string) =>
+    ragClient.put<RoleplaySession>(`/ai/apps/roleplay/sessions/${sessionId}/title`, { title }),
+
   /** 角色绑定的知识库（含禁用行）。 */
   getCharacterKnowledge: (characterId: string) =>
     ragClient.get<RoleplayKnowledgeBinding[]>(`/ai/apps/roleplay/characters/${characterId}/knowledge-bases`),

@@ -72,8 +72,8 @@ const bubbles = computed(() => isUser.value
 
 .rp-turn-avatar {
   flex-shrink: 0;
-  width: 36px;
-  height: 36px;
+  width: 44px;
+  height: 44px;
   overflow: hidden;
   display: flex;
   align-items: center;
@@ -81,7 +81,7 @@ const bubbles = computed(() => isUser.value
   background: linear-gradient(135deg, #9d48ff, #6f8cff);
   border-radius: 50%;
   color: #fff;
-  font-size: 14px;
+  font-size: 16px;
   font-weight: 700;
 
   img {

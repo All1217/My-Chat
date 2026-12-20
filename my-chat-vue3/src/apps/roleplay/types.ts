@@ -63,6 +63,24 @@ export interface RoleplayEndInfo {
   summary?: string
 }
 
+/** 角色复盘成长档案：一次成功复盘的建议（不含评分/证据原文）。 */
+export interface RoleplayGrowthArchiveEntry {
+  id: string
+  sessionId: string
+  evaluationId: string
+  conversationMode: RoleplayConversationMode
+  overallComment?: string | null
+  improvements: string[]
+  flags: string[]
+  createdAt?: string | null
+}
+
+/** 角色成长档案，按模式分组各自最近 2 条。 */
+export interface RoleplayGrowthArchive {
+  story: RoleplayGrowthArchiveEntry[]
+  companion: RoleplayGrowthArchiveEntry[]
+}
+
 /** 会话级对话模式：剧情演绎（场景+开场白+必填用户身份）/ 自由陪伴（无开场白/无身份）。 */
 export type RoleplayConversationMode = 'STORY' | 'COMPANION'
 

@@ -100,6 +100,49 @@
       </section>
     </div>
 
+    <section class="rp-panel rp-growth-panel">
+      <div class="rp-growth-head">
+        <div>
+          <h3>复盘成长档案</h3>
+          <p>最近 2 次成功复盘的改进建议会注入下次同模式会话（仅内部参考，不含评分/证据）；可手动清除。</p>
+        </div>
+      </div>
+      <div class="rp-growth-columns">
+        <div v-for="block in growthBlocks" :key="block.mode" class="rp-growth-block">
+          <div class="rp-growth-block-head">
+            <b>{{ block.label }}</b>
+            <el-button
+              v-if="block.entries.length"
+              text
+              type="danger"
+              size="small"
+              @click="clearGrowth(block.mode)"
+            >
+              清除
+            </el-button>
+          </div>
+          <el-empty v-if="!block.entries.length" :image-size="42" description="暂无复盘建议" />
+          <div v-else class="rp-growth-list">
+            <article
+              v-for="entry in block.entries"
+              :key="entry.id"
+              class="rp-growth-entry"
+              @click="openReview(entry)"
+            >
+              <div class="rp-growth-meta">
+                {{ entry.createdAt || '—' }}
+                <span v-if="entry.overallComment"> · {{ entry.overallComment }}</span>
+              </div>
+              <ul v-if="entry.improvements?.length">
+                <li v-for="(item, index) in entry.improvements" :key="index">{{ item }}</li>
+              </ul>
+              <p v-else class="rp-growth-none">本次复盘无改进建议</p>
+            </article>
+          </div>
+        </div>
+      </div>
+    </section>
+
     <el-dialog v-model="startDialogVisible" title="开始新会话" width="580px" destroy-on-close>
       <div class="rp-start-dialog">
         <div class="rp-mode-cards">
@@ -174,6 +217,8 @@ import { roleplayApi } from '@/apps/roleplay/api'
 import type {
   RoleplayCard,
   RoleplayConversationMode,
+  RoleplayGrowthArchive,
+  RoleplayGrowthArchiveEntry,
   RoleplayKnowledgeBinding,
   RoleplayLorebookEntry,
   RoleplaySession,
@@ -186,6 +231,7 @@ const card = ref<RoleplayCard | null>(null)
 const sessions = ref<RoleplaySession[]>([])
 const knowledge = ref<RoleplayKnowledgeBinding[]>([])
 const lorebook = ref<RoleplayLorebookEntry[]>([])
+const growthArchive = ref<RoleplayGrowthArchive>({ story: [], companion: [] })
 const currentArc = ref('ALL')
 const loading = ref(false)
 const starting = ref(false)
@@ -202,6 +248,10 @@ const canSubmitStart = computed(() =>
   startMode.value === 'COMPANION'
   || (!!personaForm.name.trim() && !!personaForm.identity.trim()),
 )
+const growthBlocks = computed(() => [
+  { mode: 'STORY' as const, label: '剧情演绎', entries: growthArchive.value.story || [] },
+  { mode: 'COMPANION' as const, label: '自由陪伴', entries: growthArchive.value.companion || [] },
+])
 
 const characterId = () => String(route.params.characterId || '')
 
@@ -214,23 +264,49 @@ function arcLabel(arc?: string) {
 async function load() {
   loading.value = true
   try {
-    const [detail, list, bindings, lore, arc] = await Promise.all([
+    const [detail, list, bindings, lore, arc, archive] = await Promise.all([
       roleplayApi.getCharacter(characterId()),
       roleplayApi.listSessions(characterId()),
       roleplayApi.getCharacterKnowledge(characterId()).catch(() => []),
       roleplayApi.listLorebook(characterId()).catch(() => []),
       roleplayApi.getCharacterArc(characterId()).catch(() => ({ currentArc: 'ALL' })),
+      roleplayApi.getGrowthArchive(characterId()).catch(() => ({ story: [], companion: [] })),
     ])
     card.value = detail
     sessions.value = list
     knowledge.value = bindings.filter(item => item.enabled)
     lorebook.value = lore.filter(item => item.enabled)
     currentArc.value = arc?.currentArc || 'ALL'
+    growthArchive.value = archive || { story: [], companion: [] }
   } catch (error) {
     ElMessage.error((error as Error).message)
   } finally {
     loading.value = false
   }
+}
+
+/** 清除某个模式下的复盘成长档案，不影响新的复盘继续写入。 */
+async function clearGrowth(mode: RoleplayConversationMode) {
+  try {
+    await ElMessageBox.confirm(
+      '清除后这些复盘建议不再展示，也不会注入后续会话；新的成功复盘会重新记录。',
+      '清除复盘建议',
+      { type: 'warning', confirmButtonText: '清除', cancelButtonText: '取消' },
+    )
+    await roleplayApi.clearGrowthArchive(characterId(), mode)
+    growthArchive.value = await roleplayApi.getGrowthArchive(characterId())
+      .catch(() => ({ story: [], companion: [] }))
+    ElMessage.success('已清除')
+  } catch (error) {
+    if (error === 'cancel' || error === 'close') return
+    ElMessage.error((error as Error)?.message || '清除失败')
+  }
+}
+
+/** 打开该条档案对应会话的复盘页。 */
+function openReview(entry: RoleplayGrowthArchiveEntry) {
+  if (!entry.sessionId) return
+  router.push({ name: 'app-roleplay-review', params: { sessionId: entry.sessionId } })
 }
 
 /** 打开开聊设置：剧情演绎需身份；自由陪伴无身份/无开场白。 */
@@ -571,6 +647,95 @@ onMounted(async () => {
 
   :deep(.el-form-item) {
     margin-bottom: 12px;
+  }
+}
+
+.rp-growth-panel {
+  margin-top: 14px;
+
+  h3 {
+    margin-bottom: 4px;
+  }
+}
+
+.rp-growth-head p {
+  margin: 0 0 12px;
+  color: #8a8498;
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.rp-growth-columns {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+}
+
+.rp-growth-block {
+  min-width: 0;
+  padding: 10px 12px;
+  background: #faf8ff;
+  border: 1px solid #eee6fa;
+  border-radius: 10px;
+}
+
+.rp-growth-block-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+
+  b {
+    font-size: 13px;
+    color: #3d2a6c;
+  }
+}
+
+.rp-growth-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.rp-growth-entry {
+  padding: 8px 10px;
+  background: #fff;
+  border: 1px solid #eeeaf6;
+  border-radius: 8px;
+  cursor: pointer;
+
+  &:hover {
+    border-color: #b79aee;
+  }
+}
+
+.rp-growth-meta {
+  margin-bottom: 4px;
+  overflow: hidden;
+  color: #a19aad;
+  font-size: 11px;
+  line-height: 1.5;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rp-growth-entry ul {
+  margin: 0;
+  padding-left: 18px;
+  color: #4b4458;
+  font-size: 12px;
+  line-height: 1.65;
+}
+
+.rp-growth-none {
+  margin: 0;
+  color: #a19aad;
+  font-size: 12px;
+}
+
+@media (max-width: 860px) {
+  .rp-growth-columns {
+    grid-template-columns: 1fr;
   }
 }
 </style>

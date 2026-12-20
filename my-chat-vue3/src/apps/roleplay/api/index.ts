@@ -7,6 +7,7 @@ import type {
   RoleplayCreationSaveRequest,
   RoleplayEvaluation,
   RoleplayEventSummary,
+  RoleplayGrowthArchive,
   RoleplayKnowledgeBinding,
   RoleplayLorebookEntry,
   RoleplayLorebookEntryRequest,
@@ -51,6 +52,16 @@ export const roleplayApi = {
   /** 角色当前篇章；ALL 表示通用。 */
   getCharacterArc: (characterId: string) =>
     ragClient.get<RoleplayCharacterArc>(`/ai/apps/roleplay/characters/${characterId}/arc`),
+
+  /** 角色复盘成长档案：按模式分组，各最近 2 条。 */
+  getGrowthArchive: (characterId: string) =>
+    ragClient.get<RoleplayGrowthArchive>(`/ai/apps/roleplay/characters/${characterId}/growth-archive`),
+
+  /** 清除角色复盘成长档案；传 mode 只清该模式（不传清全部）。 */
+  clearGrowthArchive: (characterId: string, conversationMode?: string) =>
+    ragClient.delete<number>(`/ai/apps/roleplay/characters/${characterId}/growth-archive`, {
+      params: conversationMode ? { conversationMode } : undefined,
+    }),
 
   /** 设置角色当前篇章；只影响之后新建的会话。 */
   updateCharacterArc: (characterId: string, arc: string) =>

@@ -55,6 +55,7 @@ public class RoleplayEvaluationService {
     private final StructuredOutputRepairService repairService;
     private final AsyncJobService asyncJobService;
     private final ChatClient chatClient;
+    private final RoleplayGrowthArchiveService growthArchiveService;
     private final ObjectMapper objectMapper;
     private final boolean inline;
 
@@ -68,6 +69,7 @@ public class RoleplayEvaluationService {
             StructuredOutputRepairService repairService,
             @Lazy AsyncJobService asyncJobService,
             @Qualifier("agentWorkflowChatClient") ChatClient chatClient,
+            RoleplayGrowthArchiveService growthArchiveService,
             ObjectMapper objectMapper,
             @Value("${roleplay.evaluation.inline:false}") boolean inline) {
         this.evaluationMapper = evaluationMapper;
@@ -78,6 +80,7 @@ public class RoleplayEvaluationService {
         this.repairService = repairService;
         this.asyncJobService = asyncJobService;
         this.chatClient = chatClient;
+        this.growthArchiveService = growthArchiveService;
         this.objectMapper = objectMapper;
         this.inline = inline;
     }
@@ -357,6 +360,12 @@ public class RoleplayEvaluationService {
         evaluationMapper.updateById(evaluation);
         eventService.record(sessionId, RoleplayEventService.EVALUATION_COMPLETED, null,
                 Map.of("evaluationId", evaluation.getId(), "overallScore", average));
+        // 复盘成功后写成长档案，供角色详情展示与下次同角色同模式会话注入；失败不影响已完成的评估
+        try {
+            growthArchiveService.archive(sessionService.require(sessionId), evaluation);
+        } catch (Exception exception) {
+            log.warn("写入复盘成长档案失败 sessionId={}: {}", sessionId, exception.getMessage());
+        }
     }
 
     /** 证据 JSON：优先用校验后的行，保留未验证证据并标记。 */

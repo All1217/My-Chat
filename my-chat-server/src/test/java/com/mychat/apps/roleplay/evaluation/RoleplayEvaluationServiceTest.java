@@ -40,6 +40,7 @@ class RoleplayEvaluationServiceTest {
     private RoleplayEventService eventService;
     private StructuredOutputRepairService repairService;
     private ChatClient chatClient;
+    private RoleplayGrowthArchiveService growthArchiveService;
     private ObjectMapper objectMapper;
     private RoleplayEvaluationService service;
 
@@ -51,11 +52,12 @@ class RoleplayEvaluationServiceTest {
         eventService = mock(RoleplayEventService.class);
         repairService = mock(StructuredOutputRepairService.class);
         chatClient = mock(ChatClient.class, RETURNS_DEEP_STUBS);
+        growthArchiveService = mock(RoleplayGrowthArchiveService.class);
         objectMapper = new ObjectMapper();
         service = new RoleplayEvaluationService(
                 evaluationMapper, dimensionMapper, sessionService, eventService,
                 new RoleplayEvidenceVerifier(), repairService, mock(AsyncJobService.class),
-                chatClient, objectMapper, false);
+                chatClient, growthArchiveService, objectMapper, false);
     }
 
     /** 成功评估：4 维落库；接地证据 chunkId 校验通过；低接地分产出 LOW_GROUNDING。 */

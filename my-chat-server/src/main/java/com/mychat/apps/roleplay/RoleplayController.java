@@ -12,6 +12,7 @@ import com.mychat.apps.roleplay.entity.vo.RoleplayCardVO;
 import com.mychat.apps.roleplay.entity.vo.RoleplayCharacterArcVO;
 import com.mychat.apps.roleplay.entity.vo.RoleplayCreationDraftVO;
 import com.mychat.apps.roleplay.entity.vo.RoleplayEvaluationVO;
+import com.mychat.apps.roleplay.entity.vo.RoleplayGrowthArchiveVO;
 import com.mychat.apps.roleplay.entity.vo.RoleplayKnowledgeBindingVO;
 import com.mychat.apps.roleplay.entity.vo.RoleplayLorebookEntryVO;
 import com.mychat.apps.roleplay.entity.vo.RoleplayMessageVO;
@@ -20,6 +21,7 @@ import com.mychat.apps.roleplay.entity.vo.RoleplaySessionDetailVO;
 import com.mychat.apps.roleplay.entity.vo.RoleplaySessionKnowledgeVO;
 import com.mychat.apps.roleplay.entity.vo.RoleplaySessionVO;
 import com.mychat.apps.roleplay.evaluation.RoleplayEvaluationService;
+import com.mychat.apps.roleplay.evaluation.RoleplayGrowthArchiveService;
 import com.mychat.apps.roleplay.event.RoleplayEventService;
 import com.mychat.apps.roleplay.knowledge.RoleplayKnowledgeBindingService;
 import com.mychat.apps.roleplay.lorebook.RoleplayLorebookService;
@@ -61,6 +63,7 @@ public class RoleplayController {
     private final RoleplayKnowledgeBindingService knowledgeBindingService;
     private final RoleplayLorebookService lorebookService;
     private final RoleplayCreationService creationService;
+    private final RoleplayGrowthArchiveService growthArchiveService;
 
     /** 注入角色、会话、对话、评估、事件、知识库绑定、世界书与创作服务。 */
     public RoleplayController(RoleplayCharacterService characterService,
@@ -70,7 +73,8 @@ public class RoleplayController {
                               RoleplayEventService eventService,
                               RoleplayKnowledgeBindingService knowledgeBindingService,
                               RoleplayLorebookService lorebookService,
-                              RoleplayCreationService creationService) {
+                              RoleplayCreationService creationService,
+                              RoleplayGrowthArchiveService growthArchiveService) {
         this.characterService = characterService;
         this.sessionService = sessionService;
         this.turnService = turnService;
@@ -79,6 +83,7 @@ public class RoleplayController {
         this.knowledgeBindingService = knowledgeBindingService;
         this.lorebookService = lorebookService;
         this.creationService = creationService;
+        this.growthArchiveService = growthArchiveService;
     }
 
     /** 角色库。 */
@@ -137,6 +142,22 @@ public class RoleplayController {
             @PathVariable String id, @RequestBody RoleplayArcRequest request) {
         String arc = characterService.updateCurrentArc(id, request == null ? null : request.arc());
         return Result.ok(new RoleplayCharacterArcVO(arc));
+    }
+
+    /** 角色复盘成长档案：按模式分组，各自最近 2 条未清除建议。 */
+    @GetMapping("/characters/{id}/growth-archive")
+    public Result<RoleplayGrowthArchiveVO> growthArchive(@PathVariable String id) {
+        characterService.require(id);
+        return Result.ok(growthArchiveService.list(id));
+    }
+
+    /** 清除角色复盘成长档案；传 conversationMode 只清该模式，不传清除全部。 */
+    @DeleteMapping("/characters/{id}/growth-archive")
+    public Result<Integer> clearGrowthArchive(
+            @PathVariable String id,
+            @RequestParam(required = false) String conversationMode) {
+        characterService.require(id);
+        return Result.ok(growthArchiveService.clear(id, conversationMode));
     }
 
     /** 为角色开新会话。 */

@@ -5,6 +5,7 @@ import com.mychat.apps.roleplay.character.RoleplayCharacterService;
 import com.mychat.apps.roleplay.creation.RoleplayCreationService;
 import com.mychat.apps.roleplay.entity.po.RoleplaySession;
 import com.mychat.apps.roleplay.evaluation.RoleplayEvaluationService;
+import com.mychat.apps.roleplay.evaluation.RoleplayGrowthArchiveService;
 import com.mychat.apps.roleplay.event.RoleplayEventService;
 import com.mychat.apps.roleplay.knowledge.RoleplayKnowledgeBindingService;
 import com.mychat.apps.roleplay.lorebook.RoleplayLorebookService;
@@ -38,7 +39,8 @@ class RoleplayControllerArcTest {
             mock(RoleplayEventService.class),
             mock(RoleplayKnowledgeBindingService.class),
             mock(RoleplayLorebookService.class),
-            mock(RoleplayCreationService.class))).build();
+            mock(RoleplayCreationService.class),
+            mock(RoleplayGrowthArchiveService.class))).build();
 
     /** 角色当前篇章读写。 */
     @Test

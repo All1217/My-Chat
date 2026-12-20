@@ -14,6 +14,8 @@ import com.mychat.apps.roleplay.lorebook.RoleplayLorebookMatchResult;
 import com.mychat.apps.roleplay.lorebook.RoleplayLorebookMatcher;
 import com.mychat.apps.roleplay.session.RoleplaySessionService;
 import com.mychat.apps.roleplay.session.RoleplayConversationMode;
+import com.mychat.apps.roleplay.evaluation.RoleplayGrowthArchiveService;
+import com.mychat.apps.roleplay.entity.vo.RoleplayGrowthArchiveVO;
 import com.mychat.common.ChatCitation;
 import com.mychat.common.ChatStreamEvent;
 import com.mychat.service.agent.context.MainChatContextAssembler;
@@ -27,6 +29,7 @@ import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.anyMap;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
@@ -41,6 +44,7 @@ class RoleplayContextAssemblerKnowledgeTest {
     private RoleplayKnowledgeService knowledgeService;
     private RoleplayLorebookMatcher lorebookMatcher;
     private RoleplayEventService eventService;
+    private RoleplayGrowthArchiveService growthArchiveService;
     private RoleplayContextAssembler assembler;
 
     @BeforeEach
@@ -49,9 +53,11 @@ class RoleplayContextAssemblerKnowledgeTest {
         knowledgeService = mock(RoleplayKnowledgeService.class);
         lorebookMatcher = mock(RoleplayLorebookMatcher.class);
         eventService = mock(RoleplayEventService.class);
+        growthArchiveService = mock(RoleplayGrowthArchiveService.class);
         ContextAssembler lowLevel = new DefaultContextAssembler();
         assembler = new RoleplayContextAssembler(
                 lowLevel, sessionService, knowledgeService, lorebookMatcher, eventService,
+                growthArchiveService,
                 new ObjectMapper());
         when(sessionService.require("s1")).thenReturn(session());
         when(lorebookMatcher.match(eq("c1"), eq("ALL"), anyString())).thenReturn(RoleplayLorebookMatchResult.empty());
@@ -219,6 +225,26 @@ class RoleplayContextAssemblerKnowledgeTest {
                 .doesNotContain("不该注入的舞台场景")
                 .doesNotContain("system.user_persona")
                 .doesNotContain("不该有的开场白");
+    }
+
+    /** 成长档案只注入同角色同模式改进建议，不含评分/证据；无档案时不注入。 */
+    @Test
+    void shouldInjectGrowthArchiveSuggestionsOnly() {
+        when(sessionService.require("s1")).thenReturn(session("ALL"));
+        when(sessionService.conversationMode(any(RoleplaySession.class)))
+                .thenReturn(RoleplayConversationMode.STORY);
+        when(growthArchiveService.latestForPrompt("c1", "STORY")).thenReturn(List.of(
+                new RoleplayGrowthArchiveVO.Entry("g1", "s0", "e1", "STORY", "总评",
+                        List.of("谈死亡轮回时更含糊"), List.of("WEAK_EVIDENCE"), null)));
+
+        MainChatContextAssembler.Assembly assembly = assembler.assemble(turn("你好"));
+
+        assertThat(assembly.renderedPrompt())
+                .contains("system.growth_archive")
+                .contains("谈死亡轮回时更含糊")
+                .doesNotContain("WEAK_EVIDENCE")
+                .doesNotContain("4.75");
+        verify(growthArchiveService).latestForPrompt("c1", "STORY");
     }
 
     /** 世界书条目。 */

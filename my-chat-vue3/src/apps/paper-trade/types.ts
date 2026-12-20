@@ -675,3 +675,95 @@ export interface PaperPerformanceSettingsRequest {
   sampleCutoffDate?: string | null
   riskFreeRate: number
 }
+
+/** 回放参数。 */
+export interface PaperReplayParams {
+  shortMa: number
+  longMa: number
+  maxPositions: number
+  positionPct: number
+  takeProfitPct: number
+  stopLossPct: number
+  maxHoldBars: number
+  cooldownBars: number
+}
+
+/** 回放参数组请求。 */
+export interface PaperReplayVariantRequest {
+  label: string
+  shortMa?: number
+  longMa?: number
+  maxPositions?: number
+  positionPct?: number
+  takeProfitPct?: number
+  stopLossPct?: number
+  maxHoldBars?: number
+  cooldownBars?: number
+}
+
+/** 回放提交请求。 */
+export interface PaperReplayRequest {
+  name?: string
+  symbols: string[]
+  startDate: string
+  endDate: string
+  initialCash?: number
+  variants: PaperReplayVariantRequest[]
+}
+
+/** 回放参数组摘要。 */
+export interface PaperReplayVariant {
+  id: string
+  label: string
+  params: PaperReplayParams
+  finalEquity?: number | null
+  metrics?: PerformanceMetrics | null
+  roundTripCount?: number | null
+  winRate?: number | null
+  payoffRatio?: number | null
+  avgHoldDays?: number | null
+  inSample?: PerformanceMetrics | null
+  outSample?: PerformanceMetrics | null
+}
+
+/** 回放运行。 */
+export interface PaperReplayRun {
+  id: string
+  name?: string | null
+  status: string
+  symbols: string[]
+  benchmarkSymbol?: string | null
+  startDate?: string | null
+  endDate?: string | null
+  initialCash?: number | null
+  sampleCutoffDate?: string | null
+  jobId?: string | null
+  errorMessage?: string | null
+  createdAt?: string | null
+  finishedAt?: string | null
+  variants: PaperReplayVariant[]
+}
+
+/** 回放成交。 */
+export interface PaperReplayFill {
+  id: string
+  tradeDate: string
+  side: string
+  symbol: string
+  qty: number
+  openPrice?: number | null
+  fillPrice?: number | null
+  commission?: number | null
+  stampDuty?: number | null
+  transferFee?: number | null
+  totalFee?: number | null
+  realizedPnl?: number | null
+  exitReason?: string | null
+}
+
+/** 回放参数组详情。 */
+export interface PaperReplayVariantDetail {
+  variant: PaperReplayVariant
+  series: PaperPerformancePoint[]
+  fills: PaperReplayFill[]
+}

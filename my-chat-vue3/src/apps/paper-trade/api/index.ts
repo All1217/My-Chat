@@ -39,6 +39,9 @@ import type {
   PaperPerformanceReport,
   PaperPerformanceSettings,
   PaperPerformanceSettingsRequest,
+  PaperReplayRequest,
+  PaperReplayRun,
+  PaperReplayVariantDetail,
 } from '@/apps/paper-trade/types'
 
 /** 模拟炒股 API：全部走 /ai/apps/paper-trade。 */
@@ -106,6 +109,28 @@ export const paperTradeApi = {
   /** 保存业绩设置。 */
   savePerformanceSettings: (body: PaperPerformanceSettingsRequest) =>
     ragClient.put<PaperPerformanceSettings>('/ai/apps/paper-trade/performance/settings', body),
+
+  /** 历史回放：提交一轮。 */
+  createReplay: (body: PaperReplayRequest) =>
+    ragClient.post<PaperAiSubmit>('/ai/apps/paper-trade/replays', body),
+
+  /** 历史回放：运行列表。 */
+  replays: (limit = 20) =>
+    ragClient.get<PaperReplayRun[]>('/ai/apps/paper-trade/replays', { params: { limit } }),
+
+  /** 历史回放：运行详情。 */
+  replayDetail: (id: string) =>
+    ragClient.get<PaperReplayRun>(`/ai/apps/paper-trade/replays/${id}`),
+
+  /** 历史回放：参数组曲线与成交。 */
+  replayVariant: (id: string, variantId: string) =>
+    ragClient.get<PaperReplayVariantDetail>(
+      `/ai/apps/paper-trade/replays/${id}/variants/${variantId}`,
+    ),
+
+  /** 历史回放：删除运行。 */
+  deleteReplay: (id: string) =>
+    ragClient.delete<void>(`/ai/apps/paper-trade/replays/${id}`),
 
   reset: () => ragClient.post<PaperAccount>('/ai/apps/paper-trade/account/reset'),
 

@@ -109,7 +109,11 @@ public class ChatController {
         String memoryUserText = chatUploadEnrichment.buildMemoryUserText(prompt, files);
 
         return chatOrchestrateStreamService
-                .streamOrchestrate(agentInput, memoryUserText, prompt, chatId, effectiveKbId, ql, criteria)
+                .streamOrchestrate(agentInput, memoryUserText, prompt, chatId, effectiveKbId, ql,
+                        org.springframework.util.StringUtils.hasText(criteria)
+                                ? criteria
+                                : (ql ? com.mychat.agent.quality.MainChatQualityPolicy.DEFAULT_RUBRIC
+                                : null))
                 .doFinally(signalType -> WorkspaceContext.clear());
     }
 

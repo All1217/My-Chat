@@ -139,15 +139,8 @@ public class RoleplayContextAssembler implements TurnContextAssembler {
                 sessionService.conversationMode(session));
         RoleplayUserPersona persona = sessionService.userPersona(session);
         String userName = persona != null && StringUtils.hasText(persona.name()) ? persona.name() : "你";
-        AgentRunContext runContext = new AgentRunContext(
-                "rp-" + UUID.nameUUIDFromBytes(turn.getTurnId().getBytes(StandardCharsets.UTF_8)),
-                AgentScenarioId.ROLEPLAY,
-                turn.getChatId(),
-                null,
-                null,
-                turn.getWorkDir(),
-                session.getId(),
-                Map.of("mode", "roleplay"));
+        String runId = "rp-" + UUID.nameUUIDFromBytes(
+                turn.getTurnId().getBytes(StandardCharsets.UTF_8));
 
         List<ContextBlock> blocks = new ArrayList<>();
         // 生效篇章：会话创建时冻结/覆盖的值；ALL 表示只使用通用条目/绑定
@@ -212,6 +205,31 @@ public class RoleplayContextAssembler implements TurnContextAssembler {
                 turn.getDialogueHistory(), ContextBlock.Source.DERIVED);
         add(blocks, "user.goal", ContextBlock.Role.USER, 100, 2_000,
                 turn.getOriginalPrompt(), ContextBlock.Source.READ_ONLY);
+
+        // 本轮接地事实：知识/世界书命中、过滤数、引用，供 Run 级评估与诊断展示（不改事件表）
+        Map<String, String> runMetadata = new LinkedHashMap<>();
+        runMetadata.put("mode", "roleplay");
+        try {
+            Map<String, Object> grounding = new LinkedHashMap<>();
+            grounding.put("knowledgeHits", knowledge.hits().size());
+            grounding.put("loreHits", lore.all().size());
+            grounding.put("filteredCount", knowledge.filteredCount());
+            grounding.put("fallback", knowledge.fallback());
+            grounding.put("citations", knowledge.citations() == null
+                    ? List.of() : knowledge.citations());
+            runMetadata.put("roleplayGrounding", objectMapper.writeValueAsString(grounding));
+        } catch (Exception exception) {
+            // 接地事实序列化失败不影响本轮上下文装配
+        }
+        AgentRunContext runContext = new AgentRunContext(
+                runId,
+                AgentScenarioId.ROLEPLAY,
+                turn.getChatId(),
+                null,
+                null,
+                turn.getWorkDir(),
+                session.getId(),
+                runMetadata);
 
         ContextBundle bundle = assembler.assemble(runContext, blocks, ContextBudgetPolicy.roleplay());
         return new MainChatContextAssembler.Assembly(

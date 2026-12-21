@@ -5,12 +5,19 @@ import com.mychat.agent.api.AgentScenarioProfile;
 import com.mychat.agent.api.AgentStepResult;
 import com.mychat.agent.api.CompletionRequest;
 import com.mychat.agent.context.ContextPlanner;
+import com.mychat.agent.eval.AgentEvalSanitizer;
 import com.mychat.agent.trace.AgentTraceEvent;
 import com.mychat.agent.trace.AgentTracePublisher;
 import com.mychat.config.AgentMemoryProperties;
 import com.mychat.agent.memory.WorkingMemoryAssembler;
 import com.mychat.agent.memory.WorkingMemoryStore;
 import org.springframework.ai.chat.client.ChatClient;
+import org.springframework.ai.chat.client.ChatClientRequest;
+import org.springframework.ai.chat.client.ChatClientResponse;
+import org.springframework.ai.chat.client.ResponseEntity;
+import org.springframework.ai.chat.client.advisor.api.CallAdvisor;
+import org.springframework.ai.chat.client.advisor.api.CallAdvisorChain;
+import org.springframework.core.Ordered;
 import org.springframework.ai.chat.client.ResponseEntity;
 import org.springframework.ai.chat.metadata.ChatResponseMetadata;
 import org.springframework.ai.chat.metadata.Usage;
@@ -137,8 +144,10 @@ public class StructuredDecisionEngine implements DecisionEngine {
                     + context.nextStepIndex() + "-" + attempt;
             publishTrace(context, traceId, AgentStepResult.Status.RUNNING,
                     "", "", 0, Map.of());
+            PlannerRawCapture capture = new PlannerRawCapture();
+            String failureKind;
             try {
-                PromptResult promptResult = requestDecision(context, validationError);
+                PromptResult promptResult = requestDecision(context, validationError, capture);
                 AgentDecision decision = withWorkerBrief(
                         toDecision(promptResult.payload()), promptResult.workerBrief());
                 validationError = validate(context, decision);
@@ -148,19 +157,30 @@ public class StructuredDecisionEngine implements DecisionEngine {
                             System.currentTimeMillis() - startedAt, promptResult.metadata());
                     return decision;
                 }
+                failureKind = "PLANNER_VALIDATION";
             } catch (RuntimeException exception) {
                 lastFailure = exception;
                 validationError = "结构化输出解析失败: " + exception.getMessage();
+                failureKind = isTransport(exception.getMessage())
+                        ? "MODEL_TRANSPORT" : "PLANNER_PARSE";
+            }
+            // 失败 attempt 才落失败细分与原始输出预览（脱敏、≤500 字），只进内部 span metadata
+            Map<String, Object> failedMeta = new LinkedHashMap<>();
+            failedMeta.put("attemptStep", context.nextStepIndex());
+            failedMeta.put("failureKind", failureKind);
+            if (capture.raw() != null && !capture.raw().isBlank()) {
+                failedMeta.put("rawOutputPreview",
+                        AgentEvalSanitizer.preview(capture.raw(), 500));
             }
             publishTrace(context, traceId, AgentStepResult.Status.FAILED,
-                    "", validationError, System.currentTimeMillis() - startedAt,
-                    Map.of("attemptStep", context.nextStepIndex()));
+                    "", validationError, System.currentTimeMillis() - startedAt, failedMeta);
         }
         throw new IllegalStateException("决策输出两次校验失败: " + validationError, lastFailure);
     }
 
     /** 调用模型生成结构化载荷；返回决策载荷与本次 prompt 的账本。 */
-    private PromptResult requestDecision(AgentDecisionContext context, String validationError) {
+    private PromptResult requestDecision(AgentDecisionContext context, String validationError,
+                                         PlannerRawCapture capture) {
         ContextPlanner.Plan view = contextPlanner.plan(context);
         // 未启用元认知时用原始 prompt，保证提示词字节级不变
         String prompt = context.hasMetaHint() ? PLANNER_PROMPT + META_SECTION : PLANNER_PROMPT;
@@ -178,6 +198,7 @@ public class StructuredDecisionEngine implements DecisionEngine {
                         .param("metaHint", context.metaHint().isBlank() ? "无" : context.metaHint())
                         .param("metaFeedback", context.metaFeedback().isBlank()
                                 ? "无" : context.metaFeedback()))
+                .advisors(capture)
                 .call()
                 .responseEntity(DecisionPayload.class);
         recordUsage(context, response.getResponse());
@@ -191,7 +212,60 @@ public class StructuredDecisionEngine implements DecisionEngine {
                     usage.getCompletionTokens() == null ? 0 : usage.getCompletionTokens());
             metadata.put("promptChars", prompt.length());
         }
+        if (response.getResponse() != null && response.getResponse().getMetadata() != null
+                && response.getResponse().getMetadata().getModel() != null) {
+            metadata.put("modelName", response.getResponse().getMetadata().getModel());
+        }
         return new PromptResult(response.getEntity(), metadata, view.workerBrief());
+    }
+
+    /** 异常文本是否更像模型传输/限流问题。 */
+    private static boolean isTransport(String message) {
+        String lower = message == null ? "" : message.toLowerCase();
+        return lower.contains("timeout") || lower.contains("timed out")
+                || lower.contains("超时") || lower.contains("连接")
+                || lower.contains("connection") || lower.contains("rate limit")
+                || lower.contains("限流") || lower.contains("429")
+                || lower.contains("500") || lower.contains("502")
+                || lower.contains("503") || lower.contains("504");
+    }
+
+    /**
+     * 抓取 Planner 本次原始模型输出（只用于失败 attempt 的诊断预览）。
+     * 透传调用链，不改变请求/响应；原始输出不落公开时间线、不进日志。
+     */
+    private static final class PlannerRawCapture implements CallAdvisor {
+
+        private String raw;
+
+        /** 透传调用并抓取 AssistantMessage 文本。 */
+        @Override
+        public ChatClientResponse adviseCall(ChatClientRequest request, CallAdvisorChain chain) {
+            ChatClientResponse response = chain.nextCall(request);
+            if (response != null && response.chatResponse() != null
+                    && response.chatResponse().getResult() != null
+                    && response.chatResponse().getResult().getOutput() != null) {
+                raw = response.chatResponse().getResult().getOutput().getText();
+            }
+            return response;
+        }
+
+        /** 顾问名。 */
+        @Override
+        public String getName() {
+            return "plannerRawOutputCapture";
+        }
+
+        /** 排在内置模型调用顾问（LOWEST_PRECEDENCE）之前执行。 */
+        @Override
+        public int getOrder() {
+            return 0;
+        }
+
+        /** 抓取到的原始文本。 */
+        private String raw() {
+            return raw;
+        }
     }
 
     /** 场景开放了 recall 时才注入回读参数说明，避免把未注册动作写进提示。 */

@@ -16,6 +16,7 @@ import com.mychat.agent.runtime.AgentLoop;
 import com.mychat.agent.runtime.AgentRunControl;
 import com.mychat.agent.runtime.AnswerPolicyRegistry;
 import com.mychat.agent.runtime.DirectAnswerPolicy;
+import com.mychat.agent.runtime.RoleplayAnswerPolicy;
 import com.mychat.agent.runtime.LoopGuard;
 import com.mychat.agent.runtime.ActionOutputContractRegistry;
 import com.mychat.agent.runtime.ScenarioCompletionPolicyRegistry;
@@ -59,7 +60,8 @@ public final class EvalHarness {
         approvalProperties.setAskTools(evalCase.askTools());
         AgentLoop loop = new AgentLoop(
                 new ActionRegistry(handlers(evalCase)),
-                new AnswerPolicyRegistry(List.of(new DirectAnswerPolicy())),
+                new AnswerPolicyRegistry(List.of(new DirectAnswerPolicy(),
+                        new RoleplayAnswerPolicy())),
                 new LoopGuard(),
                 List.of(),
                 new BlockableJournal(Set.copyOf(evalCase.blockedActions())),
@@ -76,7 +78,7 @@ public final class EvalHarness {
                 evalCase.maxSteps(),
                 evalCase.maxToolCalls(),
                 "text",
-                "direct");
+                evalCase.answerPolicy());
         AgentRunContext context = new AgentRunContext(
                 "eval-" + evalCase.id(),
                 AgentScenarioId.valueOf(evalCase.scenario()),
@@ -116,8 +118,10 @@ public final class EvalHarness {
     private List<StubChatModel.ScriptedTurn> scriptedTurns(EvalCase evalCase) throws Exception {
         List<StubChatModel.ScriptedTurn> turns = new ArrayList<>();
         for (EvalCase.StubTurn turn : evalCase.stubTurns()) {
+            String raw = turn.raw() != null && !turn.raw().isBlank()
+                    ? turn.raw() : objectMapper.writeValueAsString(turn.response());
             turns.add(new StubChatModel.ScriptedTurn(
-                    objectMapper.writeValueAsString(turn.response()),
+                    raw,
                     turn.promptTokens(),
                     turn.completionTokens(),
                     turn.model()));

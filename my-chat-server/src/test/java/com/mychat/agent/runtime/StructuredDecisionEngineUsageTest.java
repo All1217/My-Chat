@@ -10,6 +10,7 @@ import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentMatchers;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.chat.client.ResponseEntity;
+import org.springframework.ai.chat.client.advisor.api.Advisor;
 import org.springframework.ai.chat.messages.AssistantMessage;
 import org.springframework.ai.chat.metadata.ChatResponseMetadata;
 import org.springframework.ai.chat.metadata.Usage;
@@ -104,6 +105,7 @@ class StructuredDecisionEngineUsageTest {
             when(client.prompt()).thenReturn(requestSpec);
             when(requestSpec.user(
                     ArgumentMatchers.<Consumer<ChatClient.PromptUserSpec>>any())).thenReturn(requestSpec);
+            when(requestSpec.advisors(ArgumentMatchers.<Advisor[]>any())).thenReturn(requestSpec);
             when(requestSpec.call()).thenReturn(responseSpec);
             when(responseSpec.responseEntity(StructuredDecisionEngine.DecisionPayload.class))
                     .thenAnswer(invocation -> stubAnswer);

@@ -18,6 +18,7 @@ final class RunState {
     private final List<AgentDecision> decisions = new ArrayList<>();
     private final UsageLedger usage = new UsageLedger();
     private int toolCalls;
+    private int finishRejections;
 
     /** 用已完成步骤初始化。 */
     private RunState(List<AgentStepResult> completedSteps) {
@@ -57,6 +58,16 @@ final class RunState {
     /** 工具调用数，按步骤元数据累计。 */
     int toolCalls() {
         return toolCalls;
+    }
+
+    /** 本轮 finish 被拒次数（角色扮演未调动作 / 元认知否决）。 */
+    int finishRejections() {
+        return finishRejections;
+    }
+
+    /** 记录一次 finish 被拒。 */
+    void incrementFinishRejections() {
+        finishRejections++;
     }
 
     /** 记录一次动作决策。 */

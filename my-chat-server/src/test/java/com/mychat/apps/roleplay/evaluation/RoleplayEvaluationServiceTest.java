@@ -57,7 +57,7 @@ class RoleplayEvaluationServiceTest {
         service = new RoleplayEvaluationService(
                 evaluationMapper, dimensionMapper, sessionService, eventService,
                 new RoleplayEvidenceVerifier(), repairService, mock(AsyncJobService.class),
-                chatClient, growthArchiveService, objectMapper, false);
+                chatClient, growthArchiveService, objectMapper, false, null);
     }
 
     /** 成功评估：4 维落库；接地证据 chunkId 校验通过；低接地分产出 LOW_GROUNDING。 */

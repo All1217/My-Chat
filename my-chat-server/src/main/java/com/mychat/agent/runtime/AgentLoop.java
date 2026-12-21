@@ -130,7 +130,7 @@ public class AgentLoop {
         AgentRunResult result;
         try {
             termination = iterate(request, profile, decisionEngine, state, startedAt, envelope);
-            result = finish(request, termination, state, startedAt);
+            result = finish(request, profile, termination, state, startedAt);
         } finally {
             // 步号只在循环内有效，退出后必须清掉，避免下一轮思考挂错步骤
             TurnStreamContext.clearStep();
@@ -144,7 +144,6 @@ public class AgentLoop {
     private Termination iterate(AgentRunRequest request, AgentScenarioProfile profile,
                                 DecisionEngine decisionEngine, RunState state, long startedAt,
                                 BudgetEnvelope envelope) {
-        int finishRejections = 0;
         while (state.nextStepIndex() <= envelope.effectiveMaxSteps()) {
             // 1. 外部信号与预算优先裁决，避免白花一次模型调用。
             Termination interrupted = terminationPolicy.check(
@@ -168,15 +167,18 @@ public class AgentLoop {
             if (decisionFailure != null) {
                 return decisionFailure;
             }
-            AgentDecision decision = call.decision();
+                AgentDecision decision = call.decision();
             if (decision.finish()) {
                 // 2.1 策略前置：要求先有成功动作观察的场景（角色扮演）拒绝空 finish，重试 Planner
                 AnswerPolicy finishPolicy = answerPolicies.require(profile.answerPolicy());
                 if (!finishPolicy.allowsFinish(decision, state.steps())) {
-                    finishRejections++;
-                    if (finishRejections > MAX_FINISH_REJECTIONS) {
-                        return new Termination(AgentFailureCode.DECISION_ERROR, "",
-                                "角色扮演回合未调用 roleplay 动作，无法生成回复");
+                    state.incrementFinishRejections();
+                    publishFinishRejected(request, decision, state);
+                    if (state.finishRejections() > MAX_FINISH_REJECTIONS) {
+                        return Termination.of(AgentFailureCode.DECISION_ERROR, "",
+                                "角色扮演回合未调用 roleplay 动作，无法生成回复",
+                                "ROLEPLAY_FINISH_REJECTED", state.nextStepIndex(),
+                                state.finishRejections());
                     }
                     continue;
                 }
@@ -187,8 +189,8 @@ public class AgentLoop {
                             .answer(request, decision, state.steps()));
                 }
                 // 2.3 驳回必须有限次：否则"驳回→再交付"会原地空转烧预算
-                finishRejections++;
-                if (finishRejections > MAX_FINISH_REJECTIONS) {
+                state.incrementFinishRejections();
+                if (state.finishRejections() > MAX_FINISH_REJECTIONS) {
                     return Termination.finished(answerPolicies.require(profile.answerPolicy())
                             .answer(request, decision, state.steps()));
                 }
@@ -200,7 +202,8 @@ public class AgentLoop {
                     decision, state.decisions(), state.steps());
             if (detection.hit()) {
                 publishGuardrail(request, detection, decision, state.nextStepIndex());
-                return new Termination(AgentFailureCode.GUARD_PAUSED, "", detection.message());
+                return Termination.of(AgentFailureCode.GUARD_PAUSED, "", detection.message(),
+                        detection.rule().name(), state.nextStepIndex(), null);
             }
             state.addDecision(decision);
 
@@ -208,8 +211,8 @@ public class AgentLoop {
             try {
                 handler = requireAllowedAction(profile, decision.actionId());
             } catch (IllegalArgumentException exception) {
-                return new Termination(AgentFailureCode.ACTION_NOT_ALLOWED, "",
-                        exception.getMessage());
+                return Termination.of(AgentFailureCode.ACTION_NOT_ALLOWED, "",
+                        exception.getMessage(), "ACTION_NOT_ALLOWED", state.nextStepIndex(), null);
             }
 
             // 4. 幂等 journal：已完成的写动作直接回放，被拒则暂停。
@@ -222,16 +225,18 @@ public class AgentLoop {
                 continue;
             }
             if (!preparation.proceed()) {
-                return new Termination(AgentFailureCode.PREPARE_BLOCKED, "",
-                        preparation.blockedReason());
+                return Termination.of(AgentFailureCode.PREPARE_BLOCKED, "",
+                        preparation.blockedReason(), "PREPARE_BLOCKED",
+                        state.nextStepIndex(), null);
             }
 
             // 5. 高危动作先落审批再暂停；恢复时从同一步继续，不重放已完成动作。
             if (requiresApproval(handler, request, decision, state.nextStepIndex())) {
                 executionJournal.requestApproval(request, decision, handler.action(),
                         state.nextStepIndex(), preparation.idempotencyKey());
-                return new Termination(AgentFailureCode.APPROVAL_WAIT, "",
-                        "动作等待批准: " + decision.actionId());
+                return Termination.of(AgentFailureCode.APPROVAL_WAIT, "",
+                        "动作等待批准: " + decision.actionId(), "APPROVAL_WAIT",
+                        state.nextStepIndex(), null);
             }
 
             // 6. 执行动作；失败作为结构化观察回灌，允许 Planner 改选动作。
@@ -251,13 +256,13 @@ public class AgentLoop {
             }
             // 预算仍按「动作步数」计数，避免真实工具次数改变五条 paper 链路的默认预算语义。
             if (state.stepCount() > profile.maxToolCalls()) {
-                return new Termination(AgentFailureCode.TOOL_BUDGET, "",
-                        "超过最大工具调用预算");
+                return Termination.of(AgentFailureCode.TOOL_BUDGET, "",
+                        "超过最大工具调用预算", "BUDGET_TOOL", state.nextStepIndex(), null);
             }
         }
         // 7. 步预算耗尽：用已收集到的最实质观察做一次「强制收尾」，避免只回[未完成]。
-        return new Termination(AgentFailureCode.STEP_BUDGET, bestObservation(state.steps()),
-                "超过最大步骤预算");
+        return Termination.of(AgentFailureCode.STEP_BUDGET, bestObservation(state.steps()),
+                "超过最大步骤预算", "BUDGET_STEP", state.nextStepIndex(), null);
     }
 
     /** 组装元认知可见的只读快照；不暴露 RunState 本身。 */
@@ -294,15 +299,30 @@ public class AgentLoop {
                     meta.planRender(request.context().runId())));
         } catch (Exception exception) {
             log.warn("决策失败 runId={}: {}", request.context().runId(), exception.getMessage());
-            return new Termination(AgentFailureCode.DECISION_ERROR, "",
-                    "决策失败: " + exception.getMessage());
+            String detail = isTransportMessage(exception.getMessage())
+                    ? "MODEL_TRANSPORT" : "DECISION_PARSE";
+            return Termination.of(AgentFailureCode.DECISION_ERROR, "",
+                    "决策失败: " + exception.getMessage(), detail,
+                    state.nextStepIndex(), null);
         } finally {
             state.usage().add(call.promptTokens, call.completionTokens, call.modelName);
         }
         if (call.decision == null) {
-            return new Termination(AgentFailureCode.DECISION_ERROR, "", "决策器返回空结果");
+            return Termination.of(AgentFailureCode.DECISION_ERROR, "", "决策器返回空结果",
+                    "DECISION_EMPTY", state.nextStepIndex(), null);
         }
         return null;
+    }
+
+    /** 异常文本是否更像模型传输/限流问题；仅用于失败细分展示。 */
+    private static boolean isTransportMessage(String message) {
+        String lower = message == null ? "" : message.toLowerCase();
+        return lower.contains("timeout") || lower.contains("timed out")
+                || lower.contains("超时") || lower.contains("连接")
+                || lower.contains("connection") || lower.contains("rate limit")
+                || lower.contains("限流") || lower.contains("429")
+                || lower.contains("500") || lower.contains("502")
+                || lower.contains("503") || lower.contains("504");
     }
 
     /** 取已成功步骤里最实质的观察（跳过回读类动作），作为预算耗尽时的兜底答复。 */
@@ -387,8 +407,8 @@ public class AgentLoop {
     }
 
     /** 统一收口：按终止结论生成指标，补齐 runId / scenario 后通知监听器。 */
-    private AgentRunResult finish(AgentRunRequest request, Termination termination,
-                                  RunState state, long startedAt) {
+    private AgentRunResult finish(AgentRunRequest request, AgentScenarioProfile profile,
+                                  Termination termination, RunState state, long startedAt) {
         // 元认知自评的 token 也要并入 Run 账本，避免总账漏计
         MetaUsage metaUsage = meta.drainUsage(request.context().runId());
         if (metaUsage.promptTokens() > 0 || metaUsage.completionTokens() > 0) {
@@ -406,6 +426,27 @@ public class AgentLoop {
         metrics.put("actionCount", state.stepCount());
         metrics.put("terminationReason", termination.code().name());
         metrics.put("failureCode", termination.code().name());
+        // 失败细分与出错位置：供看板根因归类与诊断（不替代 failureCode 契约）
+        if (termination.detailCode() != null) {
+            metrics.put("failureDetailCode", termination.detailCode());
+        }
+        if (termination.originStepIndex() != null) {
+            metrics.put("originStepIndex", termination.originStepIndex());
+        }
+        if (termination.originAttempt() != null) {
+            metrics.put("originAttempt", termination.originAttempt());
+        }
+        if (state.finishRejections() > 0) {
+            metrics.put("finishRejections", state.finishRejections());
+        }
+        metrics.put("maxSteps", profile == null ? 0 : profile.maxSteps());
+        metrics.put("maxToolCalls", profile == null ? 0 : profile.maxToolCalls());
+        if (request.parameters().get("maxTokens") != null) {
+            metrics.put("maxTokens", request.parameters().get("maxTokens"));
+        }
+        if (request.parameters().get("maxDurationMs") != null) {
+            metrics.put("maxDurationMs", request.parameters().get("maxDurationMs"));
+        }
         // 元认知裁决过的 Run 会让 pipeline 质量环跳过，避免重复付费
         String metaStopReason = meta.stopReason(request.context().runId());
         if (!metaStopReason.isBlank()) {
@@ -460,6 +501,34 @@ public class AgentLoop {
                         "rule", detection.rule().name(),
                         "actionId", decision.actionId(),
                         "failureCode", AgentFailureCode.GUARD_PAUSED.name())));
+    }
+
+    /** finish 被拒时发布 GUARDRAIL Span（唯一 stepId），保留拒绝次数与位置，不覆盖历史。 */
+    private void publishFinishRejected(AgentRunRequest request, AgentDecision decision,
+                                       RunState state) {
+        String runId = request.context().runId();
+        Map<String, Object> metadata = new LinkedHashMap<>();
+        metadata.put("scenario", request.context().scenarioId().name());
+        metadata.put("rule", "FINISH_REJECTED");
+        metadata.put("actionId", decision.actionId());
+        metadata.put("attemptStep", state.nextStepIndex());
+        metadata.put("rejections", state.finishRejections());
+        metadata.put("reason", "未调用终止动作就 finish");
+        metadata.put("failureCode", state.finishRejections() > MAX_FINISH_REJECTIONS
+                ? AgentFailureCode.DECISION_ERROR.name() : "");
+        tracePublisher.publish(new AgentTraceEvent(
+                runId,
+                runId + "-finish-reject-" + state.finishRejections(),
+                null,
+                AgentTraceEvent.Type.GUARDRAIL,
+                AgentStepResult.Status.SUCCEEDED,
+                "FINISH_REJECTED",
+                "",
+                "未调用终止动作就 finish，被 AnswerPolicy 拒绝",
+                List.of(),
+                0,
+                null,
+                metadata));
     }
 
     /** 一次 Planner 调用的结果：决策、usage 与模型名，由决策时填充。 */

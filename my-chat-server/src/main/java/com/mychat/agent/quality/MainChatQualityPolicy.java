@@ -13,6 +13,9 @@ import java.util.Set;
 @Component
 public class MainChatQualityPolicy {
 
+    /** 服务端默认 rubric：ChatController 未传 criteria 时兜底，避免主聊天质量环在 UI 链路空转。 */
+    public static final String DEFAULT_RUBRIC = "交付物需结构清晰、内容完整、可直接使用；关键结论有依据；遵循用户约束；语言简洁、无空洞套话。";
+
     private static final Set<String> IMPROVABLE_HINTS = Set.of(
             "代码", "文档", "报告", "研究", "方案", "readme",
             ".md", ".java", ".vue", ".ts", ".py");

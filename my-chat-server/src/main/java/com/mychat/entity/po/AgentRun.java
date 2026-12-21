@@ -55,6 +55,10 @@ public class AgentRun {
     private String failureCode;
     @TableField("degraded")
     private Boolean degraded;
+    @TableField("elapsed_ms")
+    private Long elapsedMs;
+    @TableField("attempt_no")
+    private Integer attemptNo;
     @TableField("started_at")
     private LocalDateTime startedAt;
     @TableField("completed_at")

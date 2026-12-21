@@ -58,6 +58,7 @@ public class RoleplayEvaluationService {
     private final RoleplayGrowthArchiveService growthArchiveService;
     private final ObjectMapper objectMapper;
     private final boolean inline;
+    private final RoleplayRecapAssessmentProjector recapProjector;
 
     /** 注入评估依赖；inline=true 时本地演示同步跑。 */
     public RoleplayEvaluationService(
@@ -71,7 +72,8 @@ public class RoleplayEvaluationService {
             @Qualifier("agentWorkflowChatClient") ChatClient chatClient,
             RoleplayGrowthArchiveService growthArchiveService,
             ObjectMapper objectMapper,
-            @Value("${roleplay.evaluation.inline:false}") boolean inline) {
+            @Value("${roleplay.evaluation.inline:false}") boolean inline,
+            RoleplayRecapAssessmentProjector recapProjector) {
         this.evaluationMapper = evaluationMapper;
         this.dimensionMapper = dimensionMapper;
         this.sessionService = sessionService;
@@ -83,6 +85,7 @@ public class RoleplayEvaluationService {
         this.growthArchiveService = growthArchiveService;
         this.objectMapper = objectMapper;
         this.inline = inline;
+        this.recapProjector = recapProjector;
     }
 
     /** 提交一次评估：先落 PENDING，再异步执行；inline 模式直接跑。 */
@@ -365,6 +368,14 @@ public class RoleplayEvaluationService {
             growthArchiveService.archive(sessionService.require(sessionId), evaluation);
         } catch (Exception exception) {
             log.warn("写入复盘成长档案失败 sessionId={}: {}", sessionId, exception.getMessage());
+        }
+        // 预期评估台账投影（roleplay.recap@rp-eval-v2）；失败不影响复盘落库
+        try {
+            if (recapProjector != null) {
+                recapProjector.project(evaluation, sessionId);
+            }
+        } catch (Exception exception) {
+            log.warn("投影复盘评估台账失败 sessionId={}: {}", sessionId, exception.getMessage());
         }
     }
 

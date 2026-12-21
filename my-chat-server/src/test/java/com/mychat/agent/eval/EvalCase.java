@@ -24,9 +24,11 @@ public record EvalCase(
         List<String> missingActions,
         List<String> blockedActions,
         int actionDelayMs,
-        Expect expect) {
+        Expect expect,
+        String answerPolicy,
+        Boolean runnable) {
 
-    /** 固化可空集合。 */
+    /** 固化可空集合；answerPolicy 缺省 direct（兼容既有基线用例），runnable 缺省 true。 */
     public EvalCase {
         actions = actions == null ? List.of() : List.copyOf(actions);
         tools = tools == null ? List.of() : List.copyOf(tools);
@@ -40,6 +42,9 @@ public record EvalCase(
         stubTurns = stubTurns == null ? List.of() : List.copyOf(stubTurns);
         missingActions = missingActions == null ? List.of() : List.copyOf(missingActions);
         blockedActions = blockedActions == null ? List.of() : List.copyOf(blockedActions);
+        answerPolicy = answerPolicy == null || answerPolicy.isBlank()
+                ? "direct" : answerPolicy.trim();
+        runnable = runnable == null ? Boolean.TRUE : runnable;
     }
 
     /** 恢复场景的已完成步骤。 */
@@ -61,17 +66,19 @@ public record EvalCase(
         }
     }
 
-    /** 脚本化模型的一轮响应。 */
+    /** 脚本化模型的一轮响应；raw 非空时直接作为原始模型输出（用于复现解析失败）。 */
     public record StubTurn(
             Map<String, Object> response,
             int promptTokens,
             int completionTokens,
-            String model) {
+            String model,
+            String raw) {
 
-        /** 固化 response 与模型名。 */
+        /** 固化 response 与模型名；raw 空白视为未提供。 */
         public StubTurn {
             response = response == null ? Map.of() : Map.copyOf(response);
             model = model == null || model.isBlank() ? "stub-model" : model;
+            raw = raw == null || raw.isBlank() ? null : raw;
         }
     }
 

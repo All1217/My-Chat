@@ -60,7 +60,7 @@ public class ScenarioAgentService {
         int attempts = Math.max(1, retry.maxAttempts());
         AgentRunResult last = null;
         for (int attempt = 1; attempt <= attempts; attempt++) {
-            last = execute(command, profile);
+            last = execute(command, profile, attempt);
             if (!shouldRetry(last, attempt, attempts)) {
                 return withAttempts(last, attempt);
             }
@@ -73,8 +73,9 @@ public class ScenarioAgentService {
         return withAttempts(last, attempts);
     }
 
-    /** 单次执行：建上下文 → 调 Runtime。 */
-    private AgentRunResult execute(ScenarioRunCommand command, AgentScenarioProfile profile) {
+    /** 单次执行：建上下文 → 调 Runtime；attempt 为任务级重试序号（1-based）。 */
+    private AgentRunResult execute(ScenarioRunCommand command, AgentScenarioProfile profile,
+                                   int attempt) {
         String runId = "run-" + UUID.randomUUID().toString().replace("-", "");
         String conversationId = StringUtils.hasText(command.conversationId())
                 ? command.conversationId().trim() : runId;
@@ -88,6 +89,7 @@ public class ScenarioAgentService {
             parameters.put("rubric", command.rubric().trim());
         }
         parameters.putAll(command.attributes() == null ? Map.of() : command.attributes());
+        parameters.put("attemptNo", attempt);
         AgentRunContext context = new AgentRunContext(
                 runId,
                 command.scenarioId(),

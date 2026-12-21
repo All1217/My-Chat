@@ -3,10 +3,14 @@ package com.mychat.agent.runtime;
 import com.mychat.agent.api.AgentRunRequest;
 import com.mychat.agent.api.AgentRunResult;
 import com.mychat.agent.api.AgentScenarioProfile;
+import com.mychat.agent.eval.AgentRunEvaluationHook;
 import com.mychat.agent.persistence.AgentCheckpoint;
 import com.mychat.agent.persistence.AgentRunRepository;
 import com.mychat.agent.quality.AgentQualityPolicyRegistry;
 import com.mychat.entity.po.AgentRun;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 import java.util.LinkedHashMap;
@@ -16,21 +20,38 @@ import java.util.Map;
 @Component
 public class DefaultAgentRuntime implements AgentRuntime {
 
+    private static final Logger log = LoggerFactory.getLogger(DefaultAgentRuntime.class);
+
     private final ScenarioProfileRegistry profiles;
     private final WorkflowRunner workflowRunner;
     private final AgentQualityPolicyRegistry qualityPolicies;
     private final AgentRunRepository repository;
     private final AgentRunControl runControl;
+    private final AgentRunEvaluationHook evaluationHook;
 
-    /** 注入运行时依赖。 */
+    /** 兼容既有测试/调用方：不挂评估钩子。 */
     public DefaultAgentRuntime(ScenarioProfileRegistry profiles, WorkflowRunner workflowRunner,
                                AgentQualityPolicyRegistry qualityPolicies,
                                AgentRunRepository repository, AgentRunControl runControl) {
+        this(profiles, workflowRunner, qualityPolicies, repository, runControl,
+                (request, profile, result) -> {
+                });
+    }
+
+    /** 注入运行时依赖与评估钩子（成功记质量、失败建事故；fail-open）。 */
+    @Autowired
+    public DefaultAgentRuntime(ScenarioProfileRegistry profiles, WorkflowRunner workflowRunner,
+                               AgentQualityPolicyRegistry qualityPolicies,
+                               AgentRunRepository repository, AgentRunControl runControl,
+                               AgentRunEvaluationHook evaluationHook) {
         this.profiles = profiles;
         this.workflowRunner = workflowRunner;
         this.qualityPolicies = qualityPolicies;
         this.repository = repository;
         this.runControl = runControl;
+        this.evaluationHook = evaluationHook == null
+                ? (request, profile, result) -> {
+                } : evaluationHook;
     }
 
     /** 加载场景 Profile 后执行。 */
@@ -38,9 +59,11 @@ public class DefaultAgentRuntime implements AgentRuntime {
     public AgentRunResult run(AgentRunRequest request) {
         validate(request);
         AgentScenarioProfile profile = profiles.require(request.context().scenarioId());
-        AgentRunResult result = workflowRunner.run(
+        AgentRunResult raw = workflowRunner.run(
                 profile.workflowStrategy(), request, profile);
-        return applyQuality(request, profile, result);
+        AgentRunResult result = applyQuality(request, profile, raw);
+        evaluationHook.afterRun(request, profile, result);
+        return result;
     }
 
     /** 从持久化安全边界继续执行；与 run 共用同一条策略路径。 */
@@ -57,10 +80,12 @@ public class DefaultAgentRuntime implements AgentRuntime {
         }
         AgentScenarioProfile profile = profiles.require(checkpoint.request().context().scenarioId());
         AgentRunRequest resumeRequest = withTokenBaseline(checkpoint.request(), run);
-        AgentRunResult result = workflowRunner.run(
+        AgentRunResult raw = workflowRunner.run(
                 profile.workflowStrategy(), resumeRequest, profile,
                 checkpoint.completedSteps());
-        return applyQuality(resumeRequest, profile, result);
+        AgentRunResult result = applyQuality(resumeRequest, profile, raw);
+        evaluationHook.afterRun(resumeRequest, profile, result);
+        return result;
     }
 
     /** 写入跨进程取消信号。 */
@@ -103,16 +128,22 @@ public class DefaultAgentRuntime implements AgentRuntime {
                 || "BUDGET_EXHAUSTED".equals(status);
     }
 
-    /** 执行 Profile 质量策略，并同步持久化新增质量指标。 */
+    /**
+     * 执行 Profile 质量策略；评估异常 fail-open（保留原结果），不再二次 completeRun。
+     * <p>质量结果由评估钩子另行落台账，避免覆盖 Run 的完成时间/耗时与成本口径。
+     */
     private AgentRunResult applyQuality(
             AgentRunRequest request,
             AgentScenarioProfile profile,
             AgentRunResult result) {
-        AgentRunResult evaluated = qualityPolicies.require(
-                profile.qualityPolicy()).evaluate(request, result);
-        if (evaluated != result) {
-            repository.completeRun(request.context().runId(), evaluated);
+        try {
+            AgentRunResult evaluated = qualityPolicies.require(
+                    profile.qualityPolicy()).evaluate(request, result);
+            return evaluated == null ? result : evaluated;
+        } catch (RuntimeException exception) {
+            log.warn("质量策略执行失败，保留原结果 runId={}: {}",
+                    request.context().runId(), exception.getMessage());
+            return result;
         }
-        return evaluated;
     }
 }

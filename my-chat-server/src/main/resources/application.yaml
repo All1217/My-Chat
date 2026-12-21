@@ -312,6 +312,30 @@ agent:
     safety-margin: 512
     scenario-budgets:
       MAIN_CHAT: 24000
+  # 评估体系：失败全量（0 token）+ 确定性全量 + 成功按场景抽样 LLM judge；关闭时全部短路
+  eval:
+    enabled: true
+    llm-enabled: true
+    # 失败 attempt 原始输出预览（仅 /runs/{id}/diagnosis 可见，脱敏截断）
+    raw-preview-enabled: true
+    raw-preview-max-chars: 500
+    raw-preview-retention-days: 14
+    # judge 模型 id；留空复用 agentWorkflowChatClient
+    judge-model: ""
+    judge-input-max-tokens: 4000
+    # 周评估 token 硬上限；超限写 SKIPPED(SKIPPED_BUDGET)
+    weekly-token-budget: 100000
+    # 样本数不足只显示计数不显示比率
+    min-sample-for-rate: 5
+    # 成功样本随机抽检人工复核比例
+    review-sample-rate: 0.1
+    warehouse-max-per-week: 10
+    main-chat-max-per-week: 3
+    main-chat-rate: 0.1
+    papertrade-max-per-week: 5
+    # 事故转回归用例导出目录（相对服务端工作目录）
+    inbox-dir: target/agent-eval/inbox
+    incident-backfill-days: 7
 
 # 角色扮演：目录/整本资料一键生成（P1 工作区导入）
 roleplay:

@@ -72,6 +72,7 @@ public class AgentRunRepository {
         run.setOutputTokens(0L);
         run.setTotalTokens(0L);
         run.setDegraded(false);
+        run.setAttemptNo(attemptNo(request.parameters().get("attemptNo")));
         run.setCreatedAt(now);
         run.setUpdatedAt(now);
         runMapper.insert(run);
@@ -177,6 +178,7 @@ public class AgentRunRepository {
         run.setModelName(text(result.metrics().get("modelName")));
         run.setFailureCode(failureCode(result));
         run.setDegraded(Boolean.TRUE.equals(result.metrics().get("degraded")));
+        run.setElapsedMs(longValue(result.metrics().get("elapsedMs")));
         run.setUpdatedAt(LocalDateTime.now());
         if (isTerminal(result.status())) {
             run.setCompletedAt(LocalDateTime.now());
@@ -589,6 +591,22 @@ public class AgentRunRepository {
     }
 
     /** 转长整数。 */
+    /** 安全读取参数中的重试序号；缺省 1。 */
+    private static int attemptNo(Object value) {
+        if (value instanceof Number number) {
+            return Math.max(1, number.intValue());
+        }
+        if (value == null) {
+            return 1;
+        }
+        try {
+            return Math.max(1, Integer.parseInt(String.valueOf(value).trim()));
+        } catch (NumberFormatException exception) {
+            return 1;
+        }
+    }
+
+    /** 安全读取 token 数值。 */
     private long longValue(Object value) {
         return value instanceof Number number ? Math.max(0, number.longValue()) : 0L;
     }

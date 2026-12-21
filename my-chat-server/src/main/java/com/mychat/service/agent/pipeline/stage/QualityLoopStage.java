@@ -45,6 +45,7 @@ public class QualityLoopStage implements ChatTurnStage {
     private final ChatClientProfileFactory clientFactory;
     private final ScenarioProfileRegistry profileRegistry;
     private final AgentTracePublisher tracePublisher;
+    private final com.mychat.agent.eval.AgentEvalQualityLoopRecorder evalRecorder;
 
     /** 兼容既有测试/调用方：无 Trace 发布器时不落 EVALUATOR span。 */
     public QualityLoopStage(
@@ -54,10 +55,10 @@ public class QualityLoopStage implements ChatTurnStage {
             ChatClientProfileFactory clientFactory,
             ScenarioProfileRegistry profileRegistry) {
         this(agentEvaluatorOptimizerService, workspaceUtil, qualityPolicy, clientFactory,
-                profileRegistry, null);
+                profileRegistry, null, null);
     }
 
-    /** 注入质量服务、工作区、MAIN_CHAT Profile 客户端与 Trace 发布器。 */
+    /** 注入质量服务、工作区、MAIN_CHAT Profile 客户端、Trace 发布器与评估台账记录器。 */
     @org.springframework.beans.factory.annotation.Autowired
     public QualityLoopStage(
             AgentEvaluatorOptimizerService agentEvaluatorOptimizerService,
@@ -65,13 +66,15 @@ public class QualityLoopStage implements ChatTurnStage {
             MainChatQualityPolicy qualityPolicy,
             ChatClientProfileFactory clientFactory,
             ScenarioProfileRegistry profileRegistry,
-            AgentTracePublisher tracePublisher) {
+            AgentTracePublisher tracePublisher,
+            com.mychat.agent.eval.AgentEvalQualityLoopRecorder evalRecorder) {
         this.agentEvaluatorOptimizerService = agentEvaluatorOptimizerService;
         this.workspaceUtil = workspaceUtil;
         this.qualityPolicy = qualityPolicy;
         this.clientFactory = clientFactory;
         this.profileRegistry = profileRegistry;
         this.tracePublisher = tracePublisher;
+        this.evalRecorder = evalRecorder;
     }
 
     /**
@@ -89,6 +92,9 @@ public class QualityLoopStage implements ChatTurnStage {
     public Mono<Void> execute(ChatTurnContext ctx) {
         MainChatQualityPolicy.Decision decision = qualityPolicy.decide(ctx);
         if (!decision.run()) {
+            if (evalRecorder != null) {
+                evalRecorder.recordSkipped(ctx, decision.reason());
+            }
             return Mono.empty();
         }
         return Mono.fromRunnable(() -> runQualityLoop(
@@ -96,6 +102,9 @@ public class QualityLoopStage implements ChatTurnStage {
                 .subscribeOn(Schedulers.boundedElastic())
                 .onErrorResume(e -> {
                     log.warn("质量环执行失败 turnId={}: {}", ctx.getTurnId(), e.getMessage());
+                    if (evalRecorder != null) {
+                        evalRecorder.recordSkipped(ctx, "质量环执行异常: " + e.getMessage());
+                    }
                     emitQualityProgress(ctx, "quality-1", AgentStepResult.Status.FAILED,
                             "质量检查失败", "质量环执行异常", 0);
                     ChatTurnEmitter.emit(ctx, ChatStreamEvent.step(
@@ -116,6 +125,9 @@ public class QualityLoopStage implements ChatTurnStage {
         }
         if (!StringUtils.hasText(path)) {
             log.warn("qualityLoop=true 但未解析到 write 路径，已跳过质量环 turnId={}", ctx.getTurnId());
+            if (evalRecorder != null) {
+                evalRecorder.recordSkipped(ctx, "未解析到 write 路径");
+            }
             return;
         }
 
@@ -145,6 +157,9 @@ public class QualityLoopStage implements ChatTurnStage {
         }
         emitQualityLoopSteps(ctx, eoResult);
         publishEvaluatorSpans(ctx, eoResult);
+        if (evalRecorder != null) {
+            evalRecorder.recordResult(ctx, eoResult);
+        }
         if (eoResult != null) {
             String summary = "\n\n（写盘质量环："
                     + (eoResult.isPassed() ? "已通过" : "未完全通过")

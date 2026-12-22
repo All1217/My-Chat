@@ -115,7 +115,8 @@
         <el-table-column label="结论" width="96">
           <template #default="{ row }">
             <el-tag v-if="!row.dataOk" type="warning" effect="plain" size="small">数据不足</el-tag>
-            <el-tag v-else-if="row.triggered" type="success" size="small">触发 3/4</el-tag>
+            <el-tag v-else-if="row.triggered" type="success" size="small">触发 {{ row.score }}/4</el-tag>
+            <el-tag v-else-if="row.watch" type="warning" effect="plain" size="small">观察 {{ row.score }}/4</el-tag>
             <el-tag v-else type="info" effect="plain" size="small">未触发</el-tag>
           </template>
         </el-table-column>
@@ -126,8 +127,8 @@
       <el-empty v-else description="暂无分析结果，点击“立即分析”或等待工作日 09:00 定时任务" :image-size="64" />
 
       <p class="disclaimer">
-        规则：收盘价 &gt; MA200、RSI(2) ≤ 10、收盘价 ≤ 20 日布林下轨、放量阳线（量比 ≥ 1.2）四层满足 3 层触发提醒；未触发不发信。
-        定时与收件人请在「账户设置 → 定时工作流」修改。仅供观察，不构成投资建议。
+        规则：收盘价 &gt; MA200、RSI(2) ≤ 10、收盘价 ≤ 20 日布林下轨、放量阳线（量比 ≥ 1.2）四层等权，
+        达到账户设置的触发层数（默认 3 层）发强提醒邮件；2/4 进入观察名单，可按设置发观察摘要。定时、触发层数与收件人请在「账户设置 → 定时工作流」修改。仅供观察，不构成投资建议。
       </p>
     </section>
   </div>
@@ -163,6 +164,7 @@ const runSummary = computed(() => {
     `交易日 ${run.tradeDate || '—'}`,
     `分析 ${run.analyzedCount ?? 0} 只`,
     `触发 ${run.triggeredCount ?? 0} 只`,
+    `观察 ${run.watchCount ?? 0} 只`,
     `邮件 ${runMailLabel(run)}`,
     `完成于 ${formatDateTime(run.finishedAt)}`,
   ]
@@ -250,10 +252,13 @@ async function onRunAnalysis() {
       if (run.status === 'SUCCEEDED') {
         await loadLatest()
         const triggered = latestRun.value?.triggeredCount ?? 0
+        const watched = latestRun.value?.watchCount ?? 0
         if (triggered > 0) {
-          ElMessage.success(`低点分析完成，触发 ${triggered} 只`)
+          ElMessage.success(`低点分析完成，触发 ${triggered} 只${watched > 0 ? `，观察 ${watched} 只` : ''}`)
+        } else if (watched > 0) {
+          ElMessage.info(`分析完成：无强触发，观察 ${watched} 只`)
         } else {
-          ElMessage.info('分析完成：本轮没有标的达到 3/4，未发送邮件')
+          ElMessage.info('分析完成：本轮没有标的进入触发或观察名单，未发送邮件')
         }
         return
       }
@@ -287,8 +292,12 @@ function mailLabel(status?: string | null) {
 
 /** 轮次邮件状态：无触发时明确显示“不发信”，避免误以为发信失败。 */
 function runMailLabel(run: PaperWatchlistAnalysisRun) {
-  if ((run.triggeredCount ?? 0) === 0 && run.emailStatus === 'SKIPPED') {
-    return '无触发不发信'
+  if (run.emailStatus === 'SENT') return '已发送'
+  if (run.emailStatus === 'FAILED') return '失败'
+  if (run.emailStatus === 'SKIPPED') {
+    if ((run.triggeredCount ?? 0) === 0 && (run.watchCount ?? 0) === 0) return '无触发不发信'
+    if ((run.triggeredCount ?? 0) === 0 && (run.watchCount ?? 0) > 0) return '观察未发送'
+    return '未发送'
   }
   return mailLabel(run.emailStatus)
 }

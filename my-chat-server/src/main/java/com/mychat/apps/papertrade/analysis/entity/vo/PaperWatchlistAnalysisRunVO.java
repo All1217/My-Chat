@@ -12,6 +12,7 @@ public class PaperWatchlistAnalysisRunVO {
     private String tradeDate;
     private Integer analyzedCount;
     private Integer triggeredCount;
+    private Integer watchCount;
     private String emailStatus;
     private String statsJson;
     private String errorMessage;

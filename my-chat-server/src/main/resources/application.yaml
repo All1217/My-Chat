@@ -61,6 +61,8 @@ spring:
       chat:
         options:
           model: deepseek-flash
+          # 单次模型输出上限（不是上下文窗口，也不是 agent.budget.max-tokens 的 Run 预算）；
+          # 已有部署运行时以 llm_model.max_tokens 为准，这里只是空库种子/兜底默认。
           max-tokens: 16384
           extra-body:
             thinking:

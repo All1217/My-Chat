@@ -31,7 +31,7 @@ My-Chat 是大模型应用平台：在 **Vue 3 + Spring Boot + Spring AI** 上�
 | Spring AI | 2.1.0 | ChatClient / 工具 / pgvector / MCP |
 | MyBatis-Plus | 3.5.15 | ORM |
 | PostgreSQL | 42.7.3 | 业务库 + pgvector |
-| Flyway | Boot 托管 | 结构迁移（V1–V52） |
+| Flyway | Boot 托管 | 结构迁移（V1–V53） |
 | Caffeine | Boot 托管 | 进程内缓存（不上 Redis） |
 | Spring AOP / Mail / Actuator | Boot 托管 | 工具审计、评估邮件、运行指标 |
 | PDFBox / Apache POI / jsoup | 2.0.31 / 5.4.0 / 1.18.3 | PDF / Office / HTML 解析 |
@@ -93,14 +93,14 @@ My-Chat 是大模型应用平台：在 **Vue 3 + Spring Boot + Spring AI** 上�
 - 上线验证：见 `docs/guide/模拟炒股P1上线验证.md`
 - 研究卡片：价值等级 0–3、自选、契合 / 证据分、信源层级（A_ONLY / A_PLUS_WEB）、单票补资料
 - AI 操盘：策略半可编辑（锁定硬约束 + 可编辑风格 + 结构化风控）、结构化决策、风控闸门、人工确认
-- 股市分析：代码查行情看板（复用持仓看板）、自选股最多 10 只、四层确定性低点判定；满足 3/4 层（75%）发邮件提醒，不调用 LLM
+- 股市分析：代码查行情看板（复用持仓看板）、自选股最多 10 只、四层确定性低点判定；触发层数可配置（默认 3/4），2/4 进入观察名单并可发观察摘要，不调用 LLM
 - 八条定时工作流（账户设置里改 cron / 开关，保存后动态重挂）：
   - 搜集员（默认每天 09:00，默认关）
   - 交易员盘后（默认工作日 15:35）
   - 票仓分析员（默认每天 18:00，Agent 深搜后调 `updateValueTier`）
   - 票仓清理（默认每天 23:00，无 AI，按滞留天数降级 / 删除）
   - 交易评估员（默认每周六 10:00，写阶段总结 + 发邮件；资金枯竭时唤醒）
-  - 自选股低点分析（默认工作日 09:00，无 AI；同一交易日不重复发信）
+  - 自选股低点分析（默认工作日 09:00，无 AI；强触发与 2/4 观察摘要同一交易日不重复发信）
   - 挂单结算（每 15 分钟，无 AI；处理 PENDING 订单与到期公司行为）
   - 净值快照（默认工作日 15:20，无 AI；先结算再生成/更新最新已完成交易日快照）
 - 可视化工作流：只读蓝图 + 最近一轮 `framework_trace` 高亮
@@ -117,7 +117,7 @@ My-Chat 是大模型应用平台：在 **Vue 3 + Spring Boot + Spring AI** 上�
 
 ### 运维
 
-- Flyway 管理结构（V1–V52），全新空库启动自动迁移
+- Flyway 管理结构（V1–V53），全新空库启动自动迁移
 - `deploy/`：Compose 跑 app + nginx + crawler；Jenkins 发布；Dozzle / Adminer 走 SSH 隧道
 - 云上只常驻 crawler MCP，database MCP / Smithery 默认关闭
 
@@ -242,8 +242,9 @@ docs/                      # 项目介绍、迭代规划、部署、Agent Runtim
 | V50 | 模拟炒股 P1a：订单成交唯一索引（并发结算兜底） |
 | V51 | 模拟炒股 P1b：业绩设置 + 每日净值快照 + 阶段总结指标列 |
 | V52 | 模拟炒股 P1 收尾：策略回放运行/参数组/快照/成交 |
+| V53 | 自选股低点分析：触发层数、2/4 观察名单与观察摘要开关 |
 
-全新空库在后端首次启动时自动执行 V1–V52。前置条件是 PostgreSQL 已安装 **pgvector**，且连接用户有权执行 `CREATE EXTENSION`，或管理员已提前创建 `vector`、`uuid-ossp` 扩展。
+全新空库在后端首次启动时自动执行 V1–V53。前置条件是 PostgreSQL 已安装 **pgvector**，且连接用户有权执行 `CREATE EXTENSION`，或管理员已提前创建 `vector`、`uuid-ossp` 扩展。
 
 已有手工初始化的非空库首次接管前先备份，然后仅在第一次启动时设置：
 
@@ -300,7 +301,7 @@ npm run dev
 
 ### 5. Flyway 分步验证
 
-测试迁移 `src/test/resources/db/flyway-test/V4__create_flyway_smoke_test.sql` 是早期冒烟脚本，只在显式加入测试 classpath 和 migration location 时执行，不会进入生产包。**注意**：业务迁移现已到 V52，测试脚本仍编号 V4，同时挂载两个 location 会因版本重复而失败；重跑前先把它重命名为 `V53__create_flyway_smoke_test.sql`（并同步下方断言）。请使用独立测试库，不要直接测试当前业务库。
+测试迁移 `src/test/resources/db/flyway-test/V4__create_flyway_smoke_test.sql` 是早期冒烟脚本，只在显式加入测试 classpath 和 migration location 时执行，不会进入生产包。**注意**：业务迁移现已到 V53，测试脚本仍编号 V4，同时挂载两个 location 会因版本重复而失败；重跑前先把它重命名为 `V54__create_flyway_smoke_test.sql`（并同步下方断言）。请使用独立测试库，不要直接测试当前业务库。
 
 #### 5.1 验证全新空库
 
@@ -331,7 +332,7 @@ SELECT to_regclass('public.users') AS common_table,
 SELECT * FROM flyway_smoke_test;
 ```
 
-预期历史中依次出现 V1–V52 与测试 V53，四个代表表均存在，冒烟表包含 `flyway-v4-applied`。停止后再次执行相同启动命令，历史记录数量应保持不变。
+预期历史中依次出现 V1–V53 与测试 V54，四个代表表均存在，冒烟表包含 `flyway-v4-applied`。停止后再次执行相同启动命令，历史记录数量应保持不变。
 
 #### 5.2 验证已有库接管
 
@@ -347,7 +348,7 @@ cd my-chat-server
 .\mvnw.cmd spring-boot:run "-Dspring-boot.run.useTestClasspath=true"
 ```
 
-3. 查询 `flyway_schema_history`：预期 version 3 是 `BASELINE`，随后执行 V4–V53；V1–V3 不应重复建表。
+3. 查询 `flyway_schema_history`：预期 version 3 是 `BASELINE`，随后执行 V4–V54；V1–V3 不应重复建表。
 4. 停止应用，执行 `Remove-Item Env:FLYWAY_BASELINE_ON_MIGRATE`，再次启动并确认没有重复迁移。
 5. 验证完成后删除两个独立测试数据库，并清除 `SPRING_DATASOURCE_URL`、`SPRING_FLYWAY_LOCATIONS` 等测试环境变量。
 

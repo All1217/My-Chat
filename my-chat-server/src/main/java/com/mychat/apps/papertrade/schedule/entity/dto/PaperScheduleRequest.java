@@ -31,4 +31,8 @@ public class PaperScheduleRequest {
     private Boolean analysisEnabled;
     /** 自选股低点分析 cron。 */
     private String analysisCron;
+    /** 低点分析触发层数 2–4，默认 3。 */
+    private Integer analysisMinScore;
+    /** 是否发送 2/4 观察摘要邮件。 */
+    private Boolean analysisWatchEmailEnabled;
 }

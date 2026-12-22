@@ -56,6 +56,17 @@ class PaperDipSignalEvaluatorTest {
         assertThat(result.triggered()).isFalse();
     }
 
+    /** 配置为 2/4 时，2 层通过即触发（账户设置可调）。 */
+    @Test
+    void shouldTriggerAtTwoOfFourWhenConfigured() {
+        MarketQuoteVO quote = quote(bars(90.0, 89.0, 1500L));
+
+        PaperDipSignalEvaluator.DipEvaluation result = evaluator.evaluate(quote, NOW, 2);
+
+        assertThat(result.score()).isEqualTo(2);
+        assertThat(result.triggered()).isTrue();
+    }
+
     /** 历史不足 200 根时 fail-closed。 */
     @Test
     void shouldFailClosedWhenHistoryTooShort() {

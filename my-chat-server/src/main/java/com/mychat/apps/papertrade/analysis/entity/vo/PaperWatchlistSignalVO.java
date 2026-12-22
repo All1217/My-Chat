@@ -15,6 +15,7 @@ public class PaperWatchlistSignalVO {
     private Double closePrice;
     private Integer score;
     private Boolean triggered;
+    private Boolean watch;
     private Boolean dataOk;
     private String dataNote;
     private String emailStatus;

@@ -44,6 +44,7 @@ class PaperPerformanceServiceTest {
     private PaperAccountMapper accountMapper;
     private PaperOrderSettlementService settlementService;
     private PaperPerformanceService service;
+    private static final LocalDateTime FIXED_NOW = LocalDateTime.of(2026, 12, 20, 16, 0);
 
     @BeforeEach
     void setUp() {
@@ -55,7 +56,12 @@ class PaperPerformanceServiceTest {
         accountMapper = mock(PaperAccountMapper.class);
         settlementService = mock(PaperOrderSettlementService.class);
         service = new PaperPerformanceService(tradeService, settingsService, snapshotMapper,
-                fillMapper, quoteClient, accountMapper, settlementService);
+                fillMapper, quoteClient, accountMapper, settlementService) {
+            @Override
+            LocalDateTime nowCn() {
+                return FIXED_NOW;
+            }
+        };
     }
 
     @Test

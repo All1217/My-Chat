@@ -131,8 +131,19 @@
         </div>
       </div>
       <el-input v-model="schedule.analysisCron" placeholder="0 0 9 * * MON-FRI" class="cron-input" />
+      <div class="analysis-options">
+        <span class="field-label">触发层数</span>
+        <el-select v-model="schedule.analysisMinScore" size="small" style="width: 120px">
+          <el-option :value="2" label="2/4（灵敏）" />
+          <el-option :value="3" label="3/4（默认）" />
+          <el-option :value="4" label="4/4（严格）" />
+        </el-select>
+        <span class="field-label">2/4 观察摘要邮件</span>
+        <el-switch v-model="schedule.analysisWatchEmailEnabled" />
+      </div>
       <p class="hint schedule-note">
-        四层条件满足 3 层（75%）才发邮件；数据不足或当日无新 K 线不触发，不调用大模型。
+        四层等权，满足 {{ schedule.analysisMinScore }}/4 触发强提醒邮件；2/4 进入观察名单，
+        开启“观察摘要邮件”且无强触发时单独发观察邮件；数据不足或当日无新 K 线不触发，不调用大模型。
       </p>
       <div class="sched-row">
         <div class="sched-meta">
@@ -504,6 +515,8 @@ const schedule = reactive({
   evaluatorCron: DEFAULT_CRONS.evaluator,
   analysisEnabled: true,
   analysisCron: DEFAULT_CRONS.analysis,
+  analysisMinScore: 3,
+  analysisWatchEmailEnabled: true,
   evaluatorEmail: '3116459510@qq.com',
   zoneId: 'Asia/Shanghai',
   includeWatchlist: true,
@@ -523,6 +536,8 @@ function applySchedule(sch: {
   evaluatorCron?: string
   analysisEnabled?: boolean
   analysisCron?: string
+  analysisMinScore?: number
+  analysisWatchEmailEnabled?: boolean
   evaluatorEmail?: string
   zoneId?: string
   includeWatchlist?: boolean
@@ -541,6 +556,8 @@ function applySchedule(sch: {
   schedule.evaluatorCron = sch.evaluatorCron || DEFAULT_CRONS.evaluator
   schedule.analysisEnabled = sch.analysisEnabled !== false
   schedule.analysisCron = sch.analysisCron || DEFAULT_CRONS.analysis
+  schedule.analysisMinScore = Number(sch.analysisMinScore ?? 3) || 3
+  schedule.analysisWatchEmailEnabled = sch.analysisWatchEmailEnabled !== false
   schedule.evaluatorEmail = sch.evaluatorEmail || '3116459510@qq.com'
   schedule.zoneId = sch.zoneId || 'Asia/Shanghai'
   schedule.includeWatchlist = sch.includeWatchlist !== false
@@ -562,7 +579,12 @@ function rowPayload(key: ScheduleRowKey): Partial<PaperScheduleSettings> {
     case 'evaluator':
       return { evaluatorEnabled: schedule.evaluatorEnabled, evaluatorCron: schedule.evaluatorCron.trim() }
     case 'analysis':
-      return { analysisEnabled: schedule.analysisEnabled, analysisCron: schedule.analysisCron.trim() }
+      return {
+        analysisEnabled: schedule.analysisEnabled,
+        analysisCron: schedule.analysisCron.trim(),
+        analysisMinScore: schedule.analysisMinScore,
+        analysisWatchEmailEnabled: schedule.analysisWatchEmailEnabled,
+      }
     case 'email':
       return { evaluatorEmail: schedule.evaluatorEmail.trim() }
   }
@@ -614,6 +636,8 @@ function syncSavedRow(key: ScheduleRowKey, saved: PaperScheduleSettings) {
     case 'analysis':
       schedule.analysisEnabled = saved.analysisEnabled !== false
       schedule.analysisCron = saved.analysisCron || DEFAULT_CRONS.analysis
+      schedule.analysisMinScore = Number(saved.analysisMinScore ?? 3) || 3
+      schedule.analysisWatchEmailEnabled = saved.analysisWatchEmailEnabled !== false
       break
     case 'email':
       schedule.evaluatorEmail = saved.evaluatorEmail || ''
@@ -788,9 +812,12 @@ async function onRunAnalysis() {
           if (run.status === 'FAILED') {
             ElMessage.error(run.errorMessage || '低点分析失败')
           } else if ((run.triggeredCount ?? 0) > 0) {
-            ElMessage.success(`低点分析完成，触发 ${run.triggeredCount} 只`)
+            const watch = run.watchCount ?? 0
+            ElMessage.success(`低点分析完成，触发 ${run.triggeredCount} 只${watch > 0 ? `，观察 ${watch} 只` : ''}`)
+          } else if ((run.watchCount ?? 0) > 0) {
+            ElMessage.info(`分析完成：无强触发，观察 ${run.watchCount} 只`)
           } else {
-            ElMessage.info('分析完成：本轮没有标的达到 3/4，未发送邮件')
+            ElMessage.info('分析完成：本轮没有标的进入触发或观察名单，未发送邮件')
           }
         }
       } catch {
@@ -1158,6 +1185,24 @@ onUnmounted(() => {
 
 .schedule-zone {
   margin: 0 0 10px;
+}
+
+.analysis-options {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 2px 0 8px;
+
+  .field-label {
+    font-size: 12px;
+    color: #475569;
+  }
+}
+
+.schedule-note {
+  margin: -2px 0 12px;
+  line-height: 1.6;
 }
 
 .sched-row {

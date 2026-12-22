@@ -169,6 +169,10 @@ export interface PaperScheduleSettings {
   /** 是否启用自选股低点分析定时。 */
   analysisEnabled: boolean
   analysisCron: string
+  /** 低点分析触发层数 2–4，默认 3。 */
+  analysisMinScore: number
+  /** 是否发送 2/4 观察摘要邮件。 */
+  analysisWatchEmailEnabled: boolean
   zoneId: string
   /** 是否纳入自选：是则自选优先，否则交易员看不到自选。 */
   includeWatchlist: boolean
@@ -510,6 +514,8 @@ export interface PaperWatchlistSignal {
   closePrice?: number | null
   score: number
   triggered: boolean
+  /** 2/4 观察名单（未达到触发层数）。 */
+  watch?: boolean | null
   dataOk: boolean
   dataNote?: string | null
   emailStatus?: string | null
@@ -525,6 +531,7 @@ export interface PaperWatchlistAnalysisRun {
   tradeDate?: string | null
   analyzedCount?: number | null
   triggeredCount?: number | null
+  watchCount?: number | null
   emailStatus?: string | null
   statsJson?: string | null
   errorMessage?: string | null

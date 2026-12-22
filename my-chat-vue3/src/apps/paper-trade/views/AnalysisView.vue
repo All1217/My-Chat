@@ -126,12 +126,9 @@
       <el-empty v-else description="暂无分析结果，点击“立即分析”或等待工作日 09:00 定时任务" :image-size="64" />
 
       <p class="disclaimer">
-        规则：收盘价 &gt; MA200、RSI(2) ≤ 10、收盘价 ≤ 20 日布林下轨、放量阳线（量比 ≥ 1.2）四层满足 3 层触发提醒。仅供观察，不构成投资建议。
+        规则：收盘价 &gt; MA200、RSI(2) ≤ 10、收盘价 ≤ 20 日布林下轨、放量阳线（量比 ≥ 1.2）四层满足 3 层触发提醒；未触发不发信。
+        定时与收件人请在「账户设置 → 定时工作流」修改。仅供观察，不构成投资建议。
       </p>
-    </section>
-
-    <section class="panel schedule-panel">
-      <DipAnalysisSchedulePanel @done="loadLatest" />
     </section>
   </div>
 </template>
@@ -140,7 +137,6 @@
 import { computed, onMounted, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import StockBoardPanel from '@/apps/paper-trade/components/StockBoardPanel.vue'
-import DipAnalysisSchedulePanel from '@/apps/paper-trade/components/DipAnalysisSchedulePanel.vue'
 import { paperTradeApi } from '@/apps/paper-trade/api'
 import type {
   PaperDipLayer,
@@ -167,7 +163,7 @@ const runSummary = computed(() => {
     `交易日 ${run.tradeDate || '—'}`,
     `分析 ${run.analyzedCount ?? 0} 只`,
     `触发 ${run.triggeredCount ?? 0} 只`,
-    `邮件 ${mailLabel(run.emailStatus)}`,
+    `邮件 ${runMailLabel(run)}`,
     `完成于 ${formatDateTime(run.finishedAt)}`,
   ]
   if (run.errorMessage) parts.push(`部分异常：${run.errorMessage}`)
@@ -252,8 +248,13 @@ async function onRunAnalysis() {
     for (let i = 0; i < 60; i++) {
       const run = await paperTradeApi.dipRunDetail(submit.runId)
       if (run.status === 'SUCCEEDED') {
-        ElMessage.success('低点分析完成')
         await loadLatest()
+        const triggered = latestRun.value?.triggeredCount ?? 0
+        if (triggered > 0) {
+          ElMessage.success(`低点分析完成，触发 ${triggered} 只`)
+        } else {
+          ElMessage.info('分析完成：本轮没有标的达到 3/4，未发送邮件')
+        }
         return
       }
       if (run.status === 'FAILED') {
@@ -282,6 +283,14 @@ function mailLabel(status?: string | null) {
   if (status === 'FAILED') return '失败'
   if (status === 'SKIPPED') return '未发送'
   return '—'
+}
+
+/** 轮次邮件状态：无触发时明确显示“不发信”，避免误以为发信失败。 */
+function runMailLabel(run: PaperWatchlistAnalysisRun) {
+  if ((run.triggeredCount ?? 0) === 0 && run.emailStatus === 'SKIPPED') {
+    return '无触发不发信'
+  }
+  return mailLabel(run.emailStatus)
 }
 
 onMounted(loadLatest)

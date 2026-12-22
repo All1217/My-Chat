@@ -36,6 +36,9 @@ public class PaperWatchlistSignal {
 
     private Boolean triggered;
 
+    /** 2/4 观察名单（未达到触发层数）。 */
+    private Boolean watch;
+
     @TableField("data_ok")
     private Boolean dataOk;
 

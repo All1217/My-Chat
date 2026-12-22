@@ -77,7 +77,7 @@ public class PaperPerformanceService {
             throw new IllegalStateException("基准行情日期无效，无法生成净值快照");
         }
         LocalDate stageStartDate = account.getStageStartedAt().toLocalDate();
-        LocalDateTime now = LocalDateTime.now(CN_ZONE);
+        LocalDateTime now = nowCn();
         if (stageStartDate != null && snapshotDate.isBefore(stageStartDate)) {
             throw new IllegalStateException("阶段开始后尚无已完成交易日，无需生成净值快照");
         }
@@ -279,6 +279,11 @@ public class PaperPerformanceService {
             return false;
         }
         return true;
+    }
+
+    /** 当前上海时间；抽出便于测试固定时钟。 */
+    LocalDateTime nowCn() {
+        return LocalDateTime.now(CN_ZONE);
     }
 
     private static boolean isWeekend(LocalDate date) {

@@ -63,7 +63,7 @@
           <p>{{ cronHintLine(DEFAULT_CRONS.research, schedule.researchCron) }}</p>
         </div>
         <div class="sched-ops">
-          <el-button size="small" :loading="savingSchedule" @click="onSaveSchedule">保存</el-button>
+          <el-button size="small" :loading="savingKey === 'research'" @click="onSaveScheduleRow('research')">保存</el-button>
           <el-button size="small" :loading="researchRunning" @click="onRunResearch">执行一次</el-button>
           <el-switch v-model="schedule.researchEnabled" />
         </div>
@@ -75,7 +75,7 @@
           <p>{{ cronHintLine(DEFAULT_CRONS.trader, schedule.traderCron) }}</p>
         </div>
         <div class="sched-ops">
-          <el-button size="small" :loading="savingSchedule" @click="onSaveSchedule">保存</el-button>
+          <el-button size="small" :loading="savingKey === 'trader'" @click="onSaveScheduleRow('trader')">保存</el-button>
           <el-button size="small" :loading="traderRunning" @click="onRunTrader">
             执行一次
           </el-button>
@@ -89,7 +89,7 @@
           <p>{{ cronHintLine(DEFAULT_CRONS.analyst, schedule.analystCron) }}</p>
         </div>
         <div class="sched-ops">
-          <el-button size="small" :loading="savingSchedule" @click="onSaveSchedule">保存</el-button>
+          <el-button size="small" :loading="savingKey === 'analyst'" @click="onSaveScheduleRow('analyst')">保存</el-button>
           <el-button size="small" :loading="analystRunning" @click="onRunAnalyst">执行一次</el-button>
           <el-switch v-model="schedule.analystEnabled" />
         </div>
@@ -101,7 +101,7 @@
           <p>{{ cronHintLine(DEFAULT_CRONS.cleanup, schedule.cleanupCron) }}</p>
         </div>
         <div class="sched-ops">
-          <el-button size="small" :loading="savingSchedule" @click="onSaveSchedule">保存</el-button>
+          <el-button size="small" :loading="savingKey === 'cleanup'" @click="onSaveScheduleRow('cleanup')">保存</el-button>
           <el-button size="small" :loading="cleanupRunning" @click="onRunCleanup">执行一次</el-button>
           <el-switch v-model="schedule.cleanupEnabled" />
         </div>
@@ -113,20 +113,45 @@
           <p>{{ cronHintLine(DEFAULT_CRONS.evaluator, schedule.evaluatorCron) }}</p>
         </div>
         <div class="sched-ops">
-          <el-button size="small" :loading="savingSchedule" @click="onSaveSchedule">保存</el-button>
+          <el-button size="small" :loading="savingKey === 'evaluator'" @click="onSaveScheduleRow('evaluator')">保存</el-button>
           <el-button size="small" :loading="evaluatorRunning" @click="onRunEvaluator">执行一次</el-button>
           <el-switch v-model="schedule.evaluatorEnabled" />
         </div>
       </div>
       <el-input v-model="schedule.evaluatorCron" placeholder="0 0 10 * * SAT" class="cron-input" />
-      <DipAnalysisSchedulePanel :show-email="false" />
+      <div class="sched-row">
+        <div class="sched-meta">
+          <strong>自选股低点分析</strong>
+          <p>{{ cronHintLine(DEFAULT_CRONS.analysis, schedule.analysisCron) }}</p>
+        </div>
+        <div class="sched-ops">
+          <el-button size="small" :loading="savingKey === 'analysis'" @click="onSaveScheduleRow('analysis')">保存</el-button>
+          <el-button size="small" :loading="analysisRunning" @click="onRunAnalysis">执行一次</el-button>
+          <el-switch v-model="schedule.analysisEnabled" />
+        </div>
+      </div>
+      <el-input v-model="schedule.analysisCron" placeholder="0 0 9 * * MON-FRI" class="cron-input" />
+      <div class="analysis-options">
+        <span class="field-label">触发层数</span>
+        <el-select v-model="schedule.analysisMinScore" size="small" style="width: 120px">
+          <el-option :value="2" label="2/4（灵敏）" />
+          <el-option :value="3" label="3/4（默认）" />
+          <el-option :value="4" label="4/4（严格）" />
+        </el-select>
+        <span class="field-label">2/4 观察摘要邮件</span>
+        <el-switch v-model="schedule.analysisWatchEmailEnabled" />
+      </div>
+      <p class="hint schedule-note">
+        四层等权，满足 {{ schedule.analysisMinScore }}/4 触发强提醒邮件；2/4 进入观察名单，
+        开启“观察摘要邮件”且无强触发时单独发观察邮件；数据不足或当日无新 K 线不触发，不调用大模型。
+      </p>
       <div class="sched-row">
         <div class="sched-meta">
           <strong>报告与提醒收件人</strong>
           <p>空则跳过发信；默认 QQ 邮箱</p>
         </div>
         <div class="sched-ops">
-          <el-button size="small" :loading="savingSchedule" @click="onSaveSchedule">保存</el-button>
+          <el-button size="small" :loading="savingKey === 'email'" @click="onSaveScheduleRow('email')">保存</el-button>
           <el-button size="small" :loading="mailTesting" @click="onTestMail">测试发邮件</el-button>
         </div>
       </div>
@@ -388,9 +413,13 @@
 import { onMounted, onUnmounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { paperTradeApi } from '@/apps/paper-trade/api'
-import DipAnalysisSchedulePanel from '@/apps/paper-trade/components/DipAnalysisSchedulePanel.vue'
 import CorporateActionPanel from '@/apps/paper-trade/components/CorporateActionPanel.vue'
-import type { PaperAccount, PaperPerformanceSettings, PaperRiskSettings } from '@/apps/paper-trade/types'
+import type {
+  PaperAccount,
+  PaperPerformanceSettings,
+  PaperRiskSettings,
+  PaperScheduleSettings,
+} from '@/apps/paper-trade/types'
 import { cronHintLine, DEFAULT_CRONS } from '@/apps/paper-trade/utils/cronZh'
 import { formatMoney } from '@/apps/paper-trade/utils/format'
 
@@ -455,12 +484,13 @@ function applyRisk(r?: Partial<PaperRiskSettings> | null) {
     qdiiMaxHoldDays: r.qdiiMaxHoldDays ?? 10,
   })
 }
-const savingSchedule = ref(false)
+const savingKey = ref('')
 const researchRunning = ref(false)
 const traderRunning = ref(false)
 const analystRunning = ref(false)
 const cleanupRunning = ref(false)
 const evaluatorRunning = ref(false)
+const analysisRunning = ref(false)
 const mailTesting = ref(false)
 const resetting = ref(false)
 const wiping = ref(false)
@@ -469,6 +499,7 @@ let traderTimer: ReturnType<typeof setInterval> | null = null
 let analystTimer: ReturnType<typeof setInterval> | null = null
 let cleanupTimer: ReturnType<typeof setInterval> | null = null
 let evaluatorTimer: ReturnType<typeof setInterval> | null = null
+let analysisTimer: ReturnType<typeof setInterval> | null = null
 
 const schedule = reactive({
   researchEnabled: false,
@@ -482,6 +513,10 @@ const schedule = reactive({
   warehouseTier2RetainDays: 2,
   evaluatorEnabled: true,
   evaluatorCron: DEFAULT_CRONS.evaluator,
+  analysisEnabled: true,
+  analysisCron: DEFAULT_CRONS.analysis,
+  analysisMinScore: 3,
+  analysisWatchEmailEnabled: true,
   evaluatorEmail: '3116459510@qq.com',
   zoneId: 'Asia/Shanghai',
   includeWatchlist: true,
@@ -499,6 +534,10 @@ function applySchedule(sch: {
   warehouseTier2RetainDays?: number
   evaluatorEnabled?: boolean
   evaluatorCron?: string
+  analysisEnabled?: boolean
+  analysisCron?: string
+  analysisMinScore?: number
+  analysisWatchEmailEnabled?: boolean
   evaluatorEmail?: string
   zoneId?: string
   includeWatchlist?: boolean
@@ -515,27 +554,94 @@ function applySchedule(sch: {
     sch.warehouseTier2RetainDays == null ? 2 : Number(sch.warehouseTier2RetainDays)
   schedule.evaluatorEnabled = sch.evaluatorEnabled !== false
   schedule.evaluatorCron = sch.evaluatorCron || DEFAULT_CRONS.evaluator
+  schedule.analysisEnabled = sch.analysisEnabled !== false
+  schedule.analysisCron = sch.analysisCron || DEFAULT_CRONS.analysis
+  schedule.analysisMinScore = Number(sch.analysisMinScore ?? 3) || 3
+  schedule.analysisWatchEmailEnabled = sch.analysisWatchEmailEnabled !== false
   schedule.evaluatorEmail = sch.evaluatorEmail || '3116459510@qq.com'
   schedule.zoneId = sch.zoneId || 'Asia/Shanghai'
   schedule.includeWatchlist = sch.includeWatchlist !== false
 }
 
-function schedulePayload() {
-  return {
-    researchEnabled: schedule.researchEnabled,
-    researchCron: schedule.researchCron.trim(),
-    traderEnabled: schedule.traderEnabled,
-    traderCron: schedule.traderCron.trim(),
-    analystEnabled: schedule.analystEnabled,
-    analystCron: schedule.analystCron.trim(),
-    cleanupEnabled: schedule.cleanupEnabled,
-    cleanupCron: schedule.cleanupCron.trim(),
-    warehouseTier2RetainDays: schedule.warehouseTier2RetainDays,
-    evaluatorEnabled: schedule.evaluatorEnabled,
-    evaluatorCron: schedule.evaluatorCron.trim(),
-    evaluatorEmail: schedule.evaluatorEmail.trim(),
-    zoneId: schedule.zoneId,
-    includeWatchlist: schedule.includeWatchlist,
+type ScheduleRowKey = 'research' | 'trader' | 'analyst' | 'cleanup' | 'evaluator' | 'analysis' | 'email'
+
+/** 只取当前行对应的字段，避免一个保存按钮覆盖其他未保存的定时配置。 */
+function rowPayload(key: ScheduleRowKey): Partial<PaperScheduleSettings> {
+  switch (key) {
+    case 'research':
+      return { researchEnabled: schedule.researchEnabled, researchCron: schedule.researchCron.trim() }
+    case 'trader':
+      return { traderEnabled: schedule.traderEnabled, traderCron: schedule.traderCron.trim() }
+    case 'analyst':
+      return { analystEnabled: schedule.analystEnabled, analystCron: schedule.analystCron.trim() }
+    case 'cleanup':
+      return { cleanupEnabled: schedule.cleanupEnabled, cleanupCron: schedule.cleanupCron.trim() }
+    case 'evaluator':
+      return { evaluatorEnabled: schedule.evaluatorEnabled, evaluatorCron: schedule.evaluatorCron.trim() }
+    case 'analysis':
+      return {
+        analysisEnabled: schedule.analysisEnabled,
+        analysisCron: schedule.analysisCron.trim(),
+        analysisMinScore: schedule.analysisMinScore,
+        analysisWatchEmailEnabled: schedule.analysisWatchEmailEnabled,
+      }
+    case 'email':
+      return { evaluatorEmail: schedule.evaluatorEmail.trim() }
+  }
+}
+
+/** 当前行需要校验非空的 cron 字段。 */
+function rowCron(key: ScheduleRowKey): string | null {
+  switch (key) {
+    case 'research':
+      return schedule.researchCron
+    case 'trader':
+      return schedule.traderCron
+    case 'analyst':
+      return schedule.analystCron
+    case 'cleanup':
+      return schedule.cleanupCron
+    case 'evaluator':
+      return schedule.evaluatorCron
+    case 'analysis':
+      return schedule.analysisCron
+    default:
+      return null
+  }
+}
+
+/** 只回填当前保存行，保留其他行尚未保存的编辑。 */
+function syncSavedRow(key: ScheduleRowKey, saved: PaperScheduleSettings) {
+  switch (key) {
+    case 'research':
+      schedule.researchEnabled = !!saved.researchEnabled
+      schedule.researchCron = saved.researchCron || DEFAULT_CRONS.research
+      break
+    case 'trader':
+      schedule.traderEnabled = !!saved.traderEnabled
+      schedule.traderCron = saved.traderCron || DEFAULT_CRONS.trader
+      break
+    case 'analyst':
+      schedule.analystEnabled = saved.analystEnabled !== false
+      schedule.analystCron = saved.analystCron || DEFAULT_CRONS.analyst
+      break
+    case 'cleanup':
+      schedule.cleanupEnabled = saved.cleanupEnabled !== false
+      schedule.cleanupCron = saved.cleanupCron || DEFAULT_CRONS.cleanup
+      break
+    case 'evaluator':
+      schedule.evaluatorEnabled = saved.evaluatorEnabled !== false
+      schedule.evaluatorCron = saved.evaluatorCron || DEFAULT_CRONS.evaluator
+      break
+    case 'analysis':
+      schedule.analysisEnabled = saved.analysisEnabled !== false
+      schedule.analysisCron = saved.analysisCron || DEFAULT_CRONS.analysis
+      schedule.analysisMinScore = Number(saved.analysisMinScore ?? 3) || 3
+      schedule.analysisWatchEmailEnabled = saved.analysisWatchEmailEnabled !== false
+      break
+    case 'email':
+      schedule.evaluatorEmail = saved.evaluatorEmail || ''
+      break
   }
 }
 
@@ -584,27 +690,35 @@ async function onSavePerformance() {
   }
 }
 
-async function onSaveSchedule() {
-  if (
-    !schedule.researchCron?.trim() ||
-    !schedule.traderCron?.trim() ||
-    !schedule.analystCron?.trim() ||
-    !schedule.cleanupCron?.trim() ||
-    !schedule.evaluatorCron?.trim()
-  ) {
+/** 保存单个定时任务行：只提交当前行字段。 */
+async function onSaveScheduleRow(key: ScheduleRowKey) {
+  const cron = rowCron(key)
+  if (cron !== null && !cron.trim()) {
     ElMessage.warning('cron 不能为空')
     return
   }
-  savingSchedule.value = true
+  savingKey.value = key
   try {
-    const saved = await paperTradeApi.saveSchedule(schedulePayload())
-    applySchedule(saved)
-    ElMessage.success('定时工作流已保存并重挂')
+    const saved = await paperTradeApi.saveSchedule(rowPayload(key))
+    syncSavedRow(key, saved)
+    ElMessage.success(`${rowName(key)}已保存并重挂`)
   } catch {
     /* toast */
   } finally {
-    savingSchedule.value = false
+    savingKey.value = ''
   }
+}
+
+function rowName(key: ScheduleRowKey) {
+  return ({
+    research: '搜集员定时',
+    trader: '交易员定时',
+    analyst: '票仓分析员定时',
+    cleanup: '票仓清理定时',
+    evaluator: '交易评估员定时',
+    analysis: '自选股低点分析定时',
+    email: '报告与提醒收件人',
+  } as Record<ScheduleRowKey, string>)[key]
 }
 
 /** 探测本地爬虫 MCP：未启用则提醒，已启用再测连通。 */
@@ -634,22 +748,15 @@ async function onSaveGeneral() {
     ElMessage.warning('初始资金必须大于 0')
     return
   }
-  if (
-    !schedule.researchCron?.trim() ||
-    !schedule.traderCron?.trim() ||
-    !schedule.analystCron?.trim() ||
-    !schedule.cleanupCron?.trim() ||
-    !schedule.evaluatorCron?.trim()
-  ) {
-    ElMessage.warning('cron 不能为空')
-    return
-  }
   savingGeneral.value = true
   try {
     account.value = await paperTradeApi.updateInitialCash(initialCash.value)
     initialCash.value = Number(account.value.initialCash)
-    const saved = await paperTradeApi.saveSchedule(schedulePayload())
-    applySchedule(saved)
+    // 常规设置只提交自身字段，不触碰各定时任务的开关与 cron
+    await paperTradeApi.saveSchedule({
+      includeWatchlist: schedule.includeWatchlist,
+      warehouseTier2RetainDays: schedule.warehouseTier2RetainDays,
+    })
     ElMessage.success('常规设置已保存')
   } catch {
     /* toast */
@@ -681,6 +788,50 @@ function stopCleanupPoll() {
 function stopEvaluatorPoll() {
   if (evaluatorTimer) clearInterval(evaluatorTimer)
   evaluatorTimer = null
+}
+
+function stopAnalysisPoll() {
+  if (analysisTimer) clearInterval(analysisTimer)
+  analysisTimer = null
+}
+
+/** 自选股低点分析执行一次：提交后短轮询，结束时提示是否触发/发信。 */
+async function onRunAnalysis() {
+  analysisRunning.value = true
+  try {
+    const sub = await paperTradeApi.dipRun()
+    stopAnalysisPoll()
+    let tries = 0
+    analysisTimer = setInterval(async () => {
+      tries += 1
+      try {
+        const run = await paperTradeApi.dipRunDetail(sub.runId)
+        if (run.status === 'SUCCEEDED' || run.status === 'FAILED') {
+          stopAnalysisPoll()
+          analysisRunning.value = false
+          if (run.status === 'FAILED') {
+            ElMessage.error(run.errorMessage || '低点分析失败')
+          } else if ((run.triggeredCount ?? 0) > 0) {
+            const watch = run.watchCount ?? 0
+            ElMessage.success(`低点分析完成，触发 ${run.triggeredCount} 只${watch > 0 ? `，观察 ${watch} 只` : ''}`)
+          } else if ((run.watchCount ?? 0) > 0) {
+            ElMessage.info(`分析完成：无强触发，观察 ${run.watchCount} 只`)
+          } else {
+            ElMessage.info('分析完成：本轮没有标的进入触发或观察名单，未发送邮件')
+          }
+        }
+      } catch {
+        /* 单次轮询失败忽略 */
+      }
+      if (tries > 45) {
+        stopAnalysisPoll()
+        analysisRunning.value = false
+        ElMessage.warning('低点分析仍在运行，可稍后刷新')
+      }
+    }, 2000)
+  } catch {
+    analysisRunning.value = false
+  }
 }
 
 /** 搜集员执行一次：提交后短轮询，结束时提示。 */
@@ -944,6 +1095,7 @@ onUnmounted(() => {
   stopAnalystPoll()
   stopCleanupPoll()
   stopEvaluatorPoll()
+  stopAnalysisPoll()
 })
 </script>
 
@@ -1033,6 +1185,24 @@ onUnmounted(() => {
 
 .schedule-zone {
   margin: 0 0 10px;
+}
+
+.analysis-options {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 2px 0 8px;
+
+  .field-label {
+    font-size: 12px;
+    color: #475569;
+  }
+}
+
+.schedule-note {
+  margin: -2px 0 12px;
+  line-height: 1.6;
 }
 
 .sched-row {

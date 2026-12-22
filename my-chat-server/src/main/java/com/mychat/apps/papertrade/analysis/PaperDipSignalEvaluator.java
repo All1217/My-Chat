@@ -16,7 +16,7 @@ import java.util.List;
 /**
  * 自选股低点四层判定：趋势、RSI(2) 超卖、布林下轨、放量止跌确认。
  * <p>
- * 四层等权，满足 3/4 触发；任何基础数据缺失都按 fail-closed 处理。
+ * 四层等权，默认满足 3/4 触发（可按账户配置 2–4 层）；任何基础数据缺失都按 fail-closed 处理。
  */
 @Component
 public class PaperDipSignalEvaluator {
@@ -67,6 +67,14 @@ public class PaperDipSignalEvaluator {
 
     /** 以当前上海时间评估最新一个已收盘交易日的日 K。 */
     public DipEvaluation evaluate(MarketQuoteVO quote, LocalDateTime shanghaiNow) {
+        return evaluate(quote, shanghaiNow, TRIGGER_SCORE);
+    }
+
+    /** 按指定触发层数（2–4）评估；默认 3。 */
+    public DipEvaluation evaluate(MarketQuoteVO quote, LocalDateTime shanghaiNow, int triggerScore) {
+        if (triggerScore < 2 || triggerScore > 4) {
+            throw new IllegalArgumentException("触发层数须在 2–4 之间");
+        }
         String name = quote == null || quote.getName() == null ? "" : quote.getName();
         if (quote == null || quote.getHistory() == null || quote.getHistory().isEmpty()) {
             return DipEvaluation.dataIssue(null, name, "没有可用的日 K 行情");
@@ -122,7 +130,7 @@ public class PaperDipSignalEvaluator {
         );
         int score = (int) layers.stream().filter(DipLayer::passed).count();
         return new DipEvaluation(tradeDate, name, round4(close), score,
-                score >= TRIGGER_SCORE, true, null, layers);
+                score >= triggerScore, true, null, layers);
     }
 
     /** 过滤掉未收盘的当日日 K；盘前和周末自然只剩上一交易日。 */

@@ -24,6 +24,7 @@ public class PaperScheduleService {
     public static final String DEFAULT_EVALUATOR_EMAIL = "3116459510@qq.com";
     public static final String DEFAULT_EVALUATOR_CRON = "0 0 10 * * SAT";
     public static final String DEFAULT_ANALYSIS_CRON = "0 0 9 * * MON-FRI";
+    public static final int DEFAULT_ANALYSIS_MIN_SCORE = 3;
 
     private final PaperScheduleSettingsMapper mapper;
     private final PaperTradeProperties properties;
@@ -64,6 +65,8 @@ public class PaperScheduleService {
         seed.setEvaluatorEmail(DEFAULT_EVALUATOR_EMAIL);
         seed.setAnalysisEnabled(true);
         seed.setAnalysisCron(DEFAULT_ANALYSIS_CRON);
+        seed.setAnalysisMinScore(DEFAULT_ANALYSIS_MIN_SCORE);
+        seed.setAnalysisWatchEmailEnabled(true);
         seed.setUpdatedAt(LocalDateTime.now());
         validateCron(seed.getResearchCron());
         validateCron(seed.getTraderCron());
@@ -157,6 +160,16 @@ public class PaperScheduleService {
             validateCron(cron);
             row.setAnalysisCron(cron);
         }
+        if (req.getAnalysisMinScore() != null) {
+            int score = req.getAnalysisMinScore();
+            if (score < 2 || score > 4) {
+                throw new IllegalArgumentException("低点分析触发层数须在 2–4 之间");
+            }
+            row.setAnalysisMinScore(score);
+        }
+        if (req.getAnalysisWatchEmailEnabled() != null) {
+            row.setAnalysisWatchEmailEnabled(req.getAnalysisWatchEmailEnabled());
+        }
         row.setUpdatedAt(LocalDateTime.now());
         mapper.updateById(row);
         return row;
@@ -206,6 +219,11 @@ public class PaperScheduleService {
         vo.setEvaluatorEmail(blankTo(row.getEvaluatorEmail(), DEFAULT_EVALUATOR_EMAIL));
         vo.setAnalysisEnabled(row.getAnalysisEnabled() == null || Boolean.TRUE.equals(row.getAnalysisEnabled()));
         vo.setAnalysisCron(blankTo(row.getAnalysisCron(), DEFAULT_ANALYSIS_CRON));
+        vo.setAnalysisMinScore(row.getAnalysisMinScore() == null
+                || row.getAnalysisMinScore() < 2 || row.getAnalysisMinScore() > 4
+                ? DEFAULT_ANALYSIS_MIN_SCORE : row.getAnalysisMinScore());
+        vo.setAnalysisWatchEmailEnabled(row.getAnalysisWatchEmailEnabled() == null
+                || Boolean.TRUE.equals(row.getAnalysisWatchEmailEnabled()));
         if (row.getUpdatedAt() != null) {
             vo.setUpdatedAt(row.getUpdatedAt().format(TS));
         }

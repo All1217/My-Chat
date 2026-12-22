@@ -77,6 +77,14 @@ public class PaperScheduleSettings {
     @TableField("analysis_cron")
     private String analysisCron;
 
+    /** 低点分析触发层数（2–4，默认 3）。 */
+    @TableField("analysis_min_score")
+    private Integer analysisMinScore;
+
+    /** 无强触发时是否发送 2/4 观察摘要邮件。 */
+    @TableField("analysis_watch_email_enabled")
+    private Boolean analysisWatchEmailEnabled;
+
     @TableField(value = "updated_at", fill = FieldFill.INSERT_UPDATE)
     @JsonFormat(pattern = "yyyy-MM-dd HH:mm:ss", timezone = "GMT+8")
     private LocalDateTime updatedAt;

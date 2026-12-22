@@ -49,4 +49,27 @@ class PaperScheduleServiceTest {
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("无效的 cron");
     }
+
+    /** 触发层数 2–4 可保存，非法值拒绝；观察摘要开关独立保存。 */
+    @Test
+    void shouldUpdateAnalysisMinScoreAndWatchEmailFlag() {
+        PaperScheduleSettingsMapper mapper = mock(PaperScheduleSettingsMapper.class);
+        PaperScheduleSettings row = new PaperScheduleSettings();
+        row.setId(PaperScheduleSettings.DEFAULT_ID);
+        when(mapper.selectById(PaperScheduleSettings.DEFAULT_ID)).thenReturn(row);
+        PaperScheduleService service = new PaperScheduleService(mapper, new PaperTradeProperties());
+
+        PaperScheduleRequest request = new PaperScheduleRequest();
+        request.setAnalysisMinScore(2);
+        request.setAnalysisWatchEmailEnabled(false);
+        service.update(request);
+        assertThat(row.getAnalysisMinScore()).isEqualTo(2);
+        assertThat(row.getAnalysisWatchEmailEnabled()).isFalse();
+
+        PaperScheduleRequest bad = new PaperScheduleRequest();
+        bad.setAnalysisMinScore(1);
+        assertThatThrownBy(() -> service.update(bad))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("2–4");
+    }
 }

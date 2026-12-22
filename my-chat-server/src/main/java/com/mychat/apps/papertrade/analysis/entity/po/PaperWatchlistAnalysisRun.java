@@ -43,6 +43,9 @@ public class PaperWatchlistAnalysisRun {
     @TableField("triggered_count")
     private Integer triggeredCount;
 
+    @TableField("watch_count")
+    private Integer watchCount;
+
     @TableField("email_status")
     private String emailStatus;
 

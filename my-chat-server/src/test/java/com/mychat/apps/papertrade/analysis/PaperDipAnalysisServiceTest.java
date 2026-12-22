@@ -43,7 +43,7 @@ class PaperDipAnalysisServiceTest {
         Fixture f = fixture();
         when(f.watchlist.listEntities()).thenReturn(List.of(item("600519", "贵州茅台"), item("510300", "沪深300ETF")));
         when(f.quote.fetch(anyString(), eq("1Y"))).thenReturn(new MarketQuoteVO());
-        when(f.evaluator.evaluate(any(), any())).thenReturn(
+        when(f.evaluator.evaluate(any(), any(), eq(3))).thenReturn(
                 evaluation("600519", "贵州茅台", 3, true),
                 evaluation("510300", "沪深300ETF", 2, false));
         when(f.runMapper.selectById("run-1")).thenReturn(pendingRun());
@@ -56,13 +56,15 @@ class PaperDipAnalysisServiceTest {
 
         ArgumentCaptor<String> body = ArgumentCaptor.forClass(String.class);
         verify(f.mail).send(eq("alert@example.com"), contains(TRADE_DATE.toString()), body.capture());
-        assertThat(body.getValue()).contains("贵州茅台").contains("[通过]");
+        assertThat(body.getValue()).contains("贵州茅台").contains("[通过]")
+                .contains("观察名单").contains("沪深300ETF");
         ArgumentCaptor<PaperWatchlistAnalysisRun> runCaptor = ArgumentCaptor.forClass(PaperWatchlistAnalysisRun.class);
         verify(f.runMapper, org.mockito.Mockito.atLeastOnce()).updateById(runCaptor.capture());
         PaperWatchlistAnalysisRun finalRun = runCaptor.getValue();
         assertThat(finalRun.getStatus()).isEqualTo(PaperWatchlistAnalysisRun.STATUS_SUCCEEDED);
         assertThat(finalRun.getAnalyzedCount()).isEqualTo(2);
         assertThat(finalRun.getTriggeredCount()).isEqualTo(1);
+        assertThat(finalRun.getWatchCount()).isEqualTo(1);
         assertThat(finalRun.getEmailStatus()).isEqualTo(PaperMailService.STATUS_SENT);
     }
 
@@ -72,14 +74,42 @@ class PaperDipAnalysisServiceTest {
         Fixture f = fixture();
         when(f.watchlist.listEntities()).thenReturn(List.of(item("600519", "贵州茅台")));
         when(f.quote.fetch(anyString(), eq("1Y"))).thenReturn(new MarketQuoteVO());
-        when(f.evaluator.evaluate(any(), any())).thenReturn(evaluation("600519", "贵州茅台", 2, false));
+        when(f.evaluator.evaluate(any(), any(), eq(3))).thenReturn(evaluation("600519", "贵州茅台", 2, false));
         when(f.runMapper.selectById("run-1")).thenReturn(pendingRun());
         when(f.lifecycle.<PaperWatchlistAnalysisRun>tryMarkRunning(any(), any())).thenReturn(true);
         when(f.signalMapper.selectOne(any())).thenReturn(null);
+        when(f.schedule.requireSettings()).thenReturn(settings(false));
 
         f.service.run("run-1");
 
         verify(f.mail, never()).send(any(), any(), any());
+    }
+
+    /** 没有 3/4 强触发但有 2/4 观察标的时，按开关发送观察摘要邮件。 */
+    @Test
+    void shouldSendObservationEmailWhenOnlyWatchSignalExists() throws Exception {
+        Fixture f = fixture();
+        when(f.watchlist.listEntities()).thenReturn(List.of(item("600519", "贵州茅台")));
+        when(f.quote.fetch(anyString(), eq("1Y"))).thenReturn(new MarketQuoteVO());
+        when(f.evaluator.evaluate(any(), any(), eq(3))).thenReturn(evaluation("600519", "贵州茅台", 2, false));
+        when(f.runMapper.selectById("run-1")).thenReturn(pendingRun());
+        when(f.lifecycle.<PaperWatchlistAnalysisRun>tryMarkRunning(any(), any())).thenReturn(true);
+        when(f.signalMapper.selectOne(any())).thenReturn(null);
+        when(f.mail.send(eq("alert@example.com"), anyString(), anyString())).thenReturn(PaperMailService.STATUS_SENT);
+
+        f.service.run("run-1");
+
+        ArgumentCaptor<String> subject = ArgumentCaptor.forClass(String.class);
+        ArgumentCaptor<String> body = ArgumentCaptor.forClass(String.class);
+        verify(f.mail).send(eq("alert@example.com"), subject.capture(), body.capture());
+        assertThat(subject.getValue()).contains("观察").contains(TRADE_DATE.toString());
+        assertThat(body.getValue()).contains("观察名单").contains("贵州茅台");
+        ArgumentCaptor<PaperWatchlistAnalysisRun> runCaptor = ArgumentCaptor.forClass(PaperWatchlistAnalysisRun.class);
+        verify(f.runMapper, org.mockito.Mockito.atLeastOnce()).updateById(runCaptor.capture());
+        PaperWatchlistAnalysisRun finalRun = runCaptor.getValue();
+        assertThat(finalRun.getTriggeredCount()).isZero();
+        assertThat(finalRun.getWatchCount()).isEqualTo(1);
+        assertThat(finalRun.getEmailStatus()).isEqualTo(PaperMailService.STATUS_SENT);
     }
 
     /** 同一交易日已成功发信后重跑不重复发。 */
@@ -94,7 +124,7 @@ class PaperDipAnalysisServiceTest {
         existing.setEmailStatus(PaperMailService.STATUS_SENT);
         when(f.watchlist.listEntities()).thenReturn(List.of(item("600519", "贵州茅台")));
         when(f.quote.fetch(anyString(), eq("1Y"))).thenReturn(new MarketQuoteVO());
-        when(f.evaluator.evaluate(any(), any())).thenReturn(evaluation("600519", "贵州茅台", 3, true));
+        when(f.evaluator.evaluate(any(), any(), eq(3))).thenReturn(evaluation("600519", "贵州茅台", 3, true));
         when(f.runMapper.selectById("run-1")).thenReturn(pendingRun());
         when(f.lifecycle.<PaperWatchlistAnalysisRun>tryMarkRunning(any(), any())).thenReturn(true);
         when(f.signalMapper.selectOne(any())).thenReturn(existing);
@@ -125,7 +155,7 @@ class PaperDipAnalysisServiceTest {
         when(f.watchlist.listEntities()).thenReturn(List.of(item("600519", "贵州茅台"), item("510300", "沪深300ETF")));
         when(f.quote.fetch("600519", "1Y")).thenThrow(new IllegalArgumentException("行情失败"));
         when(f.quote.fetch("510300", "1Y")).thenReturn(new MarketQuoteVO());
-        when(f.evaluator.evaluate(any(), any())).thenReturn(evaluation("510300", "沪深300ETF", 2, false));
+        when(f.evaluator.evaluate(any(), any(), eq(3))).thenReturn(evaluation("510300", "沪深300ETF", 2, false));
         when(f.runMapper.selectById("run-1")).thenReturn(pendingRun());
         when(f.lifecycle.<PaperWatchlistAnalysisRun>tryMarkRunning(any(), any())).thenReturn(true);
         when(f.signalMapper.selectOne(any())).thenReturn(null);
@@ -151,6 +181,7 @@ class PaperDipAnalysisServiceTest {
         PaperDipAnalysisService service = new PaperDipAnalysisService(
                 watchlist, evaluator, runMapper, signalMapper, quote, asyncJobService,
                 lifecycle, mail, schedule, new ObjectMapper());
+        when(schedule.requireSettings()).thenReturn(settings());
         return new Fixture(watchlist, evaluator, runMapper, signalMapper, quote, lifecycle, mail, schedule, service);
     }
 
@@ -170,8 +201,14 @@ class PaperDipAnalysisServiceTest {
     }
 
     private static PaperScheduleSettings settings() {
+        return settings(true);
+    }
+
+    private static PaperScheduleSettings settings(boolean watchEmailEnabled) {
         PaperScheduleSettings settings = new PaperScheduleSettings();
         settings.setEvaluatorEmail("alert@example.com");
+        settings.setAnalysisMinScore(3);
+        settings.setAnalysisWatchEmailEnabled(watchEmailEnabled);
         return settings;
     }
 

@@ -506,6 +506,7 @@ function renderChart() {
   chart.setOption(
     {
       backgroundColor: 'transparent',
+      color: ['#16a34a', '#2563eb'],
       tooltip: { trigger: 'axis' },
       legend: { data: ['账户', '基准'], top: 0, right: 8 },
       grid: { left: 48, right: 18, top: 34, bottom: 28 },
@@ -523,11 +524,14 @@ function renderChart() {
       series: [
         {
           name: '账户', type: 'line', data: points.map((p) => p.equityIndex),
-          showSymbol: false, smooth: 0.15, lineStyle: { width: 2.2, color: '#16a34a' },
+          showSymbol: false, smooth: 0.15,
+          itemStyle: { color: '#16a34a' },
+          lineStyle: { width: 2.2, color: '#16a34a' },
         },
         {
           name: '基准', type: 'line', data: points.map((p) => p.benchmarkIndex),
           showSymbol: false, smooth: 0.15, connectNulls: false,
+          itemStyle: { color: '#2563eb' },
           lineStyle: { width: 1.8, color: '#2563eb' },
         },
       ],

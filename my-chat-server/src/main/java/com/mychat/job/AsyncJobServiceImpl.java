@@ -1,11 +1,14 @@
 package com.mychat.job;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import com.mychat.entity.po.AsyncJob;
 import com.mychat.mapper.AsyncJobMapper;
+import com.mychat.vo.AsyncJobHistoryPageVO;
 import com.mychat.vo.AsyncJobVO;
+import com.mychat.vo.TextExportVO;
 import lombok.AllArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -15,7 +18,10 @@ import org.springframework.util.StringUtils;
 
 import java.time.Duration;
 import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Objects;
 import java.util.UUID;
 
@@ -31,6 +37,9 @@ import java.util.UUID;
 @Service
 @AllArgsConstructor
 public class AsyncJobServiceImpl extends ServiceImpl<AsyncJobMapper, AsyncJob> implements AsyncJobService {
+
+    private static final DateTimeFormatter HISTORY_TS = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
+    private static final DateTimeFormatter FILE_TS = DateTimeFormatter.ofPattern("yyyyMMdd_HHmmss");
 
     private final AsyncJobMapper asyncJobMapper;
     private final AsyncJobDispatcher asyncJobDispatcher;
@@ -145,6 +154,168 @@ public class AsyncJobServiceImpl extends ServiceImpl<AsyncJobMapper, AsyncJob> i
         return asyncJobMapper.selectList(wrapper).stream()
                 .map(AsyncJobMapperSupport::toVo)
                 .toList();
+    }
+
+    /** 终态任务历史分页，筛选条件与导出共用同一套查询口径。 */
+    @Override
+    public AsyncJobHistoryPageVO listHistory(int page, int size, String status, String jobType, String keyword) {
+        int safePage = Math.max(1, page);
+        int safeSize = Math.max(1, Math.min(100, size));
+        String normalizedStatus = normalizeHistoryStatus(status);
+        String normalizedJobType = trimToNull(jobType);
+        String normalizedKeyword = trimToNull(keyword);
+        long total = asyncJobMapper.selectCount(historyQuery(normalizedStatus, normalizedJobType, normalizedKeyword));
+        LambdaQueryWrapper<AsyncJob> pageQuery = historyQuery(normalizedStatus, normalizedJobType, normalizedKeyword);
+        long offset = (long) (safePage - 1) * safeSize;
+        pageQuery.last("LIMIT " + safeSize + " OFFSET " + offset);
+        List<AsyncJobVO> records = asyncJobMapper.selectList(pageQuery).stream()
+                .map(AsyncJobMapperSupport::toVo)
+                .toList();
+        return new AsyncJobHistoryPageVO(records, total, safePage, safeSize, historyJobTypes());
+    }
+
+    /** 导出匹配筛选条件的全部历史任务，支持 csv 与 txt。 */
+    @Override
+    public TextExportVO exportHistory(String format, String status, String jobType, String keyword) {
+        String fmt = format == null ? "csv" : format.trim().toLowerCase(Locale.ROOT);
+        if (!"csv".equals(fmt) && !"txt".equals(fmt)) {
+            throw new IllegalArgumentException("format 仅支持 csv 或 txt");
+        }
+        List<AsyncJobVO> rows = asyncJobMapper.selectList(historyQuery(
+                        normalizeHistoryStatus(status), trimToNull(jobType), trimToNull(keyword))).stream()
+                .map(AsyncJobMapperSupport::toVo)
+                .toList();
+        String timestamp = LocalDateTime.now().format(FILE_TS);
+        if ("csv".equals(fmt)) {
+            return new TextExportVO("async-jobs_" + timestamp + ".csv",
+                    "text/csv;charset=utf-8", buildHistoryCsv(rows));
+        }
+        return new TextExportVO("async-jobs_" + timestamp + ".txt",
+                "text/plain;charset=utf-8", buildHistoryTxt(rows));
+    }
+
+    /** 构造历史任务查询：默认仅终态；状态、类型、关键词均可选。 */
+    private LambdaQueryWrapper<AsyncJob> historyQuery(String status, String jobType, String keyword) {
+        LambdaQueryWrapper<AsyncJob> wrapper = new LambdaQueryWrapper<>();
+        if (status != null) {
+            wrapper.eq(AsyncJob::getStatus, status);
+        } else {
+            wrapper.in(AsyncJob::getStatus, AsyncJob.STATUS_SUCCEEDED, AsyncJob.STATUS_FAILED);
+        }
+        if (jobType != null) {
+            wrapper.eq(AsyncJob::getJobType, jobType);
+        }
+        if (keyword != null) {
+            wrapper.and(q -> q.like(AsyncJob::getTitle, keyword)
+                    .or().like(AsyncJob::getId, keyword)
+                    .or().like(AsyncJob::getErrorMessage, keyword));
+        }
+        wrapper.orderByDesc(AsyncJob::getCreatedAt).orderByDesc(AsyncJob::getId);
+        return wrapper;
+    }
+
+    /** 校验并归一历史状态筛选；非法状态直接提示。 */
+    private static String normalizeHistoryStatus(String status) {
+        String value = trimToNull(status);
+        if (value == null) {
+            return null;
+        }
+        String upper = value.toUpperCase(Locale.ROOT);
+        if (!AsyncJob.STATUS_SUCCEEDED.equals(upper) && !AsyncJob.STATUS_FAILED.equals(upper)) {
+            throw new IllegalArgumentException("status 仅支持 SUCCEEDED 或 FAILED");
+        }
+        return upper;
+    }
+
+    /** 历史任务类型去重列表，供前端筛选器使用。 */
+    private List<String> historyJobTypes() {
+        List<Object> raw = asyncJobMapper.selectObjs(new QueryWrapper<AsyncJob>()
+                .select("DISTINCT job_type")
+                .in("status", AsyncJob.STATUS_SUCCEEDED, AsyncJob.STATUS_FAILED)
+                .isNotNull("job_type")
+                .orderByAsc("job_type"));
+        List<String> types = new ArrayList<>();
+        for (Object item : raw == null ? List.of() : raw) {
+            String value = item == null ? "" : String.valueOf(item);
+            if (StringUtils.hasText(value) && !types.contains(value)) {
+                types.add(value);
+            }
+        }
+        return types;
+    }
+
+    /** 历史任务 CSV：带 BOM，空结果也保留表头。 */
+    private static String buildHistoryCsv(List<AsyncJobVO> rows) {
+        String[] headers = {"id", "jobType", "title", "status", "refId", "progress",
+                "currentStep", "progressText", "errorMessage", "createdAt", "updatedAt", "finishedAt"};
+        StringBuilder sb = new StringBuilder("\uFEFF");
+        sb.append(String.join(",", headers)).append("\r\n");
+        for (AsyncJobVO row : rows) {
+            Object[] values = {row.getId(), row.getJobType(), row.getTitle(), row.getStatus(),
+                    row.getRefId(), row.getProgress(), row.getCurrentStep(), row.getProgressText(),
+                    row.getErrorMessage(), row.getCreatedAt(), row.getUpdatedAt(), row.getFinishedAt()};
+            for (int i = 0; i < values.length; i++) {
+                if (i > 0) {
+                    sb.append(',');
+                }
+                sb.append(csvValue(values[i]));
+            }
+            sb.append("\r\n");
+        }
+        return sb.toString();
+    }
+
+    /** 历史任务 TXT：逐任务分区展示，空结果给明确提示。 */
+    private static String buildHistoryTxt(List<AsyncJobVO> rows) {
+        StringBuilder sb = new StringBuilder();
+        sb.append("后台任务历史日志\n");
+        sb.append("导出时间：").append(LocalDateTime.now().format(HISTORY_TS)).append('\n');
+        sb.append("记录数：").append(rows.size()).append("\n\n");
+        if (rows.isEmpty()) {
+            sb.append("(0 records)\n");
+            return sb.toString();
+        }
+        int index = 1;
+        for (AsyncJobVO row : rows) {
+            sb.append("===== [").append(index++).append("] ")
+                    .append(nvl(row.getTitle())).append(" (").append(nvl(row.getId())).append(") =====\n");
+            appendTxtField(sb, "类型", row.getJobType());
+            appendTxtField(sb, "状态", row.getStatus());
+            appendTxtField(sb, "关联ID", row.getRefId());
+            appendTxtField(sb, "进度", row.getProgress());
+            appendTxtField(sb, "当前步骤", row.getCurrentStep());
+            appendTxtField(sb, "进度文本", row.getProgressText());
+            appendTxtField(sb, "错误信息", row.getErrorMessage());
+            appendTxtField(sb, "创建时间", row.getCreatedAt());
+            appendTxtField(sb, "更新时间", row.getUpdatedAt());
+            appendTxtField(sb, "结束时间", row.getFinishedAt());
+            sb.append('\n');
+        }
+        return sb.toString();
+    }
+
+    private static void appendTxtField(StringBuilder sb, String label, Object value) {
+        sb.append(label).append("：").append(value == null ? "" : String.valueOf(value)).append('\n');
+    }
+
+    private static String csvValue(Object value) {
+        if (value == null) {
+            return "";
+        }
+        String text = String.valueOf(value);
+        if (text.indexOf(',') >= 0 || text.indexOf('"') >= 0
+                || text.indexOf('\n') >= 0 || text.indexOf('\r') >= 0) {
+            return '"' + text.replace("\"", "\"\"") + '"';
+        }
+        return text;
+    }
+
+    private static String nvl(String value) {
+        return value == null ? "" : value;
+    }
+
+    private static String trimToNull(String value) {
+        return StringUtils.hasText(value) ? value.trim() : null;
     }
 
     /**

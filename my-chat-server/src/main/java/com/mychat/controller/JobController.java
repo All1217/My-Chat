@@ -3,7 +3,9 @@ package com.mychat.controller;
 import com.mychat.common.result.Result;
 import com.mychat.job.JobEventHub;
 import com.mychat.job.AsyncJobService;
+import com.mychat.vo.AsyncJobHistoryPageVO;
 import com.mychat.vo.AsyncJobVO;
+import com.mychat.vo.TextExportVO;
 import jakarta.servlet.http.HttpServletResponse;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -41,6 +43,35 @@ public class JobController {
     @GetMapping("/recent")
     public Result<List<AsyncJobVO>> recent(@RequestParam(value = "limit", defaultValue = "20") int limit) {
         return Result.ok(asyncJobService.listRecent(limit));
+    }
+
+    /** 终态后台任务历史分页（SUCCEEDED / FAILED）。 */
+    @GetMapping("/history")
+    public Result<AsyncJobHistoryPageVO> history(
+            @RequestParam(value = "page", defaultValue = "1") int page,
+            @RequestParam(value = "size", defaultValue = "20") int size,
+            @RequestParam(value = "status", required = false) String status,
+            @RequestParam(value = "jobType", required = false) String jobType,
+            @RequestParam(value = "keyword", required = false) String keyword) {
+        try {
+            return Result.ok(asyncJobService.listHistory(page, size, status, jobType, keyword));
+        } catch (IllegalArgumentException e) {
+            return Result.fail(400, e.getMessage());
+        }
+    }
+
+    /** 导出匹配筛选条件的全部历史任务日志（csv / txt）。 */
+    @GetMapping("/history/export")
+    public Result<TextExportVO> exportHistory(
+            @RequestParam(value = "format", defaultValue = "csv") String format,
+            @RequestParam(value = "status", required = false) String status,
+            @RequestParam(value = "jobType", required = false) String jobType,
+            @RequestParam(value = "keyword", required = false) String keyword) {
+        try {
+            return Result.ok(asyncJobService.exportHistory(format, status, jobType, keyword));
+        } catch (IllegalArgumentException e) {
+            return Result.fail(400, e.getMessage());
+        }
     }
 
     /**

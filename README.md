@@ -49,7 +49,6 @@ My-Chat 是大模型应用平台：在 **Vue 3 + Spring Boot + Spring AI** 上�
 | Element Plus | 2.9.x | 组件库 |
 | Pinia | 2.3.x | 状态 |
 | ECharts | 6.x | 股市图表 |
-| Vue Flow | 1.48.x | 模拟炒股可视化工作流 |
 | marked / DOMPurify / highlight.js | — | Markdown 渲染、消毒、代码高亮 |
 | mammoth / xlsx | — | 前端 docx / xlsx 预览解析 |
 
@@ -103,8 +102,7 @@ My-Chat 是大模型应用平台：在 **Vue 3 + Spring Boot + Spring AI** 上�
   - 自选股低点分析（默认工作日 09:00，无 AI；强触发与 2/4 观察摘要同一交易日不重复发信）
   - 挂单结算（每 15 分钟，无 AI；处理 PENDING 订单与到期公司行为）
   - 净值快照（默认工作日 15:20，无 AI；先结算再生成/更新最新已完成交易日快照）
-- 可视化工作流：只读蓝图 + 最近一轮 `framework_trace` 高亮
-- 历史表 CRUD / 全表 INSERT.sql 导出；Agent 工具写库审计（`paper_ai_tool_audit`）
+- 历史表 CRUD / 单表与全表多格式导出（CSV / TXT / INSERT SQL）；Agent 工具写库审计（`paper_ai_tool_audit`）
 - 本地爬虫连通性探测；评估 / 低点提醒邮件未配 SMTP 时返回 `SKIPPED`，正文落日志
 - 旧的独立“股市分析”页面及 AI 预测、策略评价、股灾预警、指数 PE 已下线，只保留公共行情与数据源基础设施
 

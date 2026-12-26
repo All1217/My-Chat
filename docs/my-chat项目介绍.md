@@ -2084,7 +2084,7 @@ asyncJobService.submit("kb_ingest", "向量化：" + filename, documentId, paylo
 | 异步任务 | `paper_trade_research` / `paper_trade_ai_round` / `paper_trade_warehouse_analyst` / `paper_trade_warehouse_cleanup` / `paper_trade_evaluator` |
 | 价值等级标准 | [模拟炒股-研究价值等级标准.md](./模拟炒股-研究价值等级标准.md) |
 
-前端四页：`PositionsView`（账户指标 / 看板 / 下单 / 持仓 / 决策 / 订单）、`HistoryView`（5 类历史资源 CRUD + 单票补资料 + SQL 导出）、`AccountSettingsView`（常规设置 / 定时工作流 / 策略与风控 / 危险操作）、`WorkflowView`（五条只读工作流蓝图 + 最近一轮高亮）。
+前端页面：`PositionsView`（账户指标 / 看板 / 下单 / 持仓 / 决策 / 订单）、`HistoryView`（历史资源 CRUD + 单票补资料 + CSV/TXT/SQL 导出）、`AccountSettingsView`（常规设置 / 定时工作流 / 策略与风控 / 危险操作）。
 
 ## 主流程（简图）
 
@@ -2119,7 +2119,7 @@ ledger 市价撮合 → paper_order / paper_position / paper_cooldown
 共同约束：
 
 - 同类工作流用 `PaperRunLifecycle.requireNoActive` 拒绝重叠活动轮次；重复触发只记日志。
-- 每轮写 `framework_trace`（domainSteps + agent 轨迹），供 `WorkflowView` 回放；失败截断错误到 1000 字。
+- 每轮写 `framework_trace`（domainSteps + agent 轨迹），供运行监测/历史记录查看；失败截断错误到 1000 字。
 - 定时落点用 `schedule-zone` 解释（云主机常为 UTC）；交易员如果配在工作日 09:00–15:00，启动时只 warn 不阻止。
 - 评估员发信未配 SMTP / 收件人为空时返回 `SKIPPED`，正文落日志；`paper_trade_evaluator_run.email_status` 记录结果。
 
@@ -2277,9 +2277,8 @@ ledger 市价撮合 → paper_order / paper_position / paper_cooldown
 | 票仓 | `warehouse/PaperWarehouseCleanupService.java`、`PaperWarehouseAnalystService.java` |
 | 评估 | `evaluator/PaperTradeEvaluatorService.java`、`mail/PaperMailService.java` |
 | 定时 | `schedule/PaperScheduleManager.java`、`PaperScheduleService.java` |
-| 工作流视图 | `workflow/PaperWorkflowBlueprints.java`、`PaperWorkflowViewService.java` |
 | 审计 | `audit/PaperAiToolAuditAspect.java` |
-| 前端壳 | `PaperTradeLayout.vue`、`PositionsView.vue`、`HistoryView.vue`、`AccountSettingsView.vue`、`WorkflowView.vue` |
+| 前端壳 | `PaperTradeLayout.vue`、`PositionsView.vue`、`HistoryView.vue`、`AccountSettingsView.vue` |
 | 历史扩展 | `history/resources.ts`、`api/index.ts`、`types.ts`、`utils/valueTier.ts` |
 
 ## 已知边界

@@ -20,26 +20,51 @@
           <h2>{{ current?.title }}</h2>
           <div class="toolbar-actions">
             <el-button size="small" :loading="loading" @click="loadList">刷新</el-button>
+            <el-dropdown trigger="click" :disabled="exportingAll" @command="onExportAll">
+              <el-button size="small" :loading="exportingAll">
+                总导出
+              </el-button>
+              <template #dropdown>
+                <el-dropdown-menu>
+                  <el-dropdown-item command="csv">CSV（ZIP 打包，全部表）</el-dropdown-item>
+                  <el-dropdown-item command="txt">TXT（全部表）</el-dropdown-item>
+                  <el-dropdown-item command="sql">SQL（INSERT，全部表）</el-dropdown-item>
+                </el-dropdown-menu>
+              </template>
+            </el-dropdown>
             <el-dropdown trigger="click" :disabled="exporting" @command="onExportTable">
               <el-button size="small" :loading="exporting">
                 导出
               </el-button>
               <template #dropdown>
                 <el-dropdown-menu>
-                  <el-dropdown-item
+                  <el-sub-menu
                     v-if="current?.tableName"
-                    :command="current.tableName"
+                    :index="`current-${current.tableName}`"
                   >
-                    当前表（{{ current.tableName }}）
-                  </el-dropdown-item>
-                  <el-dropdown-item
+                    <template #title>当前表（{{ current.tableName }}）</template>
+                    <el-dropdown-item
+                      v-for="fmt in exportFormats"
+                      :key="`current-${fmt.value}`"
+                      :command="`${current.tableName}|${fmt.value}`"
+                    >
+                      {{ fmt.label }}
+                    </el-dropdown-item>
+                  </el-sub-menu>
+                  <el-sub-menu
                     v-for="t in exportTableOptions"
                     :key="t"
-                    :command="t"
-                    :divided="t === exportTableOptions[0]"
+                    :index="t"
                   >
-                    {{ t }}
-                  </el-dropdown-item>
+                    <template #title>{{ t }}</template>
+                    <el-dropdown-item
+                      v-for="fmt in exportFormats"
+                      :key="`${t}-${fmt.value}`"
+                      :command="`${t}|${fmt.value}`"
+                    >
+                      {{ fmt.label }}
+                    </el-dropdown-item>
+                  </el-sub-menu>
                 </el-dropdown-menu>
               </template>
             </el-dropdown>
@@ -258,6 +283,8 @@ import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import StockBoardPanel from '@/apps/paper-trade/components/StockBoardPanel.vue'
 import { paperTradeApi } from '@/apps/paper-trade/api'
+import { downloadBase64File, downloadTextFile } from '@/utils/downloadFile'
+import type { PaperHistoryExport } from '@/apps/paper-trade/types'
 import {
   historyResources,
   type HistoryColumn,
@@ -280,6 +307,7 @@ const activeKey = ref(resources[0]?.key ?? '')
 const rows = ref<Record<string, unknown>[]>([])
 const loading = ref(false)
 const exporting = ref(false)
+const exportingAll = ref(false)
 const saving = ref(false)
 const drawerOpen = ref(false)
 const creating = ref(false)
@@ -444,6 +472,11 @@ async function onRefreshNote(row: Record<string, unknown>) {
 }
 
 const exportTables = ref<string[]>([])
+const exportFormats = [
+  { value: 'csv', label: 'CSV（.csv）' },
+  { value: 'txt', label: 'TXT（.txt）' },
+  { value: 'sql', label: 'SQL（INSERT，.sql）' },
+] as const
 
 const exportTableOptions = computed(() => {
   const cur = current.value?.tableName
@@ -460,28 +493,54 @@ async function loadExportTables() {
       'paper_warehouse_analyst_run',
       'paper_warehouse_cleanup_run',
       'paper_trade_evaluator_run',
+      'paper_stage_summary',
+      'paper_ai_decision',
+      'paper_ai_run',
+      'paper_research_run',
+      'paper_research_note',
+      'paper_trade_fill',
+      'paper_cash_ledger',
+      'paper_equity_snapshot',
     ]
   }
 }
 
-/** 下载指定表全量 INSERT.sql。 */
-async function onExportTable(table: string) {
-  if (!table) return
+/** 根据服务端 encoding 下载文本或 base64 二进制文件。 */
+function downloadExportFile(file: PaperHistoryExport) {
+  if (file.encoding === 'base64') {
+    downloadBase64File(file.filename, file.content, file.contentType)
+  } else {
+    downloadTextFile(file.filename, file.content, file.contentType)
+  }
+}
+
+/** 导出单张表的指定格式（sql / csv / txt）。 */
+async function onExportTable(command: string) {
+  const [table, format] = command.split('|')
+  if (!table || (format !== 'sql' && format !== 'csv' && format !== 'txt')) return
   exporting.value = true
   try {
-    const file = await paperTradeApi.adminExportSql(table)
-    const blob = new Blob([file.content], { type: 'application/sql;charset=utf-8' })
-    const url = URL.createObjectURL(blob)
-    const a = document.createElement('a')
-    a.href = url
-    a.download = file.filename
-    a.click()
-    URL.revokeObjectURL(url)
+    const file = await paperTradeApi.adminExportTable(table, format)
+    downloadExportFile(file)
     ElMessage.success(`已导出 ${file.filename}`)
   } catch {
     /* 拦截器已提示 */
   } finally {
     exporting.value = false
+  }
+}
+
+/** 一键总导出全部白名单表（含空表）。 */
+async function onExportAll(format: 'sql' | 'csv' | 'txt') {
+  exportingAll.value = true
+  try {
+    const file = await paperTradeApi.adminExportAll(format)
+    downloadExportFile(file)
+    ElMessage.success(`已导出 ${file.filename}`)
+  } catch {
+    /* 拦截器已提示 */
+  } finally {
+    exportingAll.value = false
   }
 }
 

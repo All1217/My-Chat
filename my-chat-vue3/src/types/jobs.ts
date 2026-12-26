@@ -24,3 +24,19 @@ export interface AsyncJob {
 export function isTerminalStatus(status: string | undefined): boolean {
   return status === 'SUCCEEDED' || status === 'FAILED'
 }
+
+/** 后台任务历史分页结果。 */
+export interface AsyncJobHistoryPage {
+  records: AsyncJob[]
+  total: number
+  page: number
+  size: number
+  jobTypes: string[]
+}
+
+/** 服务端文本文件导出结果。 */
+export interface TextExportFile {
+  filename: string
+  contentType: string
+  content: string
+}

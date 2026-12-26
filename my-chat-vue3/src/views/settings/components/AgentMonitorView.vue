@@ -13,6 +13,16 @@
           <button type="button" :class="{ on: days === 7 }" @click="days = 7">7 天</button>
           <button type="button" :class="{ on: days === 30 }" @click="days = 30">30 天</button>
         </div>
+        <el-dropdown trigger="click" :disabled="exporting" @command="onExport">
+          <el-button size="small" :loading="exporting">导出</el-button>
+          <template #dropdown>
+            <el-dropdown-menu>
+              <el-dropdown-item command="html">HTML 看板（.html）</el-dropdown-item>
+              <el-dropdown-item command="json">结构化数据包（.json）</el-dropdown-item>
+              <el-dropdown-item command="csv">运行明细（.csv）</el-dropdown-item>
+            </el-dropdown-menu>
+          </template>
+        </el-dropdown>
         <el-button size="small" :loading="refreshing" @click="refresh">刷新</el-button>
       </div>
     </div>
@@ -361,8 +371,14 @@
 
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
+import { ElMessage } from 'element-plus'
 import { agentMonitorApi } from '@/api/agentMonitor'
 import { agentEvalApi } from '@/api/agentEval'
+import {
+  buildAgentMonitorExport,
+  downloadAgentMonitorExport,
+  type AgentMonitorExportFormat,
+} from '@/utils/agentMonitorExport'
 import type {
   AgentMonitorFailure,
   AgentMonitorRun,
@@ -468,6 +484,7 @@ const definitions = ref<AgentEvalDefinition[]>([])
 
 /** 各数据源加载态与错误。 */
 const loadingSummary = ref(false)
+const exporting = ref(false)
 const loadingRuns = ref(false)
 const loadingIncidents = ref(false)
 const loadingQueue = ref(false)
@@ -777,6 +794,38 @@ async function refreshAll() {
 /** 手动刷新：额外重载定义目录。 */
 async function refresh() {
   await Promise.allSettled([loadSummary(), loadRuns(), loadIncidents(), loadQueue(), loadDefinitions()])
+}
+
+/** 导出当前看板快照：HTML 看板 / JSON 数据包 / CSV 运行明细。 */
+function onExport(format: AgentMonitorExportFormat) {
+  if (!summary.value && runs.value.length === 0) {
+    ElMessage.warning('暂无可导出的数据')
+    return
+  }
+  exporting.value = true
+  try {
+    const file = buildAgentMonitorExport({
+      days: days.value,
+      scenario: scenario.value,
+      filters: {
+        status: status.value || undefined,
+        rootCause: rootCauseFilter.value || undefined,
+        quality: qualityFilter.value || undefined,
+        review: reviewFilter.value || undefined,
+      },
+      summary: summary.value,
+      runs: runs.value,
+      incidents: incidents.value,
+      reviewQueue: reviewQueue.value,
+      definitions: definitions.value,
+    }, format)
+    downloadAgentMonitorExport(file)
+    ElMessage.success(`已导出 ${file.filename}`)
+  } catch (error) {
+    ElMessage.error(error instanceof Error ? error.message : '导出失败')
+  } finally {
+    exporting.value = false
+  }
 }
 
 /** 用后端场景目录刷新筛选器；与静态列表合并，保证已知场景可选。 */

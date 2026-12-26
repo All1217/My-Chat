@@ -14,14 +14,13 @@ import type {
   PaperResearchNoteAdmin,
   PaperResearchRun,
   PaperScheduleSettings,
-  PaperSqlExport,
+  PaperHistoryExport,
   PaperStageSummary,
   PaperRiskSettings,
   PaperStrategy,
   PaperEvaluatorRun,
   PaperMailTestResult,
   PaperWarehouseRun,
-  PaperWorkflowOverview,
   PaperMonitorSummary,
   PaperMonitorRun,
   PaperMonitorDetail,
@@ -180,7 +179,6 @@ export const paperTradeApi = {
     ragClient.post<PaperMailTestResult>('/ai/apps/paper-trade/schedule/test-mail', { to }),
 
   /** 只读工作流蓝图 + 最近运行高亮。 */
-  workflows: () => ragClient.get<PaperWorkflowOverview>('/ai/apps/paper-trade/workflows'),
 
   aiRun: () => ragClient.post<PaperAiSubmit>('/ai/apps/paper-trade/ai/run'),
 
@@ -336,9 +334,16 @@ export const paperTradeApi = {
   adminExportTables: () =>
     ragClient.get<Record<string, string>>('/ai/apps/paper-trade/admin/export-tables'),
 
-  /** 导出历史表全量 INSERT.sql。 */
-  adminExportSql: (table: string) =>
-    ragClient.get<PaperSqlExport>(
+  /** 导出单张历史表（sql / csv / txt，全表全量）。 */
+  adminExportTable: (table: string, format: 'sql' | 'csv' | 'txt' = 'sql') =>
+    ragClient.get<PaperHistoryExport>(
       `/ai/apps/paper-trade/admin/export/${encodeURIComponent(table)}`,
+      { params: { format } },
     ),
+
+  /** 总导出全部白名单历史表（含空表；csv 返回 ZIP base64）。 */
+  adminExportAll: (format: 'sql' | 'csv' | 'txt' = 'csv') =>
+    ragClient.get<PaperHistoryExport>('/ai/apps/paper-trade/admin/export-all', {
+      params: { format },
+    }),
 }

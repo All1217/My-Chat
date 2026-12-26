@@ -32,42 +32,41 @@
                 </el-dropdown-menu>
               </template>
             </el-dropdown>
-            <el-dropdown trigger="click" :disabled="exporting" @command="onExportTable">
-              <el-button size="small" :loading="exporting">
-                导出
-              </el-button>
-              <template #dropdown>
-                <el-dropdown-menu>
-                  <el-sub-menu
-                    v-if="current?.tableName"
-                    :index="`current-${current.tableName}`"
-                  >
-                    <template #title>当前表（{{ current.tableName }}）</template>
-                    <el-dropdown-item
-                      v-for="fmt in exportFormats"
-                      :key="`current-${fmt.value}`"
-                      :command="`${current.tableName}|${fmt.value}`"
-                    >
-                      {{ fmt.label }}
-                    </el-dropdown-item>
-                  </el-sub-menu>
-                  <el-sub-menu
-                    v-for="t in exportTableOptions"
-                    :key="t"
-                    :index="t"
-                  >
-                    <template #title>{{ t }}</template>
-                    <el-dropdown-item
+            <el-popover trigger="click" placement="bottom-end" :width="480">
+              <template #reference>
+                <el-button size="small" :loading="exporting">
+                  导出表
+                </el-button>
+              </template>
+              <div class="export-pop">
+                <div class="export-pop-head">单表导出（整表全量）</div>
+                <div
+                  v-for="t in exportAllTableRows"
+                  :key="t"
+                  class="export-row"
+                  :class="{ current: t === current?.tableName }"
+                >
+                  <span class="export-table-name" :title="t">
+                    {{ t }}
+                    <em v-if="t === current?.tableName">当前</em>
+                  </span>
+                  <span class="export-btns">
+                    <el-button
                       v-for="fmt in exportFormats"
                       :key="`${t}-${fmt.value}`"
-                      :command="`${t}|${fmt.value}`"
+                      size="small"
+                      link
+                      type="primary"
+                      :disabled="exporting"
+                      :title="fmt.label"
+                      @click="onExportTable(t, fmt.value)"
                     >
-                      {{ fmt.label }}
-                    </el-dropdown-item>
-                  </el-sub-menu>
-                </el-dropdown-menu>
-              </template>
-            </el-dropdown>
+                      {{ fmt.short }}
+                    </el-button>
+                  </span>
+                </div>
+              </div>
+            </el-popover>
             <el-button
               v-if="current?.creatable"
               size="small"
@@ -473,14 +472,20 @@ async function onRefreshNote(row: Record<string, unknown>) {
 
 const exportTables = ref<string[]>([])
 const exportFormats = [
-  { value: 'csv', label: 'CSV（.csv）' },
-  { value: 'txt', label: 'TXT（.txt）' },
-  { value: 'sql', label: 'SQL（INSERT，.sql）' },
+  { value: 'csv', short: 'CSV', label: 'CSV（.csv）' },
+  { value: 'txt', short: 'TXT', label: 'TXT（.txt）' },
+  { value: 'sql', short: 'SQL', label: 'SQL（INSERT，.sql）' },
 ] as const
 
 const exportTableOptions = computed(() => {
   const cur = current.value?.tableName
   return exportTables.value.filter((t) => t && t !== cur)
+})
+
+/** 单表导出列表：当前表置顶，其余表按名称排序。 */
+const exportAllTableRows = computed(() => {
+  const cur = current.value?.tableName
+  return cur ? [cur, ...exportTableOptions.value] : exportTableOptions.value
 })
 
 /** 加载可导出表白名单（含 warehouse / evaluator）。 */
@@ -515,9 +520,8 @@ function downloadExportFile(file: PaperHistoryExport) {
 }
 
 /** 导出单张表的指定格式（sql / csv / txt）。 */
-async function onExportTable(command: string) {
-  const [table, format] = command.split('|')
-  if (!table || (format !== 'sql' && format !== 'csv' && format !== 'txt')) return
+async function onExportTable(table: string, format: 'sql' | 'csv' | 'txt') {
+  if (!table) return
   exporting.value = true
   try {
     const file = await paperTradeApi.adminExportTable(table, format)
@@ -750,6 +754,59 @@ onUnmounted(() => {
     display: flex;
     gap: 6px;
   }
+}
+
+.export-pop {
+  max-height: 420px;
+  overflow-y: auto;
+}
+
+.export-pop-head {
+  margin-bottom: 6px;
+  font-size: 12px;
+  color: #94a3b8;
+}
+
+.export-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 5px 6px;
+  border-radius: 5px;
+  font-size: 12px;
+
+  &:hover {
+    background: #f8fafc;
+  }
+
+  &.current {
+    background: #f0fdf4;
+  }
+}
+
+.export-table-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: #475569;
+
+  em {
+    margin-left: 5px;
+    padding: 0 4px;
+    border-radius: 3px;
+    background: #dcfce7;
+    color: #166534;
+    font-style: normal;
+    font-size: 10px;
+  }
+}
+
+.export-btns {
+  display: inline-flex;
+  flex-shrink: 0;
+  gap: 2px;
 }
 
 .edit-form {

@@ -9,6 +9,9 @@ import com.mychat.agent.api.AgentStepResult;
 import com.mychat.agent.runtime.ScenarioAgentService;
 import com.mychat.agent.runtime.StructuredOutputRepairService;
 import com.mychat.apps.papertrade.PaperTradeProperties;
+import com.mychat.apps.papertrade.research.PaperResearchBatchReader;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
 
@@ -21,25 +24,40 @@ import java.util.Map;
 @Component
 public class PaperAgentRuntimeAdapter {
 
+    private static final Logger log = LoggerFactory.getLogger(PaperAgentRuntimeAdapter.class);
+
     private final ScenarioAgentService scenarioAgentService;
     private final StructuredOutputRepairService repairService;
     private final ObjectMapper objectMapper;
     private final PaperTradeDecisionCodec decisionCodec;
     private final PaperTradeProperties properties;
+    private final PaperResearchBatchReader batchReader;
 
-    /** 注入多场景入口、JSON 编解码器、交易决策编解码器与重试配置。 */
-    @org.springframework.beans.factory.annotation.Autowired
+    /** 兼容既有装配：不注入落库卡片读取器。 */
     public PaperAgentRuntimeAdapter(
             ScenarioAgentService scenarioAgentService,
             StructuredOutputRepairService repairService,
             ObjectMapper objectMapper,
             PaperTradeDecisionCodec decisionCodec,
             PaperTradeProperties properties) {
+        this(scenarioAgentService, repairService, objectMapper, decisionCodec, properties, null);
+    }
+
+    /** 运行时构造：注入落库研究卡片读取器，供输出抢救使用。 */
+    @org.springframework.beans.factory.annotation.Autowired
+    public PaperAgentRuntimeAdapter(
+            ScenarioAgentService scenarioAgentService,
+            StructuredOutputRepairService repairService,
+            ObjectMapper objectMapper,
+            PaperTradeDecisionCodec decisionCodec,
+            PaperTradeProperties properties,
+            PaperResearchBatchReader batchReader) {
         this.scenarioAgentService = scenarioAgentService;
         this.repairService = repairService;
         this.objectMapper = objectMapper;
         this.decisionCodec = decisionCodec;
         this.properties = properties;
+        this.batchReader = batchReader;
     }
 
     /** 兼容既有测试装配：重试配置取默认值。 */
@@ -49,7 +67,7 @@ public class PaperAgentRuntimeAdapter {
             ObjectMapper objectMapper,
             PaperTradeDecisionCodec decisionCodec) {
         this(scenarioAgentService, repairService, objectMapper, decisionCodec,
-                new PaperTradeProperties());
+                new PaperTradeProperties(), null);
     }
 
     /** 执行搜集员只读 Agent。 */
@@ -176,7 +194,7 @@ public class PaperAgentRuntimeAdapter {
                         retry));
         long elapsedMs = (System.nanoTime() - started) / 1_000_000L;
         String agentRunId = String.valueOf(result.metrics().getOrDefault("runId", ""));
-        Typed typed = resolveTyped(scenarioId, result);
+        Typed typed = resolveTyped(scenarioId, result, businessRef);
         String observations = result.steps().stream()
                 .map(AgentStepResult::observation)
                 .filter(value -> value != null && !value.isBlank())
@@ -197,7 +215,7 @@ public class PaperAgentRuntimeAdapter {
     }
 
     /** 优先解析正式输出；失败则从观察抢救，仍失败抛类型化异常。 */
-    private Typed resolveTyped(AgentScenarioId scenarioId, AgentRunResult result) {
+    private Typed resolveTyped(AgentScenarioId scenarioId, AgentRunResult result, String businessRef) {
         if (result.status() == AgentRunResult.Status.SUCCEEDED) {
             if (scenarioId == AgentScenarioId.PAPER_TRADER) {
                 PaperTradeDecisionCodec.Batch batch = decisionCodec.parseRaw(result.output());
@@ -217,11 +235,22 @@ public class PaperAgentRuntimeAdapter {
         if (salvaged != null) {
             return salvaged;
         }
+        if (scenarioId == AgentScenarioId.PAPER_RESEARCH
+                && batchReader != null && StringUtils.hasText(businessRef)) {
+            String canonical = batchReader.canonicalJson(businessRef);
+            if (StringUtils.hasText(canonical)) {
+                log.warn("从已落库研究卡片恢复批次 runId={}", businessRef);
+                return new Typed(canonical, true);
+            }
+        }
         if (result.status() != AgentRunResult.Status.SUCCEEDED) {
             throw failureOf(result);
         }
+        String message = scenarioId == AgentScenarioId.PAPER_RESEARCH
+                ? "研究卡片未落库且动作观察不符合 ResearchCardBatch 契约，无法恢复研究批次"
+                : "类型化输出修复失败且无法从观察抢救批次";
         throw new PaperAgentRunException(PaperAgentRunException.FailureType.STRUCTURED_OUTPUT,
-                "类型化输出修复失败且无法从观察抢救批次", true);
+                message, true);
     }
 
     /** 把 Agent 失败映射成可判定的业务失败类型。 */

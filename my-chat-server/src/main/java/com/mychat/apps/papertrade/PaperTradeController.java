@@ -38,8 +38,6 @@ import com.mychat.apps.papertrade.warehouse.PaperWarehouseAnalystService;
 import com.mychat.apps.papertrade.warehouse.PaperWarehouseCleanupService;
 import com.mychat.apps.papertrade.warehouse.entity.po.PaperWarehouseAnalystRun;
 import com.mychat.apps.papertrade.warehouse.entity.po.PaperWarehouseCleanupRun;
-import com.mychat.apps.papertrade.workflow.PaperWorkflowViewService;
-import com.mychat.apps.papertrade.workflow.entity.vo.PaperWorkflowOverviewVO;
 import com.mychat.common.result.Result;
 import lombok.AllArgsConstructor;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -68,7 +66,6 @@ public class PaperTradeController {
     private final PaperStageService stageService;
     private final PaperScheduleService scheduleService;
     private final PaperScheduleManager scheduleManager;
-    private final PaperWorkflowViewService workflowViewService;
     private final PaperWarehouseCleanupService cleanupService;
     private final PaperWarehouseAnalystService analystService;
     private final PaperTradeEvaluatorService evaluatorService;
@@ -270,12 +267,6 @@ public class PaperTradeController {
         } catch (IllegalArgumentException e) {
             return Result.fail(404, e.getMessage());
         }
-    }
-
-    /** 只读工作流蓝图 + 最近一轮 domainSteps 高亮数据。 */
-    @GetMapping("/workflows")
-    public Result<PaperWorkflowOverviewVO> workflows() {
-        return Result.ok(workflowViewService.overview());
     }
 
     /** 提交票仓清理一轮（异步，无 AI）。 */

@@ -1,6 +1,6 @@
 package com.mychat.apps.papertrade;
 
-import com.mychat.apps.papertrade.entity.vo.PaperSqlExportVO;
+import com.mychat.apps.papertrade.entity.vo.PaperHistoryExportVO;
 import com.mychat.apps.papertrade.ledger.PaperTradeService;
 import com.mychat.apps.papertrade.ledger.entity.dto.PaperInitialCashRequest;
 import com.mychat.apps.papertrade.ledger.entity.vo.PaperAccountVO;
@@ -244,11 +244,26 @@ public class PaperTradeAdminController {
         return Result.ok(sqlExportService.allowedTables());
     }
 
-    /** 导出历史表白名单全表 INSERT.sql（表名：paper_*）。 */
+    /** 导出历史表白名单单表，支持 sql / csv / txt。 */
     @GetMapping("/admin/export/{table}")
-    public Result<PaperSqlExportVO> exportSql(@PathVariable String table) {
+    public Result<PaperHistoryExportVO> exportTable(
+            @PathVariable String table,
+            @RequestParam(value = "format", defaultValue = "sql") String format) {
         try {
-            return Result.ok(sqlExportService.exportTable(table));
+            return Result.ok(sqlExportService.exportTable(table, format));
+        } catch (IllegalArgumentException e) {
+            return Result.fail(400, e.getMessage());
+        } catch (IllegalStateException e) {
+            return Result.fail(500, e.getMessage());
+        }
+    }
+
+    /** 一键导出全部白名单表（含空表），支持 sql / txt / csv（CSV 为 ZIP 打包）。 */
+    @GetMapping("/admin/export-all")
+    public Result<PaperHistoryExportVO> exportAll(
+            @RequestParam(value = "format", defaultValue = "csv") String format) {
+        try {
+            return Result.ok(sqlExportService.exportAll(format));
         } catch (IllegalArgumentException e) {
             return Result.fail(400, e.getMessage());
         } catch (IllegalStateException e) {

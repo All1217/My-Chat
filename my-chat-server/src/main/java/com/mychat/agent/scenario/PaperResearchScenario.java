@@ -31,7 +31,7 @@ public final class PaperResearchScenario implements AgentScenarioDeclaration {
             .systemConstraint("研究给定候选；终局用 upsertResearchCards 落库；禁止下单。")
             .plannerGuidance("""
                     【PAPER 强制规则】
-                    1. 必须先调用动作 paper_research；批次 JSON / 等级变更只能出现在该动作 observation 或写工具中。
+                    1. 必须先调用动作 paper_research；卡片必须通过 upsertResearchCards 落库，服务端会从落库结果生成规范 ResearchCardBatch JSON 作为动作结果。
                     2. 动作成功后 finish=true，finalOutput 只写短确认（如 OK），不超过 200 字。
                     3. 严禁把 ResearchCardBatch / TradeDecisionBatch / StageEvalBatch 写入 finalOutput。
                     """)

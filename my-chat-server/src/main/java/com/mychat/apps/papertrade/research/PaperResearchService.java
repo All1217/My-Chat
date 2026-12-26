@@ -289,12 +289,19 @@ public class PaperResearchService {
                 materialByRun.remove(run.getId());
             }
         } catch (Exception e) {
+            int persisted = countNotesForRun(run.getId());
+            int kept = countKeptForRun(run.getId());
             trace.fail(PaperWorkflowStep.FINISH_RUN, e.getMessage());
             run.setFrameworkTrace(trace.toJson(objectMapper));
             run.setStatus(PaperResearchRun.STATUS_FAILED);
+            run.setKeptCount(kept);
             run.setErrorMessage(clip(e.getMessage(), 1000));
             run.setFinishedAt(LocalDateTime.now());
             runMapper.updateById(run);
+            if (persisted > 0) {
+                log.warn("搜集异常但已有卡片落库 runId={} persisted={} kept={} error={}",
+                        run.getId(), persisted, kept, e.getMessage());
+            }
             throw e;
         }
     }
@@ -377,6 +384,16 @@ public class PaperResearchService {
         long n = noteMapper.selectCount(new LambdaQueryWrapper<PaperResearchNote>()
                 .eq(PaperResearchNote::getRunId, runId.trim())
                 .eq(PaperResearchNote::getKept, true));
+        return (int) Math.min(n, Integer.MAX_VALUE);
+    }
+
+    /** 本轮 runId 下实际落库的卡片总数（包含 kept=false）。 */
+    private int countNotesForRun(String runId) {
+        if (!StringUtils.hasText(runId)) {
+            return 0;
+        }
+        long n = noteMapper.selectCount(new LambdaQueryWrapper<PaperResearchNote>()
+                .eq(PaperResearchNote::getRunId, runId.trim()));
         return (int) Math.min(n, Integer.MAX_VALUE);
     }
 
@@ -763,7 +780,9 @@ public class PaperResearchService {
                 候选已含行情闸门结果，以及接口公告/新闻与爬虫正文（若成功）。
                 可按需再调 paper-strategy、paper-market、paper-research-feed、mcp-crawler；
                 web-search 是否可用取决于全局 Exa 开关。禁止编造未给出的 URL。
-                终局优先调用 upsertResearchCards(runId, cardsJson) 落库；同时输出紧凑 ResearchCardBatch JSON（cards[]）供兜底。
+                终局必须调用 upsertResearchCards(runId, cardsJson) 落库；落库结果会作为本轮研究卡片的唯一事实来源，
+                服务端会据此生成规范 ResearchCardBatch JSON。只有在写工具不可用或未成功落库时，才在最终答复中输出
+                完整 ResearchCardBatch JSON（cards[]）作为兜底，不要只用 Markdown 总结代替批次。
                 本轮 runId=%s。
                 %s每项含 symbol,name,kept,story,risks,rejectReason,fitScore,evidenceScore,signalTags,evidenceRefs,valueTier。
                 story≤80字；fitScore/evidenceScore 为 0~1；
@@ -902,7 +921,7 @@ public class PaperResearchService {
             note.setSymbol(symbol);
             note.setName(StringUtils.hasText(card.name) ? card.name : material.name());
             note.setQuoteSummary(quoteSummary(material));
-            note.setStory(clip(card.story, 2000));
+            note.setStory(clip(card.story, 80));
             note.setRisks(clip(card.risks, 1000));
             note.setKept(keep);
             note.setRejectReason(clip(reject, 500));

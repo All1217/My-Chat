@@ -2,7 +2,9 @@ package com.mychat.job;
 
 import com.baomidou.mybatisplus.extension.service.IService;
 import com.mychat.entity.po.AsyncJob;
+import com.mychat.vo.AsyncJobHistoryPageVO;
 import com.mychat.vo.AsyncJobVO;
+import com.mychat.vo.TextExportVO;
 
 import java.time.Duration;
 import java.util.List;
@@ -30,6 +32,12 @@ public interface AsyncJobService extends IService<AsyncJob> {
 
     /** 最近任务（按创建时间倒序，最多 limit 条；limit 夹在 1–50）。 */
     List<AsyncJobVO> listRecent(int limit);
+
+    /** 终态后台任务历史分页；status 仅支持 SUCCEEDED/FAILED，jobType/keyword 可选。 */
+    AsyncJobHistoryPageVO listHistory(int page, int size, String status, String jobType, String keyword);
+
+    /** 导出匹配筛选条件的全部历史任务（csv 或 txt）。 */
+    TextExportVO exportHistory(String format, String status, String jobType, String keyword);
 
     /**
      * 启动时把长时间卡在 PENDING/RUNNING 的任务标 FAILED。

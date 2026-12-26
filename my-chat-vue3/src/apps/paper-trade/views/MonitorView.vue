@@ -149,7 +149,6 @@
           <div v-if="detail.run.emptyWithCandidates" class="notice">有候选但未产生决策，已记录 emptyWithCandidates；未判失败。</div>
           <div class="drawer-links">
             <el-button link type="primary" @click="goHistory">在历史记录中查看</el-button>
-            <el-button link type="primary" @click="goWorkflow">在可视化工作流查看</el-button>
           </div>
         </template>
       </div>
@@ -275,12 +274,6 @@ async function openRun(run: PaperMonitorRun) {
 function goHistory() {
   drawerOpen.value = false
   router.push({ name: 'app-paper-trade-history' })
-}
-
-/** 跳到可视化工作流。 */
-function goWorkflow() {
-  drawerOpen.value = false
-  router.push({ name: 'app-paper-trade-workflow' })
 }
 
 watch(days, load)

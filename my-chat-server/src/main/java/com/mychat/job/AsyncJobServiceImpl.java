@@ -164,7 +164,8 @@ public class AsyncJobServiceImpl extends ServiceImpl<AsyncJobMapper, AsyncJob> i
         String normalizedStatus = normalizeHistoryStatus(status);
         String normalizedJobType = trimToNull(jobType);
         String normalizedKeyword = trimToNull(keyword);
-        long total = asyncJobMapper.selectCount(historyQuery(normalizedStatus, normalizedJobType, normalizedKeyword));
+        long total = asyncJobMapper.selectCount(
+                historyQuery(normalizedStatus, normalizedJobType, normalizedKeyword, false));
         LambdaQueryWrapper<AsyncJob> pageQuery = historyQuery(normalizedStatus, normalizedJobType, normalizedKeyword);
         long offset = (long) (safePage - 1) * safeSize;
         pageQuery.last("LIMIT " + safeSize + " OFFSET " + offset);
@@ -196,6 +197,12 @@ public class AsyncJobServiceImpl extends ServiceImpl<AsyncJobMapper, AsyncJob> i
 
     /** 构造历史任务查询：默认仅终态；状态、类型、关键词均可选。 */
     private LambdaQueryWrapper<AsyncJob> historyQuery(String status, String jobType, String keyword) {
+        return historyQuery(status, jobType, keyword, true);
+    }
+
+    /** 构造历史任务查询；计数查询不需要 ORDER BY（PostgreSQL 聚合计数会拒绝）。 */
+    private LambdaQueryWrapper<AsyncJob> historyQuery(String status, String jobType, String keyword,
+                                                       boolean ordered) {
         LambdaQueryWrapper<AsyncJob> wrapper = new LambdaQueryWrapper<>();
         if (status != null) {
             wrapper.eq(AsyncJob::getStatus, status);
@@ -210,7 +217,9 @@ public class AsyncJobServiceImpl extends ServiceImpl<AsyncJobMapper, AsyncJob> i
                     .or().like(AsyncJob::getId, keyword)
                     .or().like(AsyncJob::getErrorMessage, keyword));
         }
-        wrapper.orderByDesc(AsyncJob::getCreatedAt).orderByDesc(AsyncJob::getId);
+        if (ordered) {
+            wrapper.orderByDesc(AsyncJob::getCreatedAt).orderByDesc(AsyncJob::getId);
+        }
         return wrapper;
     }
 
